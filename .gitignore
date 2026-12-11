@@ -1,0 +1,11 @@
+/.env
+/.env.*
+!/.env.example
+/bin/
+/dist/
+/test-results/
+/cryophase1
+*.log
+*.pem
+*.key
+*.p12

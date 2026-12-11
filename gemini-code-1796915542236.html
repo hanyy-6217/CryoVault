@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CryoVault (玄武冷库) 企业级三节点高可用磁带库归档系统 - 研发实施总纲 (v4.0)</title>
+    <style>
+        :root {
+            --primary: #1e40af;
+            --primary-light: #eff6ff;
+            --secondary: #0f172a;
+            --accent: #0284c7;
+            --success: #16a34a;
+            --warning: #d97706;
+            --danger: #dc2626;
+            --danger-bg: #fef2f2;
+            --bg: #f8fafc;
+            --card-bg: #ffffff;
+            --text: #334155;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+            --code-bg: #0f172a;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            line-height: 1.65;
+            display: flex;
+        }
+
+        /* 侧边栏导航 */
+        nav {
+            width: 300px;
+            background: var(--secondary);
+            color: #f1f5f9;
+            height: 100vh;
+            position: fixed;
+            top: 0;
+            left: 0;
+            padding: 22px 14px;
+            overflow-y: auto;
+            border-right: 1px solid #1e293b;
+        }
+
+        nav .brand {
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: #38bdf8;
+            margin-bottom: 4px;
+            padding-left: 12px;
+        }
+
+        nav .subtitle {
+            font-size: 0.76rem;
+            color: #94a3b8;
+            margin-bottom: 18px;
+            padding-left: 12px;
+        }
+
+        nav ul { list-style: none; }
+        nav ul li { margin-bottom: 3px; }
+        nav ul li a {
+            display: block;
+            padding: 7px 12px;
+            color: #cbd5e1;
+            text-decoration: none;
+            border-radius: 6px;
+            font-size: 0.84rem;
+            transition: all 0.2s;
+        }
+        nav ul li a:hover {
+            background: #1e293b;
+            color: #ffffff;
+        }
+
+        /* 主内容区 */
+        main {
+            margin-left: 300px;
+            padding: 36px 44px;
+            max-width: 1360px;
+            width: 100%;
+        }
+
+        header.doc-header {
+            background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+            color: white;
+            padding: 32px 36px;
+            border-radius: 12px;
+            margin-bottom: 28px;
+            box-shadow: 0 4px 20px rgba(15, 23, 42, 0.14);
+        }
+
+        header.doc-header h1 {
+            font-size: 1.75rem;
+            margin-bottom: 8px;
+        }
+
+        header.doc-header p {
+            color: #cbd5e1;
+            font-size: 0.94rem;
+            max-width: 960px;
+        }
+
+        .meta-badges {
+            margin-top: 16px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .badge {
+            padding: 4px 12px;
+            border-radius: 999px;
+            font-size: 0.76rem;
+            font-weight: 600;
+            background: rgba(255, 255, 255, 0.14);
+            color: #e0f2fe;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        section {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 26px 30px;
+            margin-bottom: 26px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+        }
+
+        h2 {
+            font-size: 1.3rem;
+            color: var(--secondary);
+            border-left: 4px solid var(--primary);
+            padding-left: 12px;
+            margin-bottom: 18px;
+        }
+
+        h3 {
+            font-size: 1.05rem;
+            color: #1e293b;
+            margin: 18px 0 10px;
+        }
+
+        p { margin-bottom: 12px; }
+
+        .grid-3 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+            gap: 16px;
+            margin: 14px 0;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 18px;
+            margin: 14px 0;
+        }
+
+        .card {
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 16px 18px;
+        }
+
+        .card.danger-card {
+            background: var(--danger-bg);
+            border-color: #fecaca;
+        }
+
+        .card h4 {
+            color: var(--primary);
+            font-size: 0.98rem;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .card.danger-card h4 {
+            color: var(--danger);
+        }
+
+        .tag {
+            font-size: 0.72rem;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .tag-p0 { background: #fee2e2; color: #991b1b; }
+        .tag-p1 { background: #dbeafe; color: #1e40af; }
+        .tag-p2 { background: #fef3c7; color: #92400e; }
+        .tag-flag { background: #f1f5f9; color: #475569; border: 1px dashed #94a3b8; }
+
+        pre, .arch-diagram {
+            background: var(--code-bg);
+            color: #e2e8f0;
+            padding: 18px 20px;
+            border-radius: 8px;
+            font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+            font-size: 0.82rem;
+            line-height: 1.52;
+            overflow-x: auto;
+            margin: 12px 0 16px;
+        }
+
+        code {
+            font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+            background: #f1f5f9;
+            color: #0f172a;
+            padding: 2px 5px;
+            border-radius: 4px;
+            font-size: 0.85em;
+        }
+
+        pre code {
+            background: transparent;
+            color: inherit;
+            padding: 0;
+        }
+
+        .hl-blue { color: #38bdf8; font-weight: bold; }
+        .hl-green { color: #4ade80; }
+        .hl-yellow { color: #facc15; }
+        .hl-comment { color: #94a3b8; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 14px 0;
+            font-size: 0.87rem;
+        }
+
+        th, td {
+            border: 1px solid var(--border);
+            padding: 10px 12px;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        th {
+            background: #f1f5f9;
+            color: var(--secondary);
+            font-weight: 600;
+        }
+
+        tr:nth-child(even) td { background: #fcfcfd; }
+
+        ul.clean-list, ol.clean-list {
+            padding-left: 20px;
+            margin-bottom: 12px;
+        }
+        ul.clean-list li, ol.clean-list li { margin-bottom: 6px; }
+
+        .callout {
+            background: var(--primary-light);
+            border-left: 4px solid var(--accent);
+            padding: 12px 16px;
+            border-radius: 0 6px 6px 0;
+            margin: 14px 0;
+            font-size: 0.9rem;
+        }
+
+        .callout.danger-callout {
+            background: var(--danger-bg);
+            border-left-color: var(--danger);
+        }
+
+        .phase-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: #f1f5f9;
+            padding: 10px 16px;
+            border-radius: 6px;
+            margin-top: 18px;
+            margin-bottom: 10px;
+            font-weight: 700;
+            color: var(--secondary);
+        }
+
+        @media (max-width: 900px) {
+            nav { display: none; }
+            main { margin-left: 0; padding: 18px; }
+        }
+    </style>
+</head>
+<body>
+
+<nav>
+    <div class="brand">CryoVault DevSpec</div>
+    <div class="subtitle">v4.0 需求与架构研发实施总纲</div>
+    <ul>
+        <li><a href="#sec-req">1. 业务定位与完整需求矩阵</a></li>
+        <li><a href="#sec-arch">2. 总体架构与工程目录树</a></li>
+        <li><a href="#sec-infra">3. 测试与生产硬件资源清单</a></li>
+        <li><a href="#sec-discovery">4. 带库自动发现与 udev 绑定</a></li>
+        <li><a href="#sec-replica">5. 1对N多副本容灾与自愈设计</a></li>
+        <li><a href="#sec-db">6. 元数据选型与核心 DDL 建表</a></li>
+        <li><a href="#sec-hal">7. CGO 硬件抽象层 (HAL) 契约</a></li>
+        <li><a href="#sec-pipeline">8. 流式归档管道与 S3 网关</a></li>
+        <li><a href="#sec-ha">9. 三节点 HA 状态机与故障接管</a></li>
+        <li><a href="#sec-cli">10. 对标 IBM EE 管理命令集</a></li>
+        <li><a href="#sec-config">11. 核心配置模板与预留开关</a></li>
+        <li><a href="#sec-gates">12. 研发红线与 5 大验收门禁</a></li>
+        <li><a href="#sec-roadmap">13. 分阶段开发 WBS 与计划</a></li>
+    </ul>
+</nav>
+
+<main>
+    <header class="doc-header">
+        <h1>CryoVault（玄武冷库）企业级三节点高可用磁带库归档系统 — 研发实施总纲 (v4.0)</h1>
+        <p>本文档为最新完整交付版，涵盖全部业务需求、1对N多副本容灾架构（融合 BlackPearl 异步解耦与 StorNext 策略自愈）、PostgreSQL 分区表 DDL、CGO 硬件抽象层、环境资源配置及研发红线与验收门禁。</p>
+        <div class="meta-badges">
+            <span class="badge">产品代号：CryoVault / 玄武冷库 (cryovaultd / cryoadm)</span>
+            <span class="badge">技术栈：Go 1.22+ / C++17 (CGO) / React</span>
+            <span class="badge">数据库：PostgreSQL 17 (Patroni 三节点 HA)</span>
+            <span class="badge">格式标准：LTFS 2.5.1 (ISO/IEC 20919)</span>
+        </div>
+    </header>
+
+    <!-- 1. 业务定位与完整需求矩阵 -->
+    <section id="sec-req">
+        <h2>1. 业务定位与完整需求优先级矩阵</h2>
+        <p>系统定位于<strong>企业级冷数据归档引擎与带库资源调度中枢</strong>，真实对接物理磁带库硬件，打通上游分布式存储（<strong>龙存 LoongStore / DXN</strong> 等）与冷数据磁带介质。</p>
+        
+        <div class="grid-3">
+            <div class="card">
+                <h4>1. 真实物理带库全生命周期管控 <span class="tag tag-p0">P0 必做</span></h4>
+                <p>自动扫描发现接入的 FC/SAS 磁带库、机械臂与驱动器；支持槽位盘点（Audit）、条码识别、邮槽批量出入库（Import/Export）、多驱动器并发 LTFS 2.5.1 格式化及负载均衡读写。</p>
+            </div>
+            <div class="card">
+                <h4>2. 上游分布式存储直通归档 <span class="tag tag-p0">P0 必做</span></h4>
+                <p>直接从<strong>龙存（LoongStore）、DXN</strong> 等上游分布式存储高并发抽取冷数据流，经内存大块环形缓冲（RingBuffer）满速灌入磁带，无需重资产建设本地写入缓存盘。</p>
+            </div>
+            <div class="card">
+                <h4>3. 三节点 HA 与故障原地接管 <span class="tag tag-p0">P0 必做</span></h4>
+                <p>三节点共享连接带库，通过 Raft 选主 + SCSI-3 Persistent Reserve 硬件排他锁防止脑裂；任意节点宕机后其余节点秒级抢占驱动器，原地挂载（免退带）继续读写。</p>
+            </div>
+            <div class="card">
+                <h4>4. 1对N 多副本容灾与自愈 <span class="tag tag-p0">P0 必做</span></h4>
+                <p>支持 1~N 份副本（默认异步解耦复制 + 源端直读复用，可选同步双写），支持 LTO-9/LTO-8 异构介质混用、副本带出库异地冷备，以及坏带自动重建副本（Self-Healing）。</p>
+            </div>
+            <div class="card">
+                <h4>5. S3 归档网关与小文件打包 <span class="tag tag-p1">P1 重要</span></h4>
+                <p>兼容 AWS S3 Glacier 归档语义（<code>PutObject</code>、<code>MultipartUpload</code>、<code>GetObject</code> 403拦截、<code>RestoreObject</code> 异步召回）；碎文件自动流式打包为 TAR-in-LTFS 并记录字节偏移。</p>
+            </div>
+            <div class="card">
+                <h4>6. 碎片回收与离线独立逃生 <span class="tag tag-p1">P1 重要</span></h4>
+                <p>支持低利用率磁带数据搬迁与重新格式化回收（Reclaim）；提供脱离集群与数据库的独立 CLI 逃生工具（<code>cryo-recover</code>），直接读取磁带内嵌快照还原数据。</p>
+            </div>
+            <div class="card">
+                <h4>7. KMS 加密与 WORM 合规锁 <span class="tag tag-flag">架构预留开关</span></h4>
+                <p>在配置、数据库字段及接口层预留 <code>enable_kms_encryption</code> 与 <code>enable_worm_object_lock</code> 开关，一期默认关闭（走高速明文通道），二期接入 KMIP 密钥服务器即可平滑启用。</p>
+            </div>
+            <div class="card">
+                <h4>8. TapeAlert 自动清洗调度 <span class="tag tag-p2">P2 低优先级</span></h4>
+                <p>一期仅展示驱动器运行时长并提供<strong>管理员手动触发清洗（指定 CLN 槽位）</strong>；基于硬件 TapeAlert 日志自动拦截任务抓带清洗排入二期迭代。</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 2. 总体架构与工程目录树 -->
+    <section id="sec-arch">
+        <h2>2. 总体技术架构与工程目录结构</h2>
+        <div class="arch-diagram">
+<span class="hl-blue">[ 上游存储: 龙存 LoongStore / DXN ]</span>   <span class="hl-blue">[ S3 归档客户端 (Put / Get / Restore) ]</span>   <span class="hl-blue">[ 运维CLI: cryoadm & Web UI ]</span>
+               │ 并发预读 (POSIX/SDK)                   │ S3 HTTP/REST API                        │ gRPC 管理指令
+               ▼                                        ▼                                         ▼
+<span class="hl-green">┌───────────────────────────────────────────────────────────────────────────────────────────────────────────┐</span>
+<span class="hl-green">│                           三节点 Go 核心归档服务 (cryovaultd, Node 1 / 2 / 3)                             │</span>
+<span class="hl-green">│  • S3 归档网关 & Web API (Gin)          • Raft 分布式锁 + 机械臂互斥 + 驱动器粘性防抖路由                  │</span>
+<span class="hl-green">│  • 内存环形缓冲池 (512MB/Drive)         • 1对N 异步/同步多副本调度 + 流式 TAR 打包 + LBA 升序召回器        │</span>
+<span class="hl-green">│  • 扩展预留接口: [KMS 加密开关: OFF]     [WORM 合规锁开关: OFF]     [TapeAlert 自动清洗: P2]               │</span>
+<span class="hl-green">└──────────────────────────────────┬──────────────────────────────────────────────────────┬─────────────────┘</span>
+                                   │ pgx 连接池 (两阶段提交)                               │ CGO 进程内调用
+                                   ▼                                                      ▼
+<span class="hl-yellow">┌──────────────────────────────────────────────────┐   ┌──────────────────────────────────────────────────┐</span>
+<span class="hl-yellow">│        PostgreSQL 17 (Patroni 三节点 HA)          │   │        C/C++ 硬件抽象层 (libcryohal.so)          │</span>
+<span class="hl-yellow">│  • archive_policies / storage_pools / tapes      │   │  • hal_discover: SCSI INQUIRY/VPD 自动扫描发现   │</span>
+<span class="hl-yellow">│  • archive_objects & object_replicas (分区表)    │   │  • libmtx: 机械臂盘点/移动/邮槽出入库控制         │</span>
+<span class="hl-yellow">│  • 轻量中转区 (仅用于 S3 MPU 合并与召回临时下载)  │   │  • libltfs: LTFS 2.5.1 格式化/压缩索引/流式IO   │</span>
+<span class="hl-yellow">│                                                  │   │  • SG_IO: SCSI-3 PR 驱动器硬件排他抢占锁         │</span>
+<span class="hl-yellow">└──────────────────────────────────────────────────┘   └─────────────────────────┬────────────────────────┘</span>
+                                                                                 │ FC SAN / 共享 SAS
+                                                                                 ▼
+                                                     <span class="hl-blue">[ 物理带库: /dev/tape/by-id/changer-0 & drive-0..N ]</span>
+        </div>
+
+        <h3>2.1 推荐 Monorepo 代码工程目录树（研发直接按此建仓）</h3>
+        <pre><code>cryovault/
+├── cmd/
+│   ├── cryovaultd/             # 核心守护进程（集成 S3 网关、调度器、Raft、CGO 驱动）
+│   ├── cryoadm/                # 对标 IBM EE (eeadm) 的全功能命令行管理工具
+│   └── cryo-recover/           # 独立离线逃生工具（脱离集群/DB 直接读取 LTFS 还原数据）
+├── internal/
+│   ├── hal/                    # CGO 封装层（discovery.go, changer.go, drive.go, ltfs.go, scsi_pr.go）
+│   ├── cluster/                # 基于 hashicorp/raft 的选主、机械臂全局锁、驱动器租约与粘性路由
+│   ├── pipeline/               # 归档管道：上游并发预读器、内存 RingBuffer、流式 TAR 打包
+│   ├── replicator/             # 多副本引擎：1对N 异步复制、源端直读复用、坏带自愈重构 (Self-Healing)
+│   ├── recall/                 # 召回引擎：多副本选带优先级路由 + 按物理块地址(LBA)升序顺读
+│   ├── s3gw/                   # S3 协议接入层（PutObject, MultipartUpload, GetObject, RestoreObject）
+│   ├── reclaim/                # 碎片回收服务（低利用率磁带数据搬迁与重新格式化）
+│   ├── repository/             # PostgreSQL 数据访问层（pgx，两阶段提交与分区管理）
+│   └── security/               # 预留接口：KMS 加密 Provider 接口与 WORM 校验拦截器（一期默认空实现）
+├── native/                     # C/C++ 底层硬件抽象层源码，编译生成 libcryohal.so
+│   ├── include/cryohal.h       # C ABI 头文件契约
+│   ├── src/
+│   │   ├── scsi_discovery.c    # 总线扫描 (INQUIRY / VPD 0x80 / 0x83) 与机械臂-驱动器拓扑自动绑定
+│   │   ├── scsi_changer.c      # 剥离自 mtx 的核心 SCSI Media Changer 指令封装
+│   │   ├── scsi_pr.c           # SCSI-3 Persistent Reserve (REGISTER / RESERVE / PREEMPT) 实现
+│   │   └── ltfs_wrapper.cpp    # 封装 LinearTapeFileSystem/ltfs (LTFS 2.5.1) 格式化与流式读写
+│   └── CMakeLists.txt
+├── deploy/
+│   ├── udev/99-tape-persistent.rules  # 三节点统一设备持久化命名规则模板
+│   ├── patroni/                # PostgreSQL 17 三节点高可用配置模板
+│   └── systemd/                # cryovaultd.service 启停配置
+└── web/                        # React + TypeScript 前端管理控制台</code></pre>
+    </section>
+
+    <!-- 3. 测试与生产硬件资源清单 -->
+    <section id="sec-infra">
+        <h2>3. 开发测试环境与物理真机资源配置规范</h2>
+        <p>采用<strong>“85% 周期虚拟仿真集群 + 15% 周期真机压测”</strong>策略。由于单机 <code>mhvtl</code> 无法模拟三节点共享硬件，开发测试环境必须采用 <strong>“1 台 VTL iSCSI Target + 3 台归档节点 Initiator + 1 台上游存储模拟机”</strong> 组网：</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 18%;">节点角色</th>
+                    <th style="width: 10%;">数量</th>
+                    <th style="width: 24%;">推荐配置 (KVM/VMware)</th>
+                    <th style="width: 22%;">操作系统与核心组件</th>
+                    <th style="width: 26%;">承担的研发与测试职责</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>VTL 虚拟带库服务器</strong><br>(模拟物理带库)</td>
+                    <td><strong>1 台</strong></td>
+                    <td>4 vCPU / 8 GB 内存<br>500 GB 虚拟磁带数据盘</td>
+                    <td>Rocky Linux 9.x<br><code>mhvtl</code> + <code>tgt</code> (iSCSI Target)</td>
+                    <td>模拟 1 台机械臂（如 IBM TS4300）+ 4 个 LTO-8 驱动器 + 30 个槽位，通过 iSCSI 共享映射给 3 台归档节点。</td>
+                </tr>
+                <tr>
+                    <td><strong>归档业务与 HA 节点</strong><br>(Node 1 / 2 / 3)</td>
+                    <td><strong>3 台</strong></td>
+                    <td><strong>8 vCPU / 16 GB 内存</strong><br>100 GB 系统盘 + 200 GB 暂存盘</td>
+                    <td>Rocky Linux 9.x<br><code>iscsi-initiator</code> + <code>ltfs</code> + PG 17</td>
+                    <td>运行三节点 <code>cryovaultd</code>（每驱动器吃 512MB~1GB RingBuffer 内存，故单机需 16G）及三节点 Patroni PG 集群。</td>
+                </tr>
+                <tr>
+                    <td><strong>上游存储模拟节点</strong><br>(模拟龙存 / DXN)</td>
+                    <td><strong>1 台</strong></td>
+                    <td>4 vCPU / 8 GB 内存<br>500 GB 测试数据盘</td>
+                    <td>部署龙存/DXN 测试客户端或 NFS/MinIO 模拟目录</td>
+                    <td>预先灌入 10 万个小文件（100KB~2MB）和 10 个大文件（10GB），作为归档源数据与多副本源端复用测试源。</td>
+                </tr>
+                <tr>
+                    <td><strong>物理真机环境</strong><br>(Phase 3 收尾联调)</td>
+                    <td><strong>1 套</strong></td>
+                    <td>3 台物理机配双口 FC HBA<br>1 台双驱动以上物理带库</td>
+                    <td>SAN 光纤交换机 Zoning 共享连接；6 盘数据带 + 1 盘 CLN 带</td>
+                    <td>验证真实光纤链路、品牌带库条码与邮槽门锁兼容性，以及多驱动器 360~400MB/s 满速长稳压测。</td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <!-- 4. 带库自动发现与 udev 绑定 -->
+    <section id="sec-discovery">
+        <h2>4. 带库自动扫描发现（Discovery）与设备持久化命名</h2>
+        
+        <h3>4.1 自动总线扫描与拓扑绑定机制（对标 <code>eeadm library rescan</code>）</h3>
+        <ol class="clean-list">
+            <li><strong>扫描设备节点</strong>：遍历 <code>/sys/class/scsi_generic/</code>（<code>sg*</code>）与 <code>/sys/class/scsi_tape/</code>（<code>nst*</code>）。</li>
+            <li><strong>读取设备身份（SCSI INQUIRY &amp; VPD）</strong>：发送标准 SCSI <code>INQUIRY (0x12)</code> 识别设备类型（<code>0x08</code> 为机械臂，<code>0x01</code> 为磁带机），并读取 <code>VPD Page 0x80</code>（硬件序列号）与 <code>Page 0x83</code>（WWPN）。</li>
+            <li><strong>机械臂-驱动器自动拓扑映射</strong>：向机械臂发送带 <code>DVCID=1</code> 标志的 <code>READ ELEMENT STATUS (0xB8)</code>，获取机械臂内部每个 Drive 槽位（如元素地址 256、257）对应的物理驱动器序列号，自动将其与操作系统的 <code>/dev/tape/by-id/drive-0..N</code> 进行绑定并写入数据库 <code>drives</code> 表。</li>
+        </ol>
+
+        <h3>4.2 三节点统一 udev 持久化规则（必配）</h3>
+        <pre><code><span class="hl-comment"># /etc/udev/rules.d/99-tape-persistent.rules (三节点基于 WWPN/Serial 统一固定路径)</span>
+SUBSYSTEM=="scsi_generic", ATTRS{type}=="8", ENV{ID_SERIAL}=="3500507630f123450", SYMLINK+="tape/by-id/changer-0", MODE="0660", GROUP="tape"
+SUBSYSTEM=="scsi_tape", KERNEL=="nst[0-9]*", ENV{ID_SERIAL}=="3500507630f123451", SYMLINK+="tape/by-id/drive-0", MODE="0660", GROUP="tape"
+SUBSYSTEM=="scsi_tape", KERNEL=="nst[0-9]*", ENV{ID_SERIAL}=="3500507630f123452", SYMLINK+="tape/by-id/drive-1", MODE="0660", GROUP="tape"</code></pre>
+    </section>
+
+    <!-- 5. 1对N多副本容灾与自愈设计 -->
+    <section id="sec-replica">
+        <h2>5. 1 对 N 多副本容灾与自愈架构（融合 BlackPearl 与 StorNext）</h2>
+        <p>摒弃传统“双驱动强同步并行写”导致的木桶效应与驱动器死锁风险，采用<strong>“对象级异步解耦复制为主 + 可选同步双写为辅 + 源端直读复用 + 坏带自动自愈”</strong>的多副本架构：</p>
+
+        <div class="grid-2">
+            <div class="card">
+                <h4>1. 写入解耦（Fast Commit + 异步复制）</h4>
+                <ul class="clean-list">
+                    <li><strong>首份落盘即确认</strong>：数据经内存 RingBuffer 写入主池（<code>Copy 1</code>）并刷新 LTFS 索引后，即确认首份安全（状态标记为 <code>DEGRADED</code>），随后由后台复制调度器异步补齐 <code>Copy 2 / Copy 3</code>，直至达到策略目标份数（<code>PROTECTED</code>）。</li>
+                    <li><strong>单驱动器防死锁</strong>：即使带库仅剩 1 个空闲驱动器，也能通过“先写主带 &rarr; 换带写副带”有序完成多副本，彻底消除慢驱动器拖垮缓冲管道的“鞋擦效应”。同时保留 <code>SYNC_DUAL</code> 模式作为可选配置。</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>2. 智能源端复用（减少 50% 磁头磨损）</h4>
+                <ul class="clean-list">
+                    <li><strong>优先直读上游存储</strong>：后台制作 <code>Copy 2 / Copy 3</code> 时，优先检查原始文件是否仍保留在<strong>龙存 / DXN</strong> 中。若仍在，直接从上游并发预读写入副本磁带——<strong>避免“读主带 &rarr; 写副带”占用两个驱动器及双倍磁头磨损</strong>。</li>
+                    <li><strong>带间复制兜底</strong>：仅当上游源文件已被清理回收时，才降级启动“主带按 LBA 顺序读取 &rarr; 副带流式写入”的带间复制通道。</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>3. 异构介质混用与独立出库</h4>
+                <ul class="clean-list">
+                    <li><strong>1 对 N 独立副本轨迹</strong>：支持配置 2 份或 3 份副本。允许 <code>Copy 1</code> 写入高密度 <strong>LTO-9</strong> 池长期留库以支撑快速召回，<code>Copy 2</code> 写入 <strong>LTO-8</strong> 池，写满后批量移出邮槽（<code>EXPORTED</code>）送往异地冷备库。</li>
+                </ul>
+            </div>
+            <div class="card">
+                <h4>4. 多级召回路由与坏带自愈（Self-Healing）</h4>
+                <ul class="clean-list">
+                    <li><strong>召回选带优先级</strong>：收到召回请求时，按<strong>“已在驱动器内挂载（零换带延迟） &rarr; 在带库在线槽位 &rarr; 异地出库离线（触发人工导入工单）”</strong>自动路由。</li>
+                    <li><strong>坏带自动自愈</strong>：当某盘磁带变为 <code>FAULTY</code> 时，自动筛选其承载的有效对象，调度健康副本（或上游源端）向新空闲磁带重写副本，自动恢复目标冗余度。</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+    <!-- 6. 元数据选型与核心 DDL 建表 -->
+    <section id="sec-db">
+        <h2>6. 元数据数据库选型与核心建表 DDL（支持 1 对 N 多副本）</h2>
+        <div class="callout">
+            <strong>架构拍板结论：</strong>采用 <strong>PostgreSQL 17（Patroni + etcd 三节点一主两从 HA）</strong>。内存占用极低（省出内存给 Go 环形缓冲），通过<strong>逻辑对象主表 + 按 <code>tape_barcode</code> 哈希分区的物理副本表（<code>object_replicas</code>） + <code>COLLATE "C"</code> 字节序索引</strong>，轻松支撑亿级对象毫秒级查询与整带过期快速清理。
+        </div>
+
+        <pre><code><span class="hl-comment">-- 1. 归档策略表（定义目标副本数、同步/异步模式及各副本目标存储池）</span>
+CREATE TABLE archive_policies (
+    policy_id         VARCHAR(64) PRIMARY KEY,
+    policy_name       VARCHAR(128) NOT NULL,
+    target_copy_count INT NOT NULL DEFAULT 2,               <span class="hl-comment">-- 目标副本总数（如 2 份或 3 份）</span>
+    sync_mode         VARCHAR(16) NOT NULL DEFAULT 'ASYNC', <span class="hl-comment">-- ASYNC(默认: 异步解耦), SYNC_DUAL(双驱动同步写)</span>
+    copy_pools        JSONB NOT NULL,                       <span class="hl-comment">-- 例: [{"copy_num":1,"pool":"lto9_online"},{"copy_num":2,"pool":"lto8_vault"}]</span>
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+<span class="hl-comment">-- 2. 存储池配置表</span>
+CREATE TABLE storage_pools (
+    pool_name         VARCHAR(64) PRIMARY KEY,
+    media_type_req    VARCHAR(16),                          <span class="hl-comment">-- 限制介质代际，如 LTO8 / LTO9 / ANY</span>
+    reclaim_threshold INT NOT NULL DEFAULT 75,              <span class="hl-comment">-- 碎片率触发回收阈值(%)</span>
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+<span class="hl-comment">-- 3. 磁带物理介质管理表</span>
+CREATE TABLE tapes (
+    barcode           VARCHAR(32) PRIMARY KEY,              <span class="hl-comment">-- 磁带条码，如 000101L8</span>
+    media_type        VARCHAR(16) NOT NULL,                 <span class="hl-comment">-- LTO8 / LTO9 / CLN</span>
+    pool_name         VARCHAR(64) REFERENCES storage_pools(pool_name),
+    status            VARCHAR(24) NOT NULL,                 <span class="hl-comment">-- UNFORMATTED, SCRATCH, ACTIVE, FULL, RECLAIMING, FAULTY, EXPORTED</span>
+    location_type     VARCHAR(16) NOT NULL,                 <span class="hl-comment">-- SLOT, DRIVE, MAIL_SLOT, OFFSITE</span>
+    location_addr     INT NOT NULL,                         <span class="hl-comment">-- 槽位号或驱动器元素地址</span>
+    total_bytes       BIGINT NOT NULL DEFAULT 0,
+    used_bytes        BIGINT NOT NULL DEFAULT 0,
+    reclaimable_bytes BIGINT NOT NULL DEFAULT 0,            <span class="hl-comment">-- 逻辑删除可回收空间（用于触发 Reclaim）</span>
+    worm_locked       BOOLEAN NOT NULL DEFAULT FALSE,       <span class="hl-comment">-- [预留开关] 合规锁标记</span>
+    kms_key_id        VARCHAR(128),                         <span class="hl-comment">-- [预留开关] 加密密钥ID</span>
+    mount_count       INT NOT NULL DEFAULT 0,
+    last_mounted_at   TIMESTAMPTZ,
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+<span class="hl-comment">-- 4. 驱动器状态与 HA 租约表</span>
+CREATE TABLE drives (
+    drive_id          INT PRIMARY KEY,                      <span class="hl-comment">-- 0, 1, 2... 对应 /dev/tape/by-id/drive-N</span>
+    element_addr      INT NOT NULL,                         <span class="hl-comment">-- 机械臂内部驱动器元素地址（自动发现绑定）</span>
+    device_path       VARCHAR(128) NOT NULL,
+    serial_number     VARCHAR(64) NOT NULL UNIQUE,
+    loaded_barcode    VARCHAR(32) REFERENCES tapes(barcode),
+    owner_node_id     VARCHAR(64),                          <span class="hl-comment">-- 当前持有 SCSI-3 PR 锁的节点ID</span>
+    lease_expires_at  TIMESTAMPTZ,                          <span class="hl-comment">-- 租约过期时间</span>
+    status            VARCHAR(24) NOT NULL DEFAULT 'IDLE',  <span class="hl-comment">-- IDLE, READING, WRITING, FORMATTING, CLEANING, OFFLINE</span>
+    total_run_hours   NUMERIC(10,2) DEFAULT 0               <span class="hl-comment">-- 累计运行时长（辅助手动清洗提醒）</span>
+);
+
+<span class="hl-comment">-- 5. 对象逻辑主表（记录业务元数据、上游源URI及整体副本保护状态）</span>
+CREATE TABLE archive_objects (
+    object_id         UUID PRIMARY KEY,
+    bucket_name       VARCHAR(128) NOT NULL,
+    object_key        TEXT COLLATE "C" NOT NULL,            <span class="hl-comment">-- C 字节序加速 S3 ListObjectsV2 前缀扫描</span>
+    version_id        VARCHAR(64) NOT NULL DEFAULT 'null',
+    source_uri        TEXT,                                 <span class="hl-comment">-- 上游源路径（如 loongstore://pool/dir/file，供副本源端直读）</span>
+    file_size         BIGINT NOT NULL,
+    sha256            CHAR(64) NOT NULL,
+    policy_id         VARCHAR(64) REFERENCES archive_policies(policy_id),
+    protection_status VARCHAR(24) NOT NULL,                 <span class="hl-comment">-- WRITING, DEGRADED(仅单份), PROTECTED(达标), LOST(全损)</span>
+    retention_until   TIMESTAMPTZ,                          <span class="hl-comment">-- [预留开关] WORM 保留截止时间</span>
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (bucket_name, object_key, version_id)
+);
+
+<span class="hl-comment">-- 6. 物理副本位置表（按 tape_barcode 做 Hash 分区，支持 1~N 份副本独立生命周期与位置追踪）</span>
+CREATE TABLE object_replicas (
+    object_id         UUID NOT NULL,
+    copy_num          INT NOT NULL,                         <span class="hl-comment">-- 1=主副本, 2=第二副本, 3=第三副本...</span>
+    pool_name         VARCHAR(64) NOT NULL,
+    tape_barcode      VARCHAR(32) NOT NULL,
+    ltfs_file_path    TEXT NOT NULL,                        <span class="hl-comment">-- LTFS 内真实文件名（独立大文件或打包后的 .tar 文件）</span>
+    tar_offset        BIGINT NOT NULL DEFAULT 0,            <span class="hl-comment">-- 若为打包文件，记录在 TAR 内的起始字节偏移</span>
+    tar_length        BIGINT NOT NULL,                      <span class="hl-comment">-- 实际数据长度</span>
+    lba_start         BIGINT NOT NULL DEFAULT 0,            <span class="hl-comment">-- 磁带物理块起始地址（用于召回升序排序）</span>
+    replica_status    VARCHAR(16) NOT NULL,                 <span class="hl-comment">-- WRITING, ACTIVE, OFFSITE(已出库), FAULTY(损坏), DELETED</span>
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (tape_barcode, object_id, copy_num)
+) PARTITION BY HASH (tape_barcode);
+
+<span class="hl-comment">-- 创建 16 个哈希分区（示例展示前 2 个，初始化脚本循环生成 p0 ~ p15）</span>
+CREATE TABLE object_replicas_p0 PARTITION OF object_replicas FOR VALUES WITH (MODULUS 16, REMAINDER 0);
+CREATE TABLE object_replicas_p1 PARTITION OF object_replicas FOR VALUES WITH (MODULUS 16, REMAINDER 1);
+
+<span class="hl-comment">-- 核心索引1：支撑 S3 ListObjectsV2 毫秒级目录列举</span>
+CREATE INDEX idx_s3_list ON archive_objects (bucket_name, object_key COLLATE "C") WHERE protection_status != 'WRITING';
+
+<span class="hl-comment">-- 核心索引2：支撑召回、副本复制与碎片回收按物理位置从带头到带尾单向顺读</span>
+CREATE INDEX idx_replica_physical_order ON object_replicas (tape_barcode, lba_start, tar_offset) WHERE replica_status = 'ACTIVE';</code></pre>
+    </section>
+
+    <!-- 7. CGO 硬件抽象层接口定义 -->
+    <section id="sec-hal">
+        <h2>7. C/C++ 硬件抽象层（HAL）核心接口契约</h2>
+        <p>底层 C 动态库（<code>libcryohal.so</code>）屏蔽不同带库厂商（IBM / HPE / Quantum / 国产带库）的 SCSI 差异，向 Go 层暴露标准 C ABI 接口：</p>
+        <pre><code><span class="hl-comment">// native/include/cryohal.h</span>
+#ifndef CRYO_HAL_H
+#define CRYO_HAL_H
+
+#include &lt;stdint.h&gt;
+#include &lt;stdbool.h&gt;
+
+typedef struct {
+    int element_type;       <span class="hl-comment">// 1=Drive, 2=Slot, 3=ImportExport(邮槽), 4=Transport(机械臂)</span>
+    int element_addr;       <span class="hl-comment">// 物理地址编号</span>
+    bool is_full;           <span class="hl-comment">// 是否有磁带</span>
+    bool access_enabled;    <span class="hl-comment">// 邮槽门是否允许机械臂访问</span>
+    char barcode[32];       <span class="hl-comment">// 标准化条码（HAL层统一去除厂商尾部填充空格）</span>
+    char drive_serial[64];  <span class="hl-comment">// 若为 Drive 元素，返回该驱动器硬件序列号用于自动拓扑绑定</span>
+} tape_element_t;
+
+typedef struct {
+    char dev_path[128];     <span class="hl-comment">// /dev/sg* 或 /dev/nst*</span>
+    int device_type;        <span class="hl-comment">// 8=Changer, 1=TapeDrive</span>
+    char vendor[16];
+    char product[32];
+    char serial[64];
+    char wwpn[32];
+} discovered_device_t;
+
+<span class="hl-comment">// 0. 总线自动扫描发现 (SCSI INQUIRY + VPD 0x80/0x83)</span>
+int hal_discover_devices(discovered_device_t** out_devs, int* out_count);
+
+<span class="hl-comment">// 1. 机械臂控制 (基于 SCSI Media Changer 协议)</span>
+int hal_changer_inventory(const char* changer_dev, tape_element_t** out_list, int* out_count);
+int hal_changer_move(const char* changer_dev, int src_addr, int dst_addr); <span class="hl-comment">// 装带/卸带/出入库通用移动</span>
+int hal_changer_unlock_mailslot(const char* changer_dev);                  <span class="hl-comment">// 解锁邮槽门</span>
+
+<span class="hl-comment">// 2. 驱动器硬件排他锁 (SCSI-3 Persistent Reserve 防脑裂)</span>
+int hal_drive_pr_register_and_reserve(const char* drive_dev, uint64_t node_key);
+int hal_drive_pr_preempt(const char* drive_dev, uint64_t new_node_key, uint64_t old_node_key);
+int hal_drive_pr_release(const char* drive_dev, uint64_t node_key);
+
+<span class="hl-comment">// 3. LTFS 2.5.1 格式化与管理 (封装 libltfs)</span>
+int hal_ltfs_format(const char* drive_dev, const char* volume_name, const char* barcode, bool enable_compression);
+int hal_ltfs_mount(const char* drive_dev, const char* mount_point, bool allow_dirty_recovery);
+int hal_ltfs_sync_index(const char* mount_point); <span class="hl-comment">// 强制刷新 Partition 0 索引分区</span>
+int hal_ltfs_unmount(const char* mount_point);
+
+<span class="hl-comment">// 4. 错误详情获取（返回精确 SCSI Sense Key / ASC / ASCQ）</span>
+const char* hal_last_error_detail(void);
+
+#endif</code></pre>
+    </section>
+
+    <!-- 8. 流式归档管道与 S3 网关 -->
+    <section id="sec-pipeline">
+        <h2>8. 流式归档管道（对接龙存/DXN）与 S3 网关规范</h2>
+        <div class="grid-2">
+            <div class="card">
+                <h4>写入与复制流水线（防“鞋擦效应”核心算法）</h4>
+                <ol class="clean-list">
+                    <li><strong>上游任务抽取</strong>：从龙存/DXN 扫描冷数据目录或接收归档清单，按策略聚合为 <strong>32GB~64GB</strong> 批次任务。</li>
+                    <li><strong>内存环形缓冲（Ring Buffer）</strong>：每个活跃驱动器在 Go 进程内分配 <strong>512MB 环形内存池</strong>（<code>64MB × 8 Blocks</code>），上游启动 12 个并发协程预读文件灌入内存池。</li>
+                    <li><strong>高水位批量刷盘</strong>：内存池积攒满 <code>128MB</code> 后唤醒写入协程，以固定块大小（<code>BlockSize = 1MB</code>）连续写入 LTFS 挂载点，速率稳定在 <strong>300~400MB/s</strong>。</li>
+                    <li><strong>小文件流式 TAR 聚合</strong>：小于 <code>10MB</code> 的文件在内存缓冲层直接编码为标准 PAX/TAR 流（单包上限 4GB），同步记录每个文件的 <code>tar_offset</code> 与 <code>tar_length</code>。</li>
+                    <li><strong>两阶段提交与异步复制触发</strong>：写入主副本并 <code>hal_ltfs_sync_index()</code> 成功后，提交事务将 <code>copy_num=1</code> 置为 <code>ACTIVE</code>，并触发异步多副本调度器补齐其余副本。</li>
+                </ol>
+            </div>
+            <div class="card">
+                <h4>召回流水线与 S3 网关语义</h4>
+                <ol class="clean-list">
+                    <li><strong>S3 归档接口语义</strong>：
+                        <ul>
+                            <li><code>PutObject / MultipartUpload</code>：分段上传先在轻量化中转目录按 PartNumber 合并，完成后加入归档队列。</li>
+                            <li><code>GetObject</code>：文件仅在磁带且未召回时，严格返回 HTTP <code>403 InvalidObjectState</code>。</li>
+                            <li><code>RestoreObject</code>：创建异步召回任务，支持指定保留天数（如 7 天）。</li>
+                        </ul>
+                    </li>
+                    <li><strong>多副本智能选带与 LBA 升序重排</strong>：优先选取<strong>当前已挂载在驱动器内</strong>的健康副本；同一盘磁带的待召回任务按 <code>ORDER BY lba_start ASC, tar_offset ASC</code> 排序，驱动磁带机<strong>从前到后单向顺读</strong>。</li>
+                    <li><strong>局部字节读取（Seek Read）</strong>：针对 TAR 包内的单个小文件，直接通过 <code>file.Seek(tar_offset, io.SeekStart)</code> 精准读取 <code>tar_length</code> 字节，直接回写至上游龙存/DXN 或 S3 临时下载区。</li>
+                </ol>
+            </div>
+        </div>
+    </section>
+
+    <!-- 9. 三节点 HA 状态机与故障接管 -->
+    <section id="sec-ha">
+        <h2>9. 三节点 HA 状态机与故障接管流程</h2>
+        
+        <h3>9.1 磁带物理介质状态机</h3>
+        <pre><code>[邮槽新带入库] ──► UNFORMATTED ──(mkltfs成功)──► SCRATCH (空闲可用池)
+                                                     │
+                                             (分配归档/副本任务)
+                                                     ▼
+[介质损坏 FAULTY] ◄──(错误率超标)─── FULL ◄──(剩余空间&lt;5%)── ACTIVE (当前追加写)
+       │                              │
+       │               ┌──────────────┴──────────────┐
+       │       (副本带写满出库)              (有效数据占比&lt;25%)
+       ▼               ▼                             ▼
+[触发副本自愈]  EXPORTED (异地冷备)            RECLAIMING ──(搬迁+重新mkltfs)──► SCRATCH</code></pre>
+
+        <h3>9.2 节点宕机故障接管（Failover）时序步骤</h3>
+        <ol class="clean-list">
+            <li><strong>心跳超时（0 ~ 10s）</strong>：Node 1 异常断电，三节点 Raft 集群在 3 秒内完成重新选主（假设 Node 2 成为新 Leader），检测到 <code>drives</code> 表中 Node 1 持有的 <code>drive-0</code> 租约过期。</li>
+            <li><strong>硬件级强占（10 ~ 11s）</strong>：Node 2 调用 <code>hal_drive_pr_preempt("/dev/tape/by-id/drive-0", node2_key, node1_key)</code>，在磁带机硬件固件层注销 Node 1 的写权限并锁定归属自己。</li>
+            <li><strong>原地恢复挂载（11 ~ 25s）</strong>：Node 2 确认 <code>drive-0</code> 内已加载磁带 <code>VOL001</code>，<strong>无需机械臂退带重插</strong>，直接调用 <code>hal_ltfs_mount(..., allow_dirty_recovery=true)</code> 恢复未卸载的 LTFS 索引分区。</li>
+            <li><strong>脏数据回滚与续传（25s+）</strong>：Node 2 查询 PostgreSQL 中 <code>tape_barcode='VOL001' AND replica_status='WRITING'</code> 的未完成记录，删除 LTFS 中对应的半成品文件，将记录重置并从上游龙存/DXN（或健康副本）重新拉取续写。</li>
+        </ol>
+    </section>
+
+    <!-- 10. 对标 IBM EE 管理命令集 -->
+    <section id="sec-cli">
+        <h2>10. 对标 IBM EE (<code>eeadm</code>) 的完整 CLI 管理命令规范 (<code>cryoadm</code>)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 15%;">管理维度</th>
+                    <th style="width: 22%;">对标 IBM EE 命令</th>
+                    <th style="width: 33%;">本系统命令 (<code>cryoadm</code>)</th>
+                    <th style="width: 30%;">核心动作与业务说明</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>带库发现与状态</strong></td>
+                    <td><code>eeadm library rescan</code><br><code>eeadm library status</code></td>
+                    <td><code>cryoadm library scan</code><br><code>cryoadm library status</code></td>
+                    <td>扫描全节点 FC/SAS 总线，自动发现新带库、机械臂与驱动器并绑定元素地址；查看邮槽门锁状态。</td>
+                </tr>
+                <tr>
+                    <td><strong>策略与存储池</strong></td>
+                    <td><code>eeadm pool create</code><br><code>eeadm pool list</code></td>
+                    <td><code>cryoadm policy create &lt;name&gt; --copies 2 --pools p1,p2</code><br><code>cryoadm pool create &lt;name&gt;</code> / <code>pool list</code></td>
+                    <td>创建 1对N 多副本归档策略与存储池；查看各池总容量、已用容量、可用带数及碎片率。</td>
+                </tr>
+                <tr>
+                    <td><strong>磁带出入库与分配</strong></td>
+                    <td><code>eeadm tape assign</code><br><code>eeadm tape import</code><br><code>eeadm tape export</code></td>
+                    <td><code>cryoadm tape assign &lt;barcode&gt; --pool &lt;p&gt;</code><br><code>cryoadm tape import</code><br><code>cryoadm tape export &lt;barcode...&gt;</code></td>
+                    <td>分配空闲带入池；扫描邮槽放入的新带/回库副本带；批量将写满的副本带移入邮槽出库（置为 <code>EXPORTED</code>）。</td>
+                </tr>
+                <tr>
+                    <td><strong>格式化与碎片回收</strong></td>
+                    <td><code>eeadm tape format</code><br><code>eeadm tape reclaim</code><br><code>eeadm tape list</code></td>
+                    <td><code>cryoadm tape format &lt;barcode...&gt; [--force]</code><br><code>cryoadm tape reclaim &lt;barcode&gt;</code><br><code>cryoadm tape list [--pool &lt;p&gt;]</code></td>
+                    <td>并发调用 <code>mkltfs</code> 格式化；触发低利用率磁带数据搬迁与重新格式化回收；列出所有磁带状态。</td>
+                </tr>
+                <tr>
+                    <td><strong>驱动器控制</strong></td>
+                    <td><code>eeadm drive list</code><br><code>eeadm drive mount/unmount</code><br><code>eeadm drive clean</code></td>
+                    <td><code>cryoadm drive list</code><br><code>cryoadm drive load/unload &lt;barcode&gt; --drive &lt;id&gt;</code><br><code>cryoadm drive clean &lt;id&gt; --cln &lt;barcode&gt;</code></td>
+                    <td>查看驱动器状态、SCSI-3 锁持有节点及吞吐；手动装卸带挂载；手动指定清洗带清洗磁头。</td>
+                </tr>
+                <tr>
+                    <td><strong>归档、召回与逃生</strong></td>
+                    <td><code>eeadm migrate</code><br><code>eeadm recall</code><br><code>ltfs</code> 单机挂载</td>
+                    <td><code>cryoadm archive --source &lt;uri&gt; --policy &lt;p&gt;</code><br><code>cryoadm recall --bucket &lt;b&gt; --prefix &lt;p&gt;</code><br><code>cryo-recover --drive /dev/nst0 --out /data</code></td>
+                    <td>触发龙存/DXN 按策略多副本归档；按最优副本与 LBA 排序批量召回；脱离集群独立还原磁带数据。</td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <!-- 11. 核心配置模板与预留开关 -->
+    <section id="sec-config">
+        <h2>11. 系统配置文件模板（含一期预留开关）</h2>
+        <pre><code><span class="hl-comment"># /etc/cryovault/config.yaml</span>
+node:
+  id: "node-01"
+  raft_bind: "10.10.10.11:7000"
+  raft_peers: ["10.10.10.11:7000", "10.10.10.12:7000", "10.10.10.13:7000"]
+
+hardware:
+  auto_discover_on_start: true      <span class="hl-comment"># 启动时自动执行总线扫描发现带库与驱动器</span>
+  changer_device: "/dev/tape/by-id/changer-0"
+  mount_base_dir: "/mnt/ltfs"
+  min_mount_dwell_seconds: 180      <span class="hl-comment"># 磁带最小驻留时间(3分钟)，防机械臂频繁拔插抖动</span>
+  io_timeout_seconds: 120           <span class="hl-comment"># CGO 硬件调用超时看门狗阈值</span>
+
+pipeline:
+  ring_buffer_mb_per_drive: 512     <span class="hl-comment"># 每驱动器内存环形缓冲区大小</span>
+  flush_watermark_mb: 128           <span class="hl-comment"># 触发磁带连续写入的水位线</span>
+  tape_block_size_kb: 1024          <span class="hl-comment"># 1MB 块大小，跑满 LTO-8/9 吞吐</span>
+  small_file_threshold_mb: 10       <span class="hl-comment"># 小于 10MB 自动启用流式 TAR 打包</span>
+  tar_bundle_max_gb: 4              <span class="hl-comment"># 单个 TAR 归档包上限</span>
+  upstream_read_workers: 12         <span class="hl-comment"># 从龙存/DXN 并发预读协程数</span>
+  prefer_source_for_replica: true   <span class="hl-comment"># 制作多副本时优先从龙存/DXN源端直读，减少磁头磨损</span>
+
+database:
+  dsn: "postgres://cryo_admin:secret@10.10.10.100:5432/cryovault?sslmode=disable" <span class="hl-comment"># Patroni VIP</span>
+
+s3_gateway:
+  listen_addr: ":9000"
+  staging_dir: "/var/lib/cryovault/s3-staging" <span class="hl-comment"># 仅用于 Multipart 合并与召回临时下载</span>
+
+<span class="hl-comment"># ================= 一期架构预留扩展开关（默认关闭） =================</span>
+feature_flags:
+  enable_kms_encryption: false      <span class="hl-comment"># [预留] 二期开启后对接 KMIP 密钥服务器实现 LTO 硬件加密</span>
+  kmip_endpoint: ""
+  enable_worm_object_lock: false    <span class="hl-comment"># [预留] 二期开启后强制校验 retention_until 禁止管理员格式化</span>
+  enable_auto_cleaning: false       <span class="hl-comment"># [P2 低优先级] 一期由人工在 Web 端/CLI 执行清洗</span></code></pre>
+    </section>
+
+    <!-- 12. 研发红线与 5 大验收门禁 -->
+    <section id="sec-gates">
+        <h2>12. 架构师交底：研发红线与 5 大不可作弊验收门禁</h2>
+        <div class="callout danger-callout">
+            <strong>架构师工程纪律：</strong>物理磁带库动作慢、状态物理不可逆、内核调用易进 <code>D</code> 状态挂死。研发团队严禁按常规微服务惯性写硬件层，必须通过以下 5 大质量门禁验收：
+        </div>
+
+        <div class="grid-2">
+            <div class="card danger-card">
+                <h4>门禁 1：代码静态审查（第 2 周末）</h4>
+                <p>全局搜索源码，<strong>严禁出现 <code>exec.Command("mtx"</code> 或 <code>exec.Command("mkltfs"</code></strong>，必须走 CGO 调用 <code>libcryohal.so</code> 获取精确 <code>SCSI Sense Code</code>；所有 CGO 调用必须绑定 <code>runtime.LockOSThread</code> 并配置超时看门狗，防止内核态 <code>D</code> 状态拖死主进程。</p>
+            </div>
+            <div class="card danger-card">
+                <h4>门禁 2：吞吐直线与防“鞋擦”压测（第 4 周末）</h4>
+                <p>从上游导入 <strong>10 万个 500KB 小文件（约 50GB）</strong>，压测写入速率曲线必须是一条<strong>平稳直线</strong>（严禁出现锯齿状启停鞋擦），且 LTFS 目录内验证已被流式聚合为约 13 个 <code>4GB</code> 的 <code>.tar</code> 包，严禁先落本地磁盘中转再写带。</p>
+            </div>
+            <div class="card danger-card">
+                <h4>门禁 3：“拔网线 / kill -9” HA 演练（第 6 周末）</h4>
+                <p>Node 1 正在写 20GB 文件到一半时直接执行 <code>kill -9</code> 或断网：Node 2 必须在 30 秒内通过 <code>SCSI-3 PR PREEMPT</code> 抢占驱动器、<strong>免退带原地挂载</strong>并从断点续传完成，最终校验文件 SHA-256 100% 一致；模拟网络分区脑裂时旧节点写入必须被硬件底层拒绝。</p>
+            </div>
+            <div class="card danger-card">
+                <h4>门禁 4：“全库销毁”独立离线逃生演练（第 7 周末）</h4>
+                <p>关闭全部 3 台归档节点与 PostgreSQL 集群，仅用一台干净的 Linux 救援机挂载单盘磁带，运行 <strong><code>cryo-recover</code></strong> 单文件工具读取磁带内嵌 <code>catalog_snapshot.sqlite.zst</code>，不连任何数据库 100% 还原全部归档文件。</p>
+            </div>
+            <div class="card danger-card">
+                <h4>门禁 5：多副本出库与坏带自愈演练（第 8 周末）</h4>
+                <p>双副本写入完成后将 <code>Copy 2</code> 移出邮槽模拟异地冷备；将 <code>Copy 1</code> 标记为 <code>FAULTY</code> 损坏：系统必须能自动触发召回降级提示导入异地副本带，并自动调度新空闲带重构恢复双副本冗余度（<code>Self-Healing</code>）。</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 13. 分阶段开发 WBS 与计划 -->
+    <section id="sec-roadmap">
+        <h2>13. 研发分阶段任务拆解（WBS）与实施计划</h2>
+
+        <div class="phase-header">
+            <span>Phase 1（第 1~4 周）：底层 HAL 封装 + 流式归档管道 + <code>cryoadm</code> 基础命令</span>
+            <span class="tag tag-p0">里程碑 1</span>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 18%;">模块</th>
+                    <th style="width: 47%;">具体研发任务</th>
+                    <th style="width: 35%;">阶段验收标准（DoD）</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>C/C++ HAL 层</strong></td>
+                    <td>编译 <code>libcryohal.so</code>，实现总线自动扫描发现、机械臂盘点/装卸带/邮槽解锁、<code>ltfs_format</code>、<code>ltfs_mount</code> 及 <code>sync_index</code>；在 <code>mhvtl</code> 跑通单测。</td>
+                    <td>通过门禁 1 静态检查；<code>cryoadm library scan</code> 自动识别带库与驱动器绑定关系，稳定执行 LTFS 2.5.1 格式化。</td>
+                </tr>
+                <tr>
+                    <td><strong>流式归档与召回</strong></td>
+                    <td>开发 512MB 内存 RingBuffer、龙存/DXN 多协程预读器、10MB 以下碎文件流式 TAR 打包，以及按 LBA 升序召回逻辑。</td>
+                    <td>通过门禁 2 吞吐直线压测（10万小文件无鞋擦），召回可精准按偏移还原单个文件且 SHA-256 100% 一致。</td>
+                </tr>
+                <tr>
+                    <td><strong>Web 控制台与 CLI</strong></td>
+                    <td>完成带库槽位/驱动器拓扑视图、策略与存储池管理、手动出入库（Import/Export）、批量格式化、手动清洗及 <code>cryoadm</code> CLI。</td>
+                    <td>运维人员可在网页或 CLI 完成新带入库 &rarr; 格式化 &rarr; 归档 &rarr; 出库 &rarr; 召回全流程操作。</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="phase-header">
+            <span>Phase 2（第 5~8 周）：三节点 HA 集群 + 1对N多副本自愈 + S3 网关 + 离线逃生</span>
+            <span class="tag tag-p1">里程碑 2</span>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 18%;">模块</th>
+                    <th style="width: 47%;">具体研发任务</th>
+                    <th style="width: 35%;">阶段验收标准（DoD）</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>三节点 HA 仲裁</strong></td>
+                    <td>集成 <code>hashicorp/raft</code> 实现机械臂全局互斥锁、驱动器租约与粘性防抖路由；实现 <code>SCSI-3 PR</code> 硬件排他锁与断电抢占逻辑。</td>
+                    <td>通过门禁 3 <code>kill -9</code> 与脑裂破坏性演练，原地接管续传数据零丢失。</td>
+                </tr>
+                <tr>
+                    <td><strong>1对N 多副本与逃生</strong></td>
+                    <td>实现异步复制调度器（支持源端直读复用）、坏带自动自愈（Self-Healing）、PG 17 Patroni HA 集群及 <code>cryo-recover</code> 离线逃生工具。</td>
+                    <td>通过门禁 4 全库销毁离线逃生演练与门禁 5 副本出库/坏带自愈演练。</td>
+                </tr>
+                <tr>
+                    <td><strong>S3 归档网关</strong></td>
+                    <td>实现 <code>PutObject</code>、<code>MultipartUpload</code>、<code>GetObject</code>（403 拦截）、<code>RestoreObject</code> 异步召回及 <code>ListObjectsV2</code> 前缀查询，落位预留开关。</td>
+                    <td>使用标准 <code>aws-cli</code> 或 MinIO Client (<code>mc</code>) 可正常上传大文件、触发 Restore 并在通知后下载还原。</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="phase-header">
+            <span>Phase 3（第 9~10 周）：碎片回收（Reclaim）与物理真机兼容性压测</span>
+            <span class="tag tag-p2">里程碑 3</span>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 18%;">模块</th>
+                    <th style="width: 47%;">具体研发任务</th>
+                    <th style="width: 35%;">阶段验收标准（DoD）</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><strong>空间碎片回收</strong></td>
+                    <td>实现后台低峰期扫描 <code>reclaimable_bytes / total_bytes &gt; 75%</code> 的磁带，自动将有效文件搬迁至新带后重新格式化旧带释放容量。</td>
+                    <td>删除一盘磁带 80% 文件后触发 Reclaim，有效数据无损迁移，原磁带自动回归 <code>SCRATCH</code> 空闲池。</td>
+                </tr>
+                <tr>
+                    <td><strong>真机硬件联调</strong></td>
+                    <td>接入物理带库真机，验证光纤多路径、条码规则、邮槽硬件锁及多驱动器并发 360~400MB/s 满速长稳压测（72 小时）。</td>
+                    <td>连续 72 小时混合读写与随机拔线 HA 切换测试零报错，输出正式上线交付报告。</td>
+                </tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+
+</body>
+</html>
