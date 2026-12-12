@@ -1,0 +1,31 @@
+{
+  "acceptance": ["CV-014", "AT-013"],
+  "environment": "node94, loopback signed S3 and isolated FoundationDB 7.4.8",
+  "source_commit": "06a3fa0469957d99935d09558f3db8054d4de878",
+  "multipart_source_sha256": "16770a0ef92378e79d2ce8555a710695236dcea555fa41fd2e48e6a97e5ec73c",
+  "run_directory": "/var/tmp/cv-multipart-replay-retry.1cIPqA3F",
+  "started_at_utc": "2026-12-12T19:29:11Z",
+  "finished_at_utc": "2026-12-12T19:30:20Z",
+  "test_command": "python3.11 -u -m tests.poc_s3.multipart /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb",
+  "exit_code": 0,
+  "signed_log_sha256": "7006f465b77a5435fdcbfc920fb874be7af20e80df999f4ee9e759df8ee901ce",
+  "identical_replay": {
+    "injected_transient_fdb_errors": [1007, 1020],
+    "fdb_commit_path_attempts": 3,
+    "initial_part_snapshot_reads": 1,
+    "new_part_files": 0,
+    "authoritative_part_record_unchanged": true,
+    "accounted_part_bytes": 5,
+    "etag_unchanged": true
+  },
+  "development_control": {
+    "baseline_source_commit": "1992e158ace1c2096b29c84c57656929045b6aec",
+    "run_directory": "/var/tmp/cv-multipart-replay-baseline.sMKR7qz4",
+    "baseline_outcome": "signed UploadPart returned ServiceUnavailable on the first injected 1007",
+    "fixed_signed_suite_exit_code": 0,
+    "fixed_native_multipart_recovery_exit_code": 0,
+    "native_recovery_attempts": 120,
+    "native_recovery_unconditional": {"committed": 6, "missing": 2},
+    "native_recovery_create_only": {"committed": 8, "missing": 1}
+  }
+}
