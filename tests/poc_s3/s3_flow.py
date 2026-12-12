@@ -55,6 +55,14 @@ def encoded(item):
     return json.dumps(item, separators=(",", ":"), sort_keys=True).encode()
 
 
+def listing_group(name, prefix, delimiter):
+    if delimiter:
+        leading, separator, _ = name[len(prefix):].partition(delimiter)
+        if separator:
+            return prefix + leading + separator
+    return None
+
+
 def sync_directory(path):
     descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -131,6 +139,12 @@ class Flow:
 
     def key(self, *args):
         return tuples.pack(self.prefix + args)
+
+    def key_prefix_bounds(self, space, prefix):
+        lower = self.key(space, prefix)[:-1]
+        significant = lower.rstrip(b"\xff")
+        upper = significant[:-1] + bytes((significant[-1] + 1,))
+        return lower, upper
 
     def transaction(self):
         tr = self.database.create_transaction()

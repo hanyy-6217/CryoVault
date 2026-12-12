@@ -21,7 +21,7 @@ import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import CONFLICT, local_cluster
 from tests.poc_s3.acceptance import expect_error, sdk
-from tests.poc_s3.s3_flow import (BUCKET, MAX_DATA, Flow, Handler, S3Error, encoded, gateway, matches_etag,
+from tests.poc_s3.s3_flow import (BUCKET, MAX_DATA, Flow, Handler, S3Error, encoded, gateway, listing_group, matches_etag,
                                   save_exclusive, sha256, sync_directory, verified_stream)
 
 MIN_PART = 5 * 1024 * 1024
@@ -257,23 +257,9 @@ class Multipart(Flow):
         self.close_part_budget(tr, upload)
         tr.commit().wait()
 
-    @staticmethod
-    def list_group(name, prefix, delimiter):
-        if delimiter:
-            leading, separator, _ = name[len(prefix):].partition(delimiter)
-            if separator:
-                return prefix + leading + separator
-        return None
-
-    def list_bounds(self, prefix):
-        lower = self.key("object", prefix)[:-1]
-        significant = lower.rstrip(b"\xff")
-        upper = significant[:-1] + bytes((significant[-1] + 1,))
-        return lower, upper
-
     def list_cursor(self, prefix, delimiter, token):
         if token is None:
-            return self.list_bounds(prefix)[0]
+            return self.key_prefix_bounds("object", prefix)[0]
         try:
             raw = base64.b64decode(token, altchars=b"-_", validate=True)
             previous = tuples.unpack(raw)
@@ -287,9 +273,9 @@ class Multipart(Flow):
                 raise ValueError
             if not isinstance(name, str) or not name or not name.startswith(prefix):
                 raise ValueError
-            group = self.list_group(name, prefix, delimiter)
+            group = listing_group(name, prefix, delimiter)
             if kind == "prefix" and group == name:
-                return self.list_bounds(name)[1]
+                return self.key_prefix_bounds("object", name)[1]
             if kind == "object" and group is None:
                 return self.key("object", name) + b"\x00"
             raise ValueError
@@ -298,7 +284,7 @@ class Multipart(Flow):
 
     def list_page(self, prefix, max_keys, token, delimiter=""):
         begin = self.list_cursor(prefix, delimiter, token)
-        _, end = self.list_bounds(prefix)
+        _, end = self.key_prefix_bounds("object", prefix)
         # A single read version covers this page. Jump to each rolled-up
         # group's upper bound instead of walking all of its child keys.
         tr = self.transaction()
@@ -312,13 +298,13 @@ class Multipart(Flow):
                 if row.key < begin:
                     continue
                 name = tuples.unpack(row.key)[-1]
-                group = self.list_group(name, prefix, delimiter)
+                group = listing_group(name, prefix, delimiter)
                 if group is None:
                     entries.append((name, json.loads(row.value)))
                     begin = row.key + b"\x00"
                 else:
                     entries.append((group, None))
-                    begin = self.list_bounds(group)[1]
+                    begin = self.key_prefix_bounds("object", group)[1]
         if len(entries) <= max_keys:
             return entries, None
         entries.pop()

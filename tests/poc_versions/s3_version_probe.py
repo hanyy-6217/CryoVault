@@ -2,19 +2,22 @@
 
 import argparse
 from contextlib import closing
+from datetime import UTC, datetime
 from hashlib import md5, sha256
 from pathlib import Path
+import re
 import secrets
 import tempfile
 from unittest.mock import patch
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
+from xml.etree import ElementTree as ET
 
 import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import CONFLICT, commit, expect_conflict, local_cluster
 from tests.poc_s3.acceptance import expect_error, sdk
-from tests.poc_s3.s3_flow import BUCKET, Flow, Handler, S3Error, gateway, matches_etag
+from tests.poc_s3.s3_flow import BUCKET, Flow, Handler, S3Error, gateway, listing_group, matches_etag
 
 DATA = b"DATA"
 MARKER = b"MARKER"
@@ -88,9 +91,12 @@ class VersionFlow(Flow):
         tr[self.key("order", name, seq)] = version.encode()
         tr[self.key("head", name)] = version.encode()
         blob = sha256(body).hexdigest() if body is not None else ""
+        tag = content_etag(body) if blob else ""
         tr[self.key("version", name, version)] = tuples.pack((DATA if blob else MARKER, seq, blob))
+        tr[self.key("version-listing", name, version)] = tuples.pack(
+            (int(self.clock()), len(body) if blob else 0, tag))
         if blob:
-            tr[self.key("etag", name, version)] = content_etag(body).encode()
+            tr[self.key("etag", name, version)] = tag.encode()
             tr[self.key("body", blob)] = body
             for source in SOURCES:
                 guard = self.key("source", source, blob)
@@ -117,6 +123,67 @@ class VersionFlow(Flow):
 
     def read_payload(self, tr, name, version, blob):
         return tr[self.key("body", blob)].value
+
+    def listing_entry(self, tr, name, head, record):
+        version = record.value.decode()
+        sequence = tuples.unpack(record.key)[-1]
+        raw = tr[self.key("version", name, version)].value
+        if raw is None:
+            raise S3Error(503, "ServiceUnavailable")
+        state, stored_sequence, blob = tuples.unpack(raw)
+        if state not in (DATA, MARKER) or stored_sequence != sequence or version != str(sequence):
+            raise S3Error(503, "ServiceUnavailable")
+        metadata = tr[self.key("version-listing", name, version)].value
+        if metadata is not None:
+            modified, size, etag = tuples.unpack(metadata)
+        elif state == DATA:
+            # Legacy fixtures have no listing metadata or commit timestamp.
+            body = tr[self.key("body", blob)].value
+            if body is None or sha256(body).hexdigest() != blob:
+                raise S3Error(503, "ServiceUnavailable")
+            modified, size, etag = None, len(body), content_etag(body)
+        else:
+            modified, size, etag = None, 0, ""
+        entry = {"Key": name, "VersionId": version, "IsLatest": "true" if head == record.value else "false"}
+        if modified is not None:
+            entry["LastModified"] = datetime.fromtimestamp(modified, UTC).isoformat().replace("+00:00", "Z")
+        if state == DATA:
+            entry.update(Size=str(size), ETag=etag, StorageClass="STANDARD")
+        return "Version" if state == DATA else "DeleteMarker", entry
+
+    def list_versions(self, prefix, delimiter, maximum, key_marker, version_marker):
+        if maximum == 0:
+            return [], False
+        tr = self.transaction()
+        begin, end = self.key_prefix_bounds("head", prefix)
+        if key_marker:
+            marker_key = self.key("head", key_marker)
+            begin = max(begin, marker_key if version_marker else marker_key + b"\x00")
+        entries = []
+        while begin < end and len(entries) <= maximum:
+            heads = list(tr.get_range(begin, end, limit=min(32, maximum + 1 - len(entries))))
+            if not heads:
+                break
+            for head in heads:
+                if head.key < begin:
+                    continue
+                name = tuples.unpack(head.key)[-1]
+                group = listing_group(name, prefix, delimiter)
+                if group is not None:
+                    begin = self.key_prefix_bounds("head", group)[1]
+                    if group > key_marker:
+                        entries.append(("CommonPrefixes", {"Prefix": group}))
+                else:
+                    begin = head.key + b"\x00"
+                    span = tuples.range(self.prefix + ("order", name))
+                    stop = span.stop
+                    if version_marker and name == key_marker:
+                        stop = self.key("order", name, int(version_marker))
+                    for record in tr.get_range(span.start, stop, limit=maximum + 1 - len(entries), reverse=True):
+                        entries.append(self.listing_entry(tr, name, head.value, record))
+                if len(entries) > maximum:
+                    return entries[:maximum], True
+        return entries, False
 
     @staticmethod
     def replay_result(tr, receipt, identity):
@@ -226,6 +293,49 @@ class VersionFlow(Flow):
 class VersionHandler(Handler):
     do_DELETE = Handler.serve
 
+    def dispatch_bucket(self, query, body):
+        parameters = parse_qs(query, keep_blank_values=True, errors="strict")
+        if (self.command != "GET" or parameters.get("versions") != [""] or
+                any(len(values) != 1 for values in parameters.values()) or
+                set(parameters) - {"versions", "prefix", "delimiter", "max-keys", "key-marker",
+                                   "version-id-marker", "encoding-type"}):
+            raise S3Error(400, "InvalidArgument")
+        params = {name: values[0] for name, values in parameters.items()}
+        encoding = params.get("encoding-type")
+        prefix, delimiter = params.get("prefix", ""), params.get("delimiter", "")
+        key_marker, version_marker = params.get("key-marker", ""), params.get("version-id-marker", "")
+        maximum = params.get("max-keys", "1000")
+        if (encoding not in (None, "url") or not re.fullmatch(r"[0-9]{1,4}", maximum)
+                or int(maximum) > 1000 or any(len(key.encode()) > 1024 for key in (prefix, delimiter, key_marker))
+                or ("version-id-marker" in params and
+                    (not key_marker or not re.fullmatch(r"[1-9][0-9]{0,19}", version_marker)))):
+            raise S3Error(400, "InvalidArgument")
+        entries, truncated = self.flow.list_versions(prefix, delimiter, int(maximum), key_marker, version_marker)
+
+        def key_output(value):
+            return quote(value, safe="") if encoding else value
+
+        root = ET.Element("ListVersionsResult")
+        fields = {"Name": BUCKET, "Prefix": key_output(prefix), "KeyMarker": key_output(key_marker),
+                  "VersionIdMarker": version_marker, "MaxKeys": maximum,
+                  "IsTruncated": "true" if truncated else "false"}
+        if delimiter:
+            fields["Delimiter"] = key_output(delimiter)
+        if encoding:
+            fields["EncodingType"] = encoding
+        if truncated:
+            kind, entry = entries[-1]
+            fields["NextKeyMarker"] = key_output(entry["Prefix"] if kind == "CommonPrefixes" else entry["Key"])
+            if kind != "CommonPrefixes":
+                fields["NextVersionIdMarker"] = entry["VersionId"]
+        for field, value in fields.items():
+            ET.SubElement(root, field).text = value
+        for kind, entry in entries:
+            node = ET.SubElement(root, kind)
+            for field, value in entry.items():
+                ET.SubElement(node, field).text = key_output(value) if field in ("Key", "Prefix") else value
+        self.reply(200, ET.tostring(root), {"Content-Type": "application/xml"})
+
     def dispatch(self, name, query, body):
         flow = self.server.flow
         params = parse_qs(query, strict_parsing=True)
@@ -330,6 +440,63 @@ def exercise_conditional_writes(flow, client):
           "four native conflicts including signed 409; previous version references preserved", flush=True)
 
 
+def exercise_version_listing(flow, client):
+    key = {"Bucket": BUCKET, "Key": "listing/a"}
+    name = key["Key"]
+    ordinary = [client.put_object(**key, Body=bytes([i])) for i in range(1, 11)]
+    marker = client.delete_object(**key)["VersionId"]
+    assert marker == "11"
+    client.put_object(Bucket=BUCKET, Key="listing/b/nested", Body=b"group")
+    tail = "listing/目 %"
+    cold = b"list from authoritative metadata without payload"
+    tail_version = client.put_object(Bucket=BUCKET, Key=tail, Body=cold)["VersionId"]
+    del flow.database[flow.key("body", sha256(cold).hexdigest())]
+    last = "listing/龜 next"
+    client.put_object(Bucket=BUCKET, Key=last, Body=b"last")
+
+    query = {"Bucket": BUCKET, "Prefix": "listing/", "Delimiter": "/"}
+    first = client.list_object_versions(**query, MaxKeys=2)
+    assert first["IsTruncated"] and first["NextKeyMarker"] == name and first["NextVersionIdMarker"] == "10"
+    assert [(m["VersionId"], m["IsLatest"]) for m in first["DeleteMarkers"]] == [(marker, True)]
+    assert [(v["VersionId"], v["IsLatest"], v["Size"], v["ETag"]) for v in first["Versions"]] == [
+        ("10", False, 1, ordinary[-1]["ETag"])]
+    assert first["DeleteMarkers"][0]["LastModified"].tzinfo is not None
+    client.delete_object(**key, VersionId="10")
+    assert client.put_object(**key, Body=b"new current")["VersionId"] == "12"
+    second = client.list_object_versions(**query, KeyMarker=name, VersionIdMarker="10", MaxKeys=10)
+    assert [v["VersionId"] for v in second["Versions"]] == ["9", "8", "7", "6", "5", "4", "3", "2", "1"]
+    assert not any(v["IsLatest"] for v in second["Versions"])
+    assert second["CommonPrefixes"] == [{"Prefix": "listing/b/"}]
+    assert second["NextKeyMarker"] == "listing/b/" and "NextVersionIdMarker" not in second
+    third = client.list_object_versions(**query, KeyMarker=second["NextKeyMarker"], MaxKeys=1)
+    assert third["IsTruncated"] and third["NextKeyMarker"] == tail
+    assert [(v["Key"], v["VersionId"], v["Size"], v["IsLatest"]) for v in third["Versions"]] == [
+        (tail, tail_version, len(cold), True)]
+    final = client.list_object_versions(**query, KeyMarker=third["NextKeyMarker"],
+                                        VersionIdMarker=third["NextVersionIdMarker"], MaxKeys=1)
+    assert not final["IsTruncated"] and final["Versions"][0]["Key"] == last
+
+    # An old fixture record can still list verified payload metadata.
+    del flow.database[flow.key("version-listing", name, "1")]
+    legacy = client.list_object_versions(**query, KeyMarker=name, VersionIdMarker="2", MaxKeys=1)
+    assert legacy["Versions"][0]["VersionId"] == "1" and legacy["Versions"][0]["ETag"] == ordinary[0]["ETag"]
+    assert "LastModified" not in legacy["Versions"][0]
+    pages = list(client.get_paginator("list_object_versions").paginate(**query, PaginationConfig={"PageSize": 2}))
+    assert [v["VersionId"] for page in pages for v in page.get("Versions", []) if v["Key"] == name] == [
+        "12", "9", "8", "7", "6", "5", "4", "3", "2", "1"]
+    assert sum(len(page.get("DeleteMarkers", [])) for page in pages) == 1
+    assert [v["Key"] for page in pages for v in page.get("Versions", []) if v["Key"] != name] == [tail, last]
+
+    group_inside = client.list_object_versions(**query, KeyMarker="listing/b/n", MaxKeys=1)
+    assert group_inside["Versions"][0]["Key"] == tail and "CommonPrefixes" not in group_inside
+    empty = client.list_object_versions(**query, MaxKeys=0)
+    assert not empty["IsTruncated"] and "Versions" not in empty and "DeleteMarkers" not in empty
+    expect_error("InvalidArgument", lambda: client.list_object_versions(**query, VersionIdMarker=marker))
+    expect_error("InvalidArgument", lambda: client.list_object_versions(**query, KeyMarker=name, VersionIdMarker="01"))
+    print("ListObjectVersions: signed pagination, retired and advanced markers, grouped UTF-8 keys, "
+          "stable numeric order, legacy metadata and payload-independent listing passed", flush=True)
+
+
 def exercise(db, root):
     flow = VersionFlow(db, root, "versions", "mock-tape")
     db[flow.key("policy")] = b"policy-1"
@@ -368,6 +535,7 @@ def exercise(db, root):
         assert client.delete_object(**key, VersionId=v2)["VersionId"] == v2
         assert client.head_object(**key)["VersionId"] == replacement
         exercise_conditional_writes(flow, client)
+        exercise_version_listing(flow, client)
 
     for source in SOURCES:
         dependency = flow.key("dependency", source, blob, "checkpoint")
