@@ -31,6 +31,7 @@ BUCKET = "cryovault-acceptance"
 REGION = "us-east-1"
 MAX_DATA = 32 * 1024 * 1024
 COPY_BLOCK = 1024 * 1024
+RESTORE_ADMISSION_RECHECKS = 4
 UPLOAD_CHECKSUMS = {
     "crc32": lambda data: zlib.crc32(data).to_bytes(4, "big"),
     "md5": lambda data: hashlib.md5(data, usedforsecurity=False).digest(),
@@ -273,15 +274,50 @@ class Flow:
         if current["state"] == "READY" and current["expires"] > self.clock():
             return 200
         job = {"id": secrets.token_hex(16), "state": "RUNNING"}
+        key = self.key("restore", obj["id"])
+        intent = encoded(job)
         with self.admit_restore(obj, job):
-            tr[self.key("restore", obj["id"])] = encoded(job)
-            tr.commit().wait()
+            tr[key] = intent
+            try:
+                self.commit_restore_admission(tr)
+            except fdb.FDBError as error:
+                if error.code not in (1021, 1031):
+                    raise
+                self.recheck_restore_admission(name, (obj, archive), key, data, intent)
         self.restore_thread = threading.Thread(target=self.restore, args=(obj, archive, job, days))
         self.restore_thread.start()
         return 202
 
     def admit_restore(self, obj, job):
         return nullcontext()
+
+    def commit_restore_admission(self, tr):
+        tr.commit().wait()
+
+    def recheck_restore_admission(self, name, source, key, previous, intent):
+        for attempt in range(RESTORE_ADMISSION_RECHECKS):
+            tr = self.transaction()
+            try:
+                binding = self.read_version(tr, name)
+            except S3Error as error:
+                raise S3Error(503, "ServiceUnavailable") from error
+            if binding != source:
+                raise S3Error(503, "ServiceUnavailable")
+            observed = tr[key].value
+            if observed == intent:
+                return
+            if observed != previous or attempt == RESTORE_ADMISSION_RECHECKS - 1:
+                raise S3Error(503, "ServiceUnavailable")
+            # Reading the original slot in this write transaction fences the
+            # earlier attempt. The reservation and job identity are reused.
+            tr[key] = intent
+            try:
+                self.commit_restore_admission(tr)
+            except fdb.FDBError as error:
+                if error.code not in (1020, 1021, 1031):
+                    raise
+            else:
+                return
 
     def materialize_restore(self, obj, archive, job):
         source = self.candidate_path(self.restore_volume, obj, archive)

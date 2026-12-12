@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import tempfile
 from threading import Barrier, BrokenBarrierError
+from unittest.mock import patch
 
 from botocore.exceptions import ClientError
 import fdb
@@ -164,6 +165,65 @@ def run_corruption(flow, data):
             "retried_bytes": len(data), "recovery_charge": 20}
 
 
+def run_unknown_admission(flow, data, outcome):
+    request, obj, _ = prepare(flow, data)
+    auth = (f"restore-unknown-{outcome}", secrets.token_hex(32))
+    flow.budget.require("reserve", "recovery-hold", kind=RECOVERY, size=20)
+    key = flow.key("restore", obj["id"])
+    transactions = []
+    start_transaction = flow.transaction
+    native_commit = flow.commit_restore_admission
+
+    def lose_first_reply(tr):
+        transactions.append((tr, tr[key].value))
+        if outcome == "unresolved":
+            raise fdb.FDBError(1021)
+        if len(transactions) != 1:
+            return native_commit(tr)
+        if outcome != "pending":
+            native_commit(tr)
+        raise fdb.FDBError(1031 if outcome == "timed-out" else 1021)
+
+    def authority_read():
+        if outcome == "unavailable" and transactions:
+            raise fdb.FDBError(1031)
+        return start_transaction()
+
+    with gateway(flow, auth) as endpoint, closing(sdk(endpoint, auth)) as client:
+        with (patch.object(flow, "commit_restore_admission", side_effect=lose_first_reply),
+              patch.object(flow, "transaction", side_effect=authority_read)):
+            status = restore_result(endpoint, auth, request)
+        blocked = outcome in ("unavailable", "unresolved")
+        assert status == ((503, "ServiceUnavailable") if blocked else (202, None)), status
+        expected_attempts = {"pending": 2, "unresolved": 4}.get(outcome, 1)
+        assert len(transactions) == expected_attempts
+        assert all(identity == transactions[0][1] for _, identity in transactions)
+        job = json.loads(transactions[0][1])
+        assert flow.state(request["Key"])[2] == ({"state": "NONE"} if outcome == "unresolved" else job)
+        assert charges(flow) == (len(data), 20)
+        assert not flow.media_reads
+        if outcome == "pending":
+            try:
+                native_commit(transactions[0][0])
+            except fdb.FDBError as error:
+                assert error.code == 1020
+            else:
+                raise AssertionError("the delayed original admission also committed")
+        if blocked:
+            assert not flow.restore_started.is_set() and flow.restore_thread is None
+            expect_error("InvalidObjectState", lambda: client.get_object(**request))
+        else:
+            assert flow.restore_started.wait(5)
+            flow.restore_gate.set()
+            await_restore(flow)
+            assert flow.media_reads == [job["id"]]
+            with client.get_object(**request)["Body"] as stream:
+                assert stream.read() == data
+    return {"unknown_admission": outcome, "http_status": status[0],
+            "intent_commit_attempts": len(transactions), "media_reads": len(flow.media_reads),
+            "retained_recall_bytes": charges(flow)[0]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
@@ -175,12 +235,15 @@ def main():
     data = bytes(range(26))
     with tempfile.TemporaryDirectory(prefix="cryo-restore-pressure-") as root:
         with local_cluster(args.release_dir.resolve()) as db:
-            for name, exercise in (("pressure", run_pressure), ("corruption", run_corruption)):
+            exercises = [("pressure", run_pressure, ()), ("corruption", run_corruption, ())]
+            exercises.extend((outcome, run_unknown_admission, (outcome,))
+                             for outcome in ("committed", "pending", "timed-out", "unavailable", "unresolved"))
+            for name, exercise, parameters in exercises:
                 work = Path(root) / name
                 work.mkdir()
                 with bridge(args.budget_bridge.resolve(), work / "budget") as budget:
                     flow = RecallFlow(db, work, budget, f"restore-{name}")
-                    print(json.dumps(exercise(flow, data), sort_keys=True), flush=True)
+                    print(json.dumps(exercise(flow, data, *parameters), sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":
