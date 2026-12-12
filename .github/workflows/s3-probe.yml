@@ -78,6 +78,7 @@ jobs:
           export LD_LIBRARY_PATH="$dir"
           python -u -m tests.poc_s3.acceptance "$dir"
           python -u -m tests.poc_s3.faults "$dir"
+          python -u -m tests.poc_s3.tenant_probe "$dir"
           python -u -m tests.poc_s3.multipart "$dir"
       - name: CR4-001 publication and lifecycle faults
         run: |
@@ -100,6 +101,7 @@ jobs:
           python -u -m tests.poc_recovery.native_replay_probe "$dir"
           python -u -m tests.poc5.replica_probe "$dir"
           python -u -m tests.poc5.protection_probe "$dir"
+          python -u -m tests.poc5.repair_probe "$dir"
       - name: Bounded replica data plane
         run: python -m unittest -v tests.poc_dataplane.test_stream
       - name: Verify mirrored Stop Epoch and scoped ACKs
