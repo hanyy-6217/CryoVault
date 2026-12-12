@@ -145,6 +145,19 @@ def exercise(db, root, executable, service):
             budget.require("cancel", "pressure")
             assert budget.require("observe") == baseline
 
+            require = budget.require
+
+            def revoke_during_reserve(operation, reservation="", **kwargs):
+                result = require(operation, reservation, **kwargs)
+                if operation == "reserve":
+                    set_policy(False, mirror=False)
+                return result
+
+            with patch.object(budget, "require", side_effect=revoke_during_reserve):
+                assert signed_request(url, credentials, "before-body", body)[0] == 503
+            assert budget.require("observe") == baseline
+            set_policy(True)
+
             client.put_object(Bucket=BUCKET, Key="accepted", Body=body)
             with client.get_object(Bucket=BUCKET, Key="accepted")["Body"] as content:
                 assert content.read() == body
@@ -179,9 +192,13 @@ def exercise(db, root, executable, service):
             assert budget.require("observe")["classes"][UPLOAD]["charged_bytes"] == len(body) * 2 + 5
             assert budget.require("observe")["classes"][RECOVERY]["charged_bytes"] == 20
             assert signed_request(url, credentials, "after-halt", body)[0] == 503
-        print("AT-040 signed PUT: default deny, stale mirror and pressure rejected before body; "
-              "authorized bytes persisted, restore blocked, concurrent halt and FDB mirror conflict "
-              "withheld publication and retained charge", flush=True)
+    with bridge(executable, root / "budget", reopen=True) as reopened:
+        usage = reopened.require("observe")["classes"]
+        assert usage[UPLOAD]["charged_bytes"] == len(body) * 2 + 5
+        assert usage[RECOVERY]["charged_bytes"] == 20
+    print("AT-040 signed PUT: default deny, stale mirror, pressure and post-reservation revocation rejected before body; "
+          "authorized bytes persisted, restore blocked, concurrent halt and FDB mirror conflict "
+          "withheld publication and retained charges after ledger reopen", flush=True)
 
 
 def main():

@@ -80,7 +80,6 @@ jobs:
           chmod +x fdbserver.x86_64 fdbcli.x86_64
           ln -s libfdb_c.x86_64.so libfdb_c.so
       - name: Build Staging budget bridge
-        if: matrix.suite != 'infrastructure'
         run: go build -o "$RUNNER_TEMP/staging-budget-bridge" ./tests/poc_s3/budget_bridge
       - name: Check metadata capacity sampling and recovery trace parsing
         if: matrix.suite == 's3'
@@ -203,6 +202,7 @@ jobs:
           etcd_binary=$(bash .github/scripts/test-etcd.sh)
           export LD_LIBRARY_PATH="$dir"
           python -u -m tests.poc_safety.stop_mirror_probe "$dir" "$etcd_binary"
+          python -u -m tests.poc_s3.drain_upload_probe "$dir" "$RUNNER_TEMP/staging-budget-bridge" "$etcd_binary"
           sdk="foundationdb-clients_${FDB_VERSION}-1_amd64.deb"
           url="https://github.com/apple/foundationdb/releases/download/$FDB_VERSION/$sdk"
           curl -fLsS --retry 2 "$url" -o "$dir/$sdk"
