@@ -6,6 +6,7 @@ from contextlib import closing, contextmanager
 import json
 from pathlib import Path
 import secrets
+import signal
 import tempfile
 from unittest.mock import patch
 from urllib.error import URLError
@@ -76,11 +77,16 @@ class DrainHandler(PressureHandler):
         if self.gate(tr) != self.admitted_revision:
             raise S3Error(503, "ServiceUnavailable")
 
+    def pre_body_transaction(self):
+        tr = self.flow.transaction()
+        tr.options.set_timeout(1000)
+        return tr
+
     def before_reserve(self):
-        self.admitted_revision = self.gate(self.flow.transaction())
+        self.admitted_revision = self.gate(self.pre_body_transaction())
 
     def before_upload_body(self):
-        self.recheck(self.flow.transaction())
+        self.recheck(self.pre_body_transaction())
 
     def publish_reserved(self, name, body):
         self.recheck(self.flow.transaction())
@@ -92,7 +98,7 @@ class DrainHandler(PressureHandler):
         return self.flow.publish_put(name, obj, tr=tr)
 
 
-def exercise(db, root, executable, service):
+def exercise(db, fdb_process, root, executable, service, etcd_process):
     with bridge(executable, root / "budget") as budget:
         flow = ChargedFlow(db, root, "drain-upload", budget)
         credentials = ("drain-upload", secrets.token_hex(32))
@@ -138,6 +144,14 @@ def exercise(db, root, executable, service):
             assert budget.require("observe") == baseline
 
             set_policy(True)
+            for label, process in (("etcd-outage", etcd_process), ("fdb-outage", fdb_process)):
+                process.send_signal(signal.SIGSTOP)
+                try:
+                    status, response = signed_request(url, credentials, label, body)
+                    assert status == 503 and b"ServiceUnavailable" in response
+                    assert budget.require("observe") == baseline
+                finally:
+                    process.send_signal(signal.SIGCONT)
             # An explicit policy cannot borrow reserved recovery capacity.
             budget.require("reserve", "pressure", kind=UPLOAD, size=60)
             pressured = signed_request(url, credentials, "pressure", body)
@@ -196,7 +210,8 @@ def exercise(db, root, executable, service):
         usage = reopened.require("observe")["classes"]
         assert usage[UPLOAD]["charged_bytes"] == len(body) * 2 + 5
         assert usage[RECOVERY]["charged_bytes"] == 20
-    print("AT-040 signed PUT: default deny, stale mirror, pressure and post-reservation revocation rejected before body; "
+    print("AT-040 signed PUT: default deny, stale mirror, etcd and FDB outages, pressure "
+          "and post-reservation revocation rejected before body; "
           "authorized bytes persisted, restore blocked, concurrent halt and FDB mirror conflict "
           "withheld publication and retained charges after ledger reopen", flush=True)
 
@@ -211,8 +226,9 @@ def main():
         parser.error("assertions are required")
     fdb.api_version(740)
     with (tempfile.TemporaryDirectory(prefix="cv-drain-upload-") as work,
-          local_cluster(args.release.resolve()) as db, etcd(args.etcd.resolve()) as service):
-        exercise(db, Path(work), args.budget_bridge.resolve(), service)
+          local_cluster(args.release.resolve(), with_process=True) as (db, fdb_process),
+          etcd(args.etcd.resolve(), with_process=True) as (service, etcd_process)):
+        exercise(db, fdb_process, Path(work), args.budget_bridge.resolve(), service, etcd_process)
 
 
 if __name__ == "__main__":
