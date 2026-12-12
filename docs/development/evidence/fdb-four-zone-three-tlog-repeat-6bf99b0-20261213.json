@@ -1,0 +1,568 @@
+{
+  "acceptance": [
+    "CR4-004",
+    "AT-052"
+  ],
+  "environment": "development host, single physical host, four loopback logical zones, isolated FoundationDB 7.4.8",
+  "source_commit": "6bf99b0ede52bcc881394f6d1c7216497c62b8f9",
+  "run_directory": "/var/tmp/cv-fdb-zone-repeat.iZC78cmS",
+  "started_at_utc": "2026-12-12T19:51:54Z",
+  "finished_at_utc": "2026-12-12T19:56:24Z",
+  "test_command": "python3.11 -u -m tests.poc3.fdb_zone_probe /var/tmp/cryovault-s3-payload.QRzGSmmm/fdb --zones 4 --target Z --logs 3 --failure-detection-seconds 2",
+  "configured": {
+    "logical_zones": 4,
+    "physical_hosts": 1,
+    "tlogs": 3,
+    "failure_detection_seconds": 2,
+    "requested_hold_seconds": 12,
+    "target_gap_seconds": 5
+  },
+  "confirmed_records_verified": 2107,
+  "passes": 3,
+  "cases": [
+    {
+      "zone": 0,
+      "exit_code": 0,
+      "log_sha256": "d3c2f0f1ac80c09f662a410ebff3548cd2ce225787429d0f00deca6457fa7d35",
+      "initial_log_zones": [
+        0,
+        1,
+        2
+      ],
+      "roles_before_fault": {
+        "cluster_controller": 1,
+        "commit_proxy": 1,
+        "coordinator": 1,
+        "grv_proxy": 1,
+        "log": 1,
+        "storage": 2
+      },
+      "stopped_processes": 8,
+      "coordinator_tcp_ports": 2,
+      "post_fault_confirmed": 534,
+      "injection_s": 0.065,
+      "new_request_first_ack_s": 2.757,
+      "longest_confirmation_gap_s": 2.757,
+      "ack_gap_s": 2.805,
+      "fdb_quorum_status": "yes",
+      "terminal_failures": [],
+      "verified_acknowledged_records": 574,
+      "transparently_retried": 2,
+      "max_attempts": 2,
+      "absent_s": 15.617,
+      "post_restart_ready_s": 25.543,
+      "data_after_restart": "healthy",
+      "recovery_trace": [
+        {
+          "offset_s": 2.551,
+          "zone": 2,
+          "kind": "ClusterRecoveryRetrying",
+          "trace_id": "d60bfaf0f4b8c235",
+          "error": "no_more_servers"
+        },
+        {
+          "offset_s": 2.588,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "66ba410ae7c6e189",
+          "status": "reading_coordinated_state"
+        },
+        {
+          "offset_s": 2.592,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "66ba410ae7c6e189",
+          "status": "locking_coordinated_state"
+        },
+        {
+          "offset_s": 2.597,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "66ba410ae7c6e189",
+          "status": "reading_transaction_system_state"
+        },
+        {
+          "offset_s": 2.601,
+          "zone": 2,
+          "kind": "MasterRecovering",
+          "trace_id": "66ba410ae7c6e189"
+        },
+        {
+          "offset_s": 2.601,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "66ba410ae7c6e189",
+          "status": "recruiting_transaction_servers"
+        },
+        {
+          "offset_s": 2.601,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "66ba410ae7c6e189",
+          "status": "initializing_transaction_servers"
+        },
+        {
+          "offset_s": 2.637,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "66ba410ae7c6e189",
+          "status": "recovery_transaction"
+        },
+        {
+          "offset_s": 2.637,
+          "zone": 2,
+          "kind": "MasterRecoveryCommit",
+          "trace_id": "66ba410ae7c6e189"
+        },
+        {
+          "offset_s": 2.646,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "66ba410ae7c6e189",
+          "status": "writing_coordinated_state"
+        },
+        {
+          "offset_s": 2.65,
+          "zone": 2,
+          "kind": "MasterRecoveryCommit",
+          "trace_id": "66ba410ae7c6e189"
+        },
+        {
+          "offset_s": 2.65,
+          "zone": 2,
+          "kind": "MasterRecoveryDuration",
+          "trace_id": "66ba410ae7c6e189",
+          "recovery_duration_s": 0.0622644
+        },
+        {
+          "offset_s": 2.65,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "66ba410ae7c6e189",
+          "status": "accepting_commits",
+          "recovery_duration_s": 0.0622644
+        },
+        {
+          "offset_s": 2.65,
+          "zone": 2,
+          "kind": "MasterRecoveryAvailable",
+          "trace_id": "66ba410ae7c6e189"
+        },
+        {
+          "offset_s": 2.682,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "66ba410ae7c6e189",
+          "status": "all_logs_recruited"
+        }
+      ]
+    },
+    {
+      "zone": 1,
+      "exit_code": 0,
+      "log_sha256": "82664e8c7ff789f8c4b6419404db5e336a12fe024e8c33f35173656d0222f57d",
+      "initial_log_zones": [
+        0,
+        2,
+        3
+      ],
+      "roles_before_fault": {
+        "cluster_controller": 1,
+        "commit_proxy": 1,
+        "coordinator": 1,
+        "resolver": 1,
+        "storage": 2
+      },
+      "stopped_processes": 8,
+      "coordinator_tcp_ports": 2,
+      "post_fault_confirmed": 540,
+      "injection_s": 0.065,
+      "new_request_first_ack_s": 2.612,
+      "longest_confirmation_gap_s": 2.612,
+      "ack_gap_s": 2.623,
+      "fdb_quorum_status": "yes",
+      "terminal_failures": [],
+      "verified_acknowledged_records": 582,
+      "transparently_retried": 2,
+      "max_attempts": 3,
+      "absent_s": 15.624,
+      "post_restart_ready_s": 3.353,
+      "data_after_restart": "healthy",
+      "recovery_trace": [
+        {
+          "offset_s": 2.385,
+          "zone": 3,
+          "kind": "ClusterRecoveryRetrying",
+          "trace_id": "50b9d4588707c16f",
+          "error": "no_more_servers"
+        },
+        {
+          "offset_s": 2.421,
+          "zone": 3,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1569dd17ce70e4f5",
+          "status": "reading_coordinated_state"
+        },
+        {
+          "offset_s": 2.426,
+          "zone": 3,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1569dd17ce70e4f5",
+          "status": "locking_coordinated_state"
+        },
+        {
+          "offset_s": 2.429,
+          "zone": 3,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1569dd17ce70e4f5",
+          "status": "reading_transaction_system_state"
+        },
+        {
+          "offset_s": 2.435,
+          "zone": 3,
+          "kind": "MasterRecovering",
+          "trace_id": "1569dd17ce70e4f5"
+        },
+        {
+          "offset_s": 2.435,
+          "zone": 3,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1569dd17ce70e4f5",
+          "status": "recruiting_transaction_servers"
+        },
+        {
+          "offset_s": 2.435,
+          "zone": 3,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1569dd17ce70e4f5",
+          "status": "initializing_transaction_servers"
+        },
+        {
+          "offset_s": 2.479,
+          "zone": 3,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1569dd17ce70e4f5",
+          "status": "recovery_transaction"
+        },
+        {
+          "offset_s": 2.479,
+          "zone": 3,
+          "kind": "MasterRecoveryCommit",
+          "trace_id": "1569dd17ce70e4f5"
+        },
+        {
+          "offset_s": 2.489,
+          "zone": 3,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1569dd17ce70e4f5",
+          "status": "writing_coordinated_state"
+        },
+        {
+          "offset_s": 2.492,
+          "zone": 3,
+          "kind": "MasterRecoveryCommit",
+          "trace_id": "1569dd17ce70e4f5"
+        },
+        {
+          "offset_s": 2.492,
+          "zone": 3,
+          "kind": "MasterRecoveryDuration",
+          "trace_id": "1569dd17ce70e4f5",
+          "recovery_duration_s": 0.0704172
+        },
+        {
+          "offset_s": 2.492,
+          "zone": 3,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1569dd17ce70e4f5",
+          "status": "accepting_commits",
+          "recovery_duration_s": 0.0704172
+        },
+        {
+          "offset_s": 2.492,
+          "zone": 3,
+          "kind": "MasterRecoveryAvailable",
+          "trace_id": "1569dd17ce70e4f5"
+        },
+        {
+          "offset_s": 2.514,
+          "zone": 3,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1569dd17ce70e4f5",
+          "status": "all_logs_recruited"
+        }
+      ]
+    },
+    {
+      "zone": 2,
+      "exit_code": 0,
+      "log_sha256": "19a104f7bc971f940799b7a0703e004ec5eba6b085da14f0cf5e8fce952e233c",
+      "initial_log_zones": [
+        0,
+        1,
+        2
+      ],
+      "roles_before_fault": {
+        "cluster_controller": 1,
+        "commit_proxy": 1,
+        "coordinator": 1,
+        "log": 1,
+        "storage": 2
+      },
+      "stopped_processes": 8,
+      "coordinator_tcp_ports": 2,
+      "post_fault_confirmed": 534,
+      "injection_s": 0.066,
+      "new_request_first_ack_s": 2.759,
+      "longest_confirmation_gap_s": 2.759,
+      "ack_gap_s": 2.799,
+      "fdb_quorum_status": "yes",
+      "terminal_failures": [],
+      "verified_acknowledged_records": 574,
+      "transparently_retried": 2,
+      "max_attempts": 2,
+      "absent_s": 15.63,
+      "post_restart_ready_s": 3.319,
+      "data_after_restart": "healthy",
+      "recovery_trace": [
+        {
+          "offset_s": 2.551,
+          "zone": 0,
+          "kind": "ClusterRecoveryRetrying",
+          "trace_id": "5e4707d0cb57fc41",
+          "error": "no_more_servers"
+        },
+        {
+          "offset_s": 2.587,
+          "zone": 0,
+          "kind": "MasterRecoveryState",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "status": "reading_coordinated_state"
+        },
+        {
+          "offset_s": 2.591,
+          "zone": 0,
+          "kind": "MasterRecoveryState",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "status": "locking_coordinated_state"
+        },
+        {
+          "offset_s": 2.596,
+          "zone": 0,
+          "kind": "MasterRecoveryState",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "status": "reading_transaction_system_state"
+        },
+        {
+          "offset_s": 2.601,
+          "zone": 0,
+          "kind": "MasterRecovering",
+          "trace_id": "6eaf0fc6d72e1b29"
+        },
+        {
+          "offset_s": 2.601,
+          "zone": 0,
+          "kind": "MasterRecoveryState",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "status": "recruiting_transaction_servers"
+        },
+        {
+          "offset_s": 2.601,
+          "zone": 0,
+          "kind": "MasterRecoveryState",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "status": "initializing_transaction_servers"
+        },
+        {
+          "offset_s": 2.636,
+          "zone": 0,
+          "kind": "MasterRecoveryState",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "status": "recovery_transaction"
+        },
+        {
+          "offset_s": 2.636,
+          "zone": 0,
+          "kind": "MasterRecoveryCommit",
+          "trace_id": "6eaf0fc6d72e1b29"
+        },
+        {
+          "offset_s": 2.648,
+          "zone": 0,
+          "kind": "MasterRecoveryState",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "status": "writing_coordinated_state"
+        },
+        {
+          "offset_s": 2.651,
+          "zone": 0,
+          "kind": "MasterRecoveryCommit",
+          "trace_id": "6eaf0fc6d72e1b29"
+        },
+        {
+          "offset_s": 2.651,
+          "zone": 0,
+          "kind": "MasterRecoveryDuration",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "recovery_duration_s": 0.0636363
+        },
+        {
+          "offset_s": 2.651,
+          "zone": 0,
+          "kind": "MasterRecoveryState",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "status": "accepting_commits",
+          "recovery_duration_s": 0.0636363
+        },
+        {
+          "offset_s": 2.651,
+          "zone": 0,
+          "kind": "MasterRecoveryAvailable",
+          "trace_id": "6eaf0fc6d72e1b29"
+        },
+        {
+          "offset_s": 2.681,
+          "zone": 0,
+          "kind": "MasterRecoveryState",
+          "trace_id": "6eaf0fc6d72e1b29",
+          "status": "all_logs_recruited"
+        }
+      ]
+    },
+    {
+      "zone": 3,
+      "exit_code": 1,
+      "log_sha256": "1bc8bee12fc0e615f6c37217e03bcf3de2b5a0e6972c688c8cd56a18ba4936cc",
+      "initial_log_zones": [
+        0,
+        1,
+        3
+      ],
+      "roles_before_fault": {
+        "commit_proxy": 1,
+        "log": 1,
+        "master": 1,
+        "storage": 2
+      },
+      "stopped_processes": 8,
+      "coordinator_tcp_ports": 3,
+      "post_fault_confirmed": 336,
+      "injection_s": 0.067,
+      "new_request_first_ack_s": 6.046,
+      "longest_confirmation_gap_s": 6.046,
+      "ack_gap_s": 6.043,
+      "fdb_quorum_status": "yes",
+      "terminal_failures": [],
+      "verified_acknowledged_records": 377,
+      "transparently_retried": 2,
+      "max_attempts": 4,
+      "absent_s": 14.124,
+      "post_restart_ready_s": 2.759,
+      "data_after_restart": "healthy",
+      "recovery_trace": [
+        {
+          "offset_s": 2.38,
+          "zone": 2,
+          "kind": "ClusterRecoveryRetrying",
+          "trace_id": "5ef07122425fdd3b",
+          "error": "commit_proxy_failed"
+        },
+        {
+          "offset_s": 2.418,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1cb3fefff59c41eb",
+          "status": "reading_coordinated_state"
+        },
+        {
+          "offset_s": 2.423,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1cb3fefff59c41eb",
+          "status": "locking_coordinated_state"
+        },
+        {
+          "offset_s": 2.427,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1cb3fefff59c41eb",
+          "status": "reading_transaction_system_state"
+        },
+        {
+          "offset_s": 2.431,
+          "zone": 2,
+          "kind": "MasterRecovering",
+          "trace_id": "1cb3fefff59c41eb"
+        },
+        {
+          "offset_s": 2.431,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1cb3fefff59c41eb",
+          "status": "recruiting_transaction_servers"
+        },
+        {
+          "offset_s": 2.431,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1cb3fefff59c41eb",
+          "status": "initializing_transaction_servers"
+        },
+        {
+          "offset_s": 2.469,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1cb3fefff59c41eb",
+          "status": "recovery_transaction"
+        },
+        {
+          "offset_s": 2.469,
+          "zone": 2,
+          "kind": "MasterRecoveryCommit",
+          "trace_id": "1cb3fefff59c41eb"
+        },
+        {
+          "offset_s": 5.964,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1cb3fefff59c41eb",
+          "status": "writing_coordinated_state"
+        },
+        {
+          "offset_s": 5.969,
+          "zone": 2,
+          "kind": "MasterRecoveryCommit",
+          "trace_id": "1cb3fefff59c41eb"
+        },
+        {
+          "offset_s": 5.969,
+          "zone": 2,
+          "kind": "MasterRecoveryDuration",
+          "trace_id": "1cb3fefff59c41eb",
+          "recovery_duration_s": 3.55107
+        },
+        {
+          "offset_s": 5.969,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1cb3fefff59c41eb",
+          "status": "accepting_commits",
+          "recovery_duration_s": 3.55107
+        },
+        {
+          "offset_s": 5.969,
+          "zone": 2,
+          "kind": "MasterRecoveryAvailable",
+          "trace_id": "1cb3fefff59c41eb"
+        },
+        {
+          "offset_s": 5.969,
+          "zone": 2,
+          "kind": "MasterRecoveryState",
+          "trace_id": "1cb3fefff59c41eb",
+          "status": "all_logs_recruited"
+        }
+      ]
+    }
+  ]
+}
