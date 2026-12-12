@@ -5,14 +5,13 @@ from dataclasses import dataclass
 from hashlib import sha256
 import os
 from pathlib import Path
-import struct
 import tempfile
 import time
 
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc4.fdb_probe import Probe, commit, local_cluster
+from tests.poc4.fdb_probe import Probe, commit, expect_conflict, local_cluster
 from tests.poc_recovery.backup_restore_probe import (
     VERSION, agent, backup_tools, checkpoint_version, isolated_config, keyspace_digest, run_cli, snapshot,
 )
@@ -21,6 +20,7 @@ from tests.poc_recovery.disaster_probe import (
     prepare_apply, prepare_unlock, replay_identity,
 )
 from tests.poc_recovery.format_permit_probe import exercise as exercise_format_permit
+from tests.poc_recovery.reconciliation_report import receipt_fields, receipt_prefix_findings
 from tests.poc_recovery.replay_probe import Batch, Event, batch_digest, confirmed_prefix, digest
 
 RUN = "physical-replay"
@@ -31,6 +31,7 @@ UNAFFECTED_BYTES = b"bytes independently verified after source loss" * 100
 OFFLINE_BYTES = b"known version on offline media" * 100
 LOST_TAIL = 21
 DELETE_OPERATION = b"permanent-delete-survivor"
+RECEIPT_PROBE_LIMIT = 128
 MEDIA_NAMES = {b"old/retire-1": "old.bundle", b"old/1": "survivor-before.bundle",
                b"cold/7": "survivor-after.bundle", b"safe/1": "unaffected.bundle",
                b"offline/2": "offline.bundle"}
@@ -167,6 +168,7 @@ def begin_recovery(target, checkpoint):
     assert tr[target.key("mode")].value == b"SOURCE_RUNNING"
     tr[target.key("mode")] = READONLY
     tr[target.key("checkpoint-read-version")] = tuples.pack((checkpoint,))
+    tr[target.key("checkpoint-event")] = tuples.pack((CHECKPOINT,))
     tr[target.key("required-end")] = tuples.pack((END,))
     tr[target.key("recovery-source-status")] = PREFIX_ONLY
     commit(tr)
@@ -189,19 +191,29 @@ def observe_recovery_points(target, batches, offsite, confirmed):
     return RecoveryPoints(confirmed, recovered_byte_boundary(prefix, live, verified))
 
 
-def scope_fields(value):
-    try:
-        return tuples.unpack(value) if value is not None else ()
-    except (ValueError, TypeError, IndexError, struct.error):
-        return ()
+def complete_receipt_prefix(target, tr, expected_end):
+    checkpoint = tr[target.key("checkpoint-event")].value
+    if checkpoint != tuples.pack((CHECKPOINT,)):
+        return False
+    receipts = []
+    for category in ("confirmed-event", "applied"):
+        span = tuples.range(target.prefix + (category,))
+        rows = list(tr.get_range(span.start, span.stop, limit=RECEIPT_PROBE_LIMIT + 1))
+        if len(rows) > RECEIPT_PROBE_LIMIT:
+            return False
+        receipts.append([(receipt_fields(row.key)[len(target.prefix) + 1:], row.value) for row in rows])
+    return not receipt_prefix_findings(checkpoint, expected_end, *receipts)
 
 
 def recovery_visibility(target, tr):
     end = tr[target.key("required-end")].value
-    boundary = scope_fields(end)
+    boundary = receipt_fields(end)
+    checkpoint = receipt_fields(tr[target.key("checkpoint-read-version")].value)
     if (len(boundary) != 1 or type(boundary[0]) is not int or boundary[0] < CHECKPOINT or
+            len(checkpoint) != 1 or type(checkpoint[0]) is not int or checkpoint[0] <= 0 or
             tr[target.key("mode")].value != READONLY or
-            tr[target.key("cursor")].value != end or tr[target.key("confirmed")].value != end):
+            tr[target.key("cursor")].value != end or tr[target.key("confirmed")].value != end or
+            not complete_receipt_prefix(target, tr, boundary[0])):
         return set(), {}
     source_status = tr[target.key("recovery-source-status")].value
     source_loss = tr[target.key("unresolved-source-suffix")].value
@@ -213,13 +225,12 @@ def recovery_visibility(target, tr):
     pin = tr[target.key("independent-scope-digest")].value
     if scope is None or pin != tuples.pack((source_loss, digest(scope))):
         return set(), {}
-    binding = scope_fields(source_loss)
-    checkpoint = scope_fields(tr[target.key("checkpoint-read-version")].value)
-    if (len(binding) != 4 or len(checkpoint) != 1 or type(checkpoint[0]) is not int or checkpoint[0] <= 0 or
+    binding = receipt_fields(source_loss)
+    if (len(binding) != 4 or
             binding[:3] != (target.prefix[-1], checkpoint[0], boundary[0]) or
             type(binding[3]) is not int or binding[3] <= boundary[0]):
         return set(), {}
-    proof = scope_fields(scope)
+    proof = receipt_fields(scope)
     if len(proof) != 2 or proof[0] != binding or not isinstance(proof[1], tuple):
         return set(), {}
     dispositions = {}
@@ -334,6 +345,7 @@ def replay(target, source, checkpoint, batches, pages, offsite):
     assert actual == [replay_identity(batch.events[0], batch.predecessor) for batch in batches]
     assert target.db[target.key("mode")] == READONLY
     assert prepare_unlock(target) is None
+    verify_visibility_receipts(target, offsite, "known prefix")
     print(f"CR4-003 physical recovery: replayed {len(actual)} exact-once receipts through {watermark}; "
           "old version retired, survivor relocated, no auto-unlock", flush=True)
     print(f"CR4-003 byte evidence: logical_watermark={watermark} byte_watermark={complete_points.readable_bytes}; "
@@ -411,6 +423,53 @@ def public_recovery_view(target, media):
     return verified_payloads(target, media, allowed - offline, tr), offline
 
 
+def verify_visibility_receipts(target, media, boundary_name):
+    expected_view = public_recovery_view(target, media)
+    assert expected_view[0]
+    confirmed = target.key("confirmed-event", 11)
+    receipt = target.key("applied", 11)
+    missing = target.db[receipt]
+    assert missing is not None and target.db[confirmed] == missing
+    sequence, previous, *rest = tuples.unpack(missing)
+    broken_link = tuples.pack((sequence, previous - 1, *rest))
+    for changes in (
+        {receipt: None},
+        {receipt: None, confirmed: None},
+        {receipt: b"invalid"},
+        {receipt: b"invalid", confirmed: b"invalid"},
+        {receipt: broken_link, confirmed: broken_link},
+        {target.key("applied", END + 1): missing},
+        {target.key("checkpoint-event"): None},
+        {target.key("checkpoint-event"): tuples.pack((END,))},
+    ):
+        tr = target.transaction()
+        for key, value in changes.items():
+            if value is None:
+                del tr[key]
+            else:
+                tr[key] = value
+        assert recovery_visibility(target, tr) == (set(), {}), (
+            boundary_name, "exposed recovery candidates despite incomplete applied evidence")
+        tr.cancel()
+
+    late = target.transaction()
+    assert recovery_visibility(target, late)[0]
+    late[target.key("visibility-test")] = b"prepared"
+    tr = target.transaction()
+    del tr[receipt]
+    commit(tr)
+    try:
+        assert public_recovery_view(target, media) == ({}, set())
+        expect_conflict(late)
+        assert target.db[target.key("visibility-test")] is None
+    finally:
+        target.db[receipt] = missing
+    assert public_recovery_view(target, media) == expected_view
+    print(f"AT-045 {boundary_name}: eight incomplete receipt or checkpoint variants blocked; "
+          "native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads",
+          flush=True)
+
+
 def verify_lost_tail(source, target, checkpoint, media, evidence, evidence_digest, delete_version):
     loss = tuples.pack((RUN, checkpoint, END, LOST_TAIL))
     assert target.db[target.key("unresolved-source-suffix")] == loss
@@ -456,6 +515,7 @@ def verify_lost_tail(source, target, checkpoint, media, evidence, evidence_diges
     target.db[target.key("independent-scope")] = authentic_scope
     expected_view = ({"unaffected": UNAFFECTED_BYTES}, {"offline"})
     assert public_recovery_view(target, media) == expected_view
+    verify_visibility_receipts(target, media, "source-loss scope")
 
     # A surviving or reappearing file cannot change the attested offline
     # classification, even when the stale bytes pass full SHA-256 validation.

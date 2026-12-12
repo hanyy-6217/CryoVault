@@ -29,6 +29,40 @@ def valid_revision(revision):
     return isinstance(stamp, tuples.Versionstamp) and stamp.is_complete() and stamp.user_version == 0
 
 
+def receipt_fields(value):
+    try:
+        return tuples.unpack(value) if value is not None else ()
+    except (ValueError, TypeError, IndexError, struct.error):
+        return ()
+
+
+def receipt_prefix_findings(checkpoint, expected_end, confirmed, applied):
+    """Prove exact, matching replay receipts from the checkpoint to the end."""
+    boundary = receipt_fields(checkpoint)
+    if (len(boundary) != 1 or type(boundary[0]) is not int or
+            not 0 <= boundary[0] <= expected_end):
+        return ("event_receipt_chain_incomplete",)
+    if any(len(key) != 1 or type(key[0]) is not int for key, _ in (*confirmed, *applied)):
+        return ("event_receipt_mismatch",)
+    previous = boundary[0]
+    applied_by_sequence = dict(applied)
+    codes = []
+    for key, receipt in sorted(confirmed):
+        sequence, = key
+        record = receipt_fields(receipt)
+        if (len(record) != 5 or type(record[0]) is not int or type(record[1]) is not int or
+                record[:2] != (sequence, previous) or not previous < sequence <= expected_end or
+                not all(isinstance(item, str) and item for item in record[2:]) or
+                len(record[4]) != 64 or any(char not in "0123456789abcdef" for char in record[4]) or
+                applied_by_sequence.get(key) != receipt):
+            codes.append("event_receipt_mismatch")
+            break
+        previous = sequence
+    if previous != expected_end or len(applied) != len(confirmed):
+        codes.append("event_receipt_chain_incomplete")
+    return tuple(codes)
+
+
 def render_report(fixture, tr, expected_end):
     # Use regular reads so publishing a report or consuming it for an unlock
     # conflicts with a concurrent change to any of the audited inputs.
@@ -122,19 +156,11 @@ def render_report(fixture, tr, expected_end):
     if confirmed != tuples.pack((expected_end,)) or applied != confirmed:
         finding("D4", "event_prefix_incomplete")
     else:
-        boundary = facts.get(("checkpoint-event",))
-        previous = tuples.unpack(boundary)[0] if boundary is not None else None
-        confirmed_rows = sorted((key[1], value) for key, value in facts.items() if key[0] == "confirmed-event")
-        applied_count = sum(key[0] == "applied" for key in facts)
-        for sequence, receipt in confirmed_rows:
-            stored_sequence, predecessor, *_ = tuples.unpack(receipt)
-            if (stored_sequence != sequence or predecessor != previous or sequence <= predecessor or
-                    facts.get(("applied", sequence)) != receipt):
-                finding("D4", "event_receipt_mismatch")
-                break
-            previous = sequence
-        if previous != expected_end or applied_count != len(confirmed_rows):
-            finding("D4", "event_receipt_chain_incomplete")
+        confirmed_rows = [(key[1:], value) for key, value in facts.items() if key[0] == "confirmed-event"]
+        applied_rows = [(key[1:], value) for key, value in facts.items() if key[0] == "applied"]
+        for code in receipt_prefix_findings(facts.get(("checkpoint-event",)), expected_end,
+                                            confirmed_rows, applied_rows):
+            finding("D4", code)
     if any(key[0] == "format-intent" for key in facts):
         finding("D4", "unresolved_format_operation")
     if revision is None:

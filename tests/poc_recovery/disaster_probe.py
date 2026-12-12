@@ -425,7 +425,12 @@ def exercise(source_db, restored_db, directory):
     assert any(row["code"] == "event_receipt_mismatch" for row in report["dimensions"]["D4"])
     assert prepare_unlock(restored) is None
     check_readonly_operations(restored)
-    update_evidence(restored, {("applied", 13): receipt})
+    assert restored_db[restored.key("confirmed-event", 13)] == receipt
+    update_evidence(restored, {("applied", 13): b"invalid", ("confirmed-event", 13): b"invalid"})
+    report, _ = save_report(restored)
+    assert any(row["code"] == "event_receipt_mismatch" for row in report["dimensions"]["D4"])
+    assert prepare_unlock(restored) is None
+    update_evidence(restored, {("applied", 13): receipt, ("confirmed-event", 13): receipt})
     assert prepare_unlock(restored) is None
     assert prepare_report_approval(restored, END, READONLY, first_review) is None
     before_switch = review_current_report(restored)
