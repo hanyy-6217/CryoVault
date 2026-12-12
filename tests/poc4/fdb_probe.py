@@ -383,6 +383,160 @@ def exercise_checkpoint_boundary(db):
     print("P4-13/14 subset: commit-order events respect the snapshot boundary", flush=True)
 
 
+class WindowGap(Exception):
+    """A checkpoint reinitialization is required before further delivery."""
+
+
+class EventWindow(Probe):
+    def __init__(self, db, case):
+        super().__init__(db, case)
+        self.scope = tuples.range(self.prefix + ("event",))
+        self.cursor = self.key("cursor")
+        self.active = self.key("window")
+        self.stream = self.key("stream")
+        self.floor = self.key("trim-floor")
+
+    def seed(self):
+        tr = self.transaction()
+        tr[self.stream] = b"source-v1"
+        tr[self.floor] = self.scope.start
+        tr[self.cursor] = tuples.pack((b"source-v1", self.scope.start))
+        commit(tr)
+
+    def publish(self, *labels):
+        tr = self.transaction()
+        for sequence, label in enumerate(labels):
+            future_key = tuples.pack_with_versionstamp(
+                self.prefix + ("event", tuples.Versionstamp.incomplete(sequence), label))
+            tr.set_versionstamped_key(future_key, label)
+        commit(tr)
+
+    def verified_cursor(self, tr):
+        stream, last = tuples.unpack(tr[self.cursor].value)
+        if tr[self.stream].value != stream:
+            raise WindowGap("stream identity changed")
+        if last < tr[self.floor].value:
+            raise WindowGap("cursor precedes trim floor")
+        return stream, last
+
+    def open(self):
+        tr = self.transaction()
+        stream, _ = self.verified_cursor(tr)
+        assert tr[self.active].value is None
+        upper = tr.get_read_version().wait()
+        tr[self.active] = tuples.pack((stream, upper))
+        commit(tr)
+        return upper
+
+    def step(self):
+        tr = self.transaction()
+        stream, last = self.verified_cursor(tr)
+        recorded_stream, upper = tuples.unpack(tr[self.active].value)
+        assert recorded_stream == stream
+        # Read at the new transaction's version. Bound the event keys by the
+        # frozen source version, including every user version at that edge.
+        first_excluded = tuples.Versionstamp((upper + 1).to_bytes(8, "big") + bytes(2), 0)
+        stop = self.key("event", first_excluded)
+        first = fdb.KeySelector.first_greater_than(last)
+        rows = list(tr.get_range(first, stop, limit=1))
+        if not rows:
+            del tr[self.active]
+            commit(tr)
+            return None
+        row, = rows
+        tr[self.cursor] = tuples.pack((stream, row.key))
+        tr[self.key("delivered", row.key)] = row.value
+        commit(tr)
+        return row
+
+    def delivered(self):
+        span = tuples.range(self.prefix + ("delivered",))
+        return [row.value for row in self.db.get_range(span.start, span.stop)]
+
+
+def expire_source_read(window, upper, first_event):
+    started = time.monotonic()
+    deadline = started + 16
+    while time.monotonic() < deadline:
+        window.db[window.key("clock-progress")] = tuples.pack((time.monotonic_ns(),))
+        stale = window.transaction()
+        stale.set_read_version(upper)
+        try:
+            assert stale[first_event.key].value == first_event.value
+        except fdb.FDBError as error:
+            if error.code != 1007:
+                raise
+            return time.monotonic() - started
+        time.sleep(0.2)
+    raise AssertionError("the isolated source did not expire the pinned FDB read version")
+
+
+def expect_window_gap(step, reason):
+    try:
+        step()
+    except WindowGap as error:
+        assert str(error) == reason
+    else:
+        raise AssertionError("an invalid source window advanced")
+
+
+def exercise_read_version_window(db):
+    case = "event-window"
+    window = EventWindow(db, case)
+    window.seed()
+    window.publish(b"batch-first", b"batch-second")
+    upper = window.open()
+    first = window.step()
+    assert first.value == b"batch-first"
+    window.publish(b"new-window")
+    lag = expire_source_read(window, upper, first)
+
+    # The stored boundary and full cursor key survive consumer reconstruction.
+    resumed = EventWindow(db, case)
+    assert db[resumed.active] == tuples.pack((b"source-v1", upper))
+    second = resumed.step()
+    stamps = [tuples.unpack(row.key)[-2] for row in (first, second)]
+    assert stamps[0].tr_version == stamps[1].tr_version
+    assert [stamp.user_version for stamp in stamps] == [0, 1]
+    assert second.value == b"batch-second"
+    assert resumed.step() is None
+    assert resumed.delivered() == [b"batch-first", b"batch-second"]
+
+    # Once the window is complete, its last delivered key may become the
+    # trim floor. The persisted full cursor remains valid at equality.
+    trim = resumed.transaction()
+    trim[resumed.floor] = second.key
+    del trim[first.key]
+    del trim[second.key]
+    commit(trim)
+    assert resumed.open() > upper
+    later = resumed.step()
+    assert later.value == b"new-window"
+    assert int.from_bytes(tuples.unpack(later.key)[-2].tr_version[:8], "big") > upper
+    assert resumed.step() is None
+
+    resumed.publish(b"invalidly-trimmed")
+    resumed.open()
+    before = (db[resumed.cursor], db[resumed.active])
+    db[resumed.stream] = b"replacement-source"
+    expect_window_gap(resumed.step, "stream identity changed")
+    assert (db[resumed.cursor], db[resumed.active]) == before
+    db[resumed.stream] = b"source-v1"
+    _, forced_floor = db.get_range(resumed.scope.start, resumed.scope.stop)
+    assert forced_floor.value == b"invalidly-trimmed"
+    trim = resumed.transaction()
+    trim[resumed.floor] = forced_floor.key
+    del trim[later.key]
+    del trim[forced_floor.key]
+    commit(trim)
+    expect_window_gap(resumed.step, "cursor precedes trim floor")
+    assert (db[resumed.cursor], db[resumed.active]) == before
+    assert resumed.delivered() == [b"batch-first", b"batch-second", b"new-window"]
+    print(f"P4-13 source window: native 1007 after {lag:.2f}s; fresh page transactions kept "
+          "the frozen bound, resumed between same-commit events, and refused "
+          "changed stream/trim gap without cursor advance", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path, help="directory containing fdbserver.x86_64 and fdbcli.x86_64")
@@ -398,6 +552,7 @@ def main():
         exercise_gc_handoff(db)
         exercise_read_drain(db)
         exercise_checkpoint_boundary(db)
+        exercise_read_version_window(db)
 
 
 if __name__ == "__main__":
