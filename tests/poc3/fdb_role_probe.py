@@ -185,7 +185,60 @@ def seconds(value):
     return f"{value:.3f}" if value is not None else "NOT_OBSERVED"
 
 
+def coordinator_status(release, cluster_file):
+    observed = get_status(release, cluster_file).get("client", {}).get("coordinators", {})
+    entries = observed.get("coordinators", ())
+    configured = {item["address"] for item in entries}
+    reachable = {item["address"] for item in entries if item.get("reachable") is True}
+    return configured, reachable, observed.get("quorum_reachable") is True
+
+
+def wait_coordinators(release, cluster_file, configured, expected):
+    until = time.monotonic() + OBSERVATION_LIMIT
+    while time.monotonic() < until:
+        try:
+            addresses, reachable, quorum = coordinator_status(release, cluster_file)
+            if addresses == configured and reachable == expected and quorum:
+                return time.monotonic()
+        except (subprocess.SubprocessError, OSError, ValueError):
+            pass
+        time.sleep(0.25)
+    raise TimeoutError(f"could not verify coordinator quorum with {len(expected)} reachable members")
+
+
+def measure_coordinator(release, cluster_file, processes, workload, minima):
+    baseline = wait_baseline(release, cluster_file, processes, minima)
+    configured, reachable, quorum = coordinator_status(release, cluster_file)
+    assert len(configured) == 3 and reachable == configured and quorum, "invalid coordinator baseline"
+    observed_roles = {item["address"]: {role["role"] for role in item.get("roles", ())}
+                      for item in baseline["processes"].values()}
+    target = next((process for process in processes
+                   if process.address in configured and observed_roles[process.address] <= {"coordinator"}), None)
+    assert target is not None, "no coordinator free of concurrent database roles"
+
+    fault = time.monotonic()
+    target.inject_failure()
+    quorum_checked = wait_coordinators(release, cluster_file, configured, configured - {target.address})
+    assert workload.wait_for(lambda acks: any(ack.started >= fault for ack in acks), OBSERVATION_LIMIT)
+    acks, failures = workload.snapshot()
+    assert not failures, failures
+    first = min(ack.acknowledged for ack in acks if ack.started >= fault)
+    previous = max(ack.acknowledged for ack in acks if ack.acknowledged < fault)
+    print(f"role=coordinator address={target.address} reachable_while_absent=2 quorum_reachable=yes "
+          f"post_fault_first_ack_s={first - fault:.3f} ack_gap_s={first - previous:.3f} "
+          f"quorum_observed_s={quorum_checked - fault:.3f}", flush=True)
+
+    rejoin = time.monotonic()
+    target.start(release, cluster_file)
+    restored = wait_coordinators(release, cluster_file, configured, configured)
+    wait_baseline(release, cluster_file, processes, minima)
+    print(f"role=coordinator all_reachable_s={restored - rejoin:.3f}", flush=True)
+    return first - fault
+
+
 def measure(release, cluster_file, processes, workload, role, minima):
+    if role == "coordinator":
+        return measure_coordinator(release, cluster_file, processes, workload, minima)
     baseline = wait_baseline(release, cluster_file, processes, minima, storage_with_bytes=(role == "storage"))
     before = role_addresses(baseline, role)
     target, stored_bytes = kill_candidate(baseline, processes, role)
@@ -246,11 +299,14 @@ def verify_acks(db, acks):
 def exercise(release, selected):
     with tempfile.TemporaryDirectory(prefix="cryovault-fdb-roles-") as work, ExitStack() as cleanup:
         root = Path(work)
-        addresses = loopback_addresses(len(CLASSES))
+        # Test-class processes can host coordination without competing for
+        # database roles. Leave the standard data-role topology intact.
+        classes = (("test",) * 3 + CLASSES) if "coordinator" in selected else CLASSES
+        addresses = loopback_addresses(len(classes))
         cluster_file = root / "fdb.cluster"
         cluster_file.write_text(f"cryovault:poc3roles@{','.join(addresses[:3])}\n")
         processes = [Process(address, cls, root / f"node-{i}", i)
-                     for i, (address, cls) in enumerate(zip(addresses, CLASSES, strict=True))]
+                     for i, (address, cls) in enumerate(zip(addresses, classes, strict=True))]
         for process in processes:
             process.start(release, cluster_file)
             cleanup.callback(process.close)
@@ -278,7 +334,7 @@ def exercise(release, selected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
-    parser.add_argument("--role", choices=ROLES, action="append")
+    parser.add_argument("--role", choices=(*ROLES, "coordinator"), action="append")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions are required")

@@ -99,6 +99,7 @@ jobs:
           python -u -m tests.poc_recovery.disaster_probe "$dir"
           python -u -m tests.poc_recovery.native_replay_probe "$dir"
           python -u -m tests.poc5.replica_probe "$dir"
+          python -u -m tests.poc5.protection_probe "$dir"
       - name: Bounded replica data plane
         run: python -m unittest -v tests.poc_dataplane.test_stream
       - name: Verify mirrored Stop Epoch and scoped ACKs

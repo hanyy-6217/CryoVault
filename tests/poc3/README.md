@@ -39,3 +39,13 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.capacity_probe /path/to
 | 20,000 | 3 × 4 | 1,100,000 | 5,922.3 | 261,742,592 | 69.611 / 128.333 ms | 0.766 / 1.416 ms | 1.264 / 1.734 ms |
 
 较大采样只完成一版一 Chunk。旧键布局的 100,000 对象为 1,100,000 KV，末次分配增量 266,690,560 字节；新布局的 50,000 对象为 650,000 KV，末次增量 96,002,048 字节。两轮的三版四 Chunk 样本分别在 180 秒和 240 秒测试超时内未完成，不能登记为通过。测试进程在共享宿主上运行。分配增量受日志和后台引擎工作影响，短时比值不能用作稳定存储放大。上述操作是编码样本的原生 FDB 读写。真实 PUT、HEAD、LIST、PUBLISH 的系统级延迟、生产 NVMe 及复制、故障预留、扩容重平衡和各容量分档仍待各自实测。
+
+## 单 Coordinator 进程故障
+
+```sh
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_role_probe /path/to/fdb --role coordinator
+```
+
+独立试验在原 19 个数据角色进程前增加三个 `test` 类 Coordinator，注入前从集群及客户端状态核对健康、进程角色和三成员可达。仅停止没有并发数据库角色的 Coordinator。目标仍停止时，验证同一组三成员有两成员可达并保持仲裁。重新启动原进程后观测三成员重新可达，再逐一读取已确认记录。
+
+node94 本轮新请求首次读写确认用时 0.022 秒，距故障前最后一次确认的间隔 0.038 秒。客户端在 3.645 秒观测到两成员维持仲裁，重启原进程后 2.159 秒观测到三成员均可达。295 条确认记录逐一复核，终态失败为零。初次使用三台 stateless 进程兼任 Coordinator 的试跑因全部承担其他角色而拒绝注入。上述结果来自单物理主机，数据角色与整机失效的结论继续使用对应证据。 [FoundationDB 客户端状态字段](https://apple.github.io/foundationdb/mr-status.html#machine-readable-status)
