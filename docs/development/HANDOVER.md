@@ -24,3 +24,7 @@ HTTPS 网关使用私有 CA 时传入 `--ca`，要求客户端认证时成对传
 cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" --stop-id "$stop_id" \
   --ca "$etcd_ca" --cert "$operator_cert" --key "$operator_key"
 ```
+
+## 核对开发安装选择
+
+结果未知时，先用 `worker-dist.py status` 核对选中包及其摘要，再核对运行进程。并发变更后的切换和回滚须指定已复核的 `--expect-current`。命令和硬件兼容范围见 [只读 Worker 运维手册](worker-operations.md)。
