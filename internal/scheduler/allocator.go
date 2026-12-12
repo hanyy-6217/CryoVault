@@ -1,0 +1,247 @@
+// Package scheduler selects and reserves eligible work for one local scheduler.
+// Device ownership, durable queue claims and deployment fencing remain with
+// the authoritative control plane and HAL.
+package scheduler
+
+import (
+	"errors"
+	"sync"
+	"time"
+)
+
+type Priority uint8
+
+const (
+	Emergency Priority = iota
+	Recall
+	Protection
+	Archive
+	Reclaim
+)
+
+type Kind uint8
+
+const (
+	Drive Kind = iota
+	Changer
+	Volume
+	Buffer
+)
+
+type Resource struct {
+	Kind Kind
+	ID   string
+}
+
+type ResourceState struct {
+	Available      bool
+	ResidentVolume string
+	ResidentSince  time.Time
+}
+
+type Policy struct {
+	AgingInterval time.Duration
+	MaxWait       time.Duration
+	MaxResidence  time.Duration
+}
+
+// Plan is an alternative complete claim. Authorized is set after the caller
+// checks the fault domain, compatibility, quota and operation-level guards
+// against InventoryRevision.
+// A nonresident volume needs an available changer. Buffer IDs refer to
+// reservations already available to this allocator.
+type Plan struct {
+	ID                string
+	Drive             string
+	Changer           string
+	Volume            string
+	Buffers           []string
+	InventoryRevision uint64
+	Authorized        bool
+}
+
+type Request struct {
+	ID         string
+	Priority   Priority
+	EnqueuedAt time.Time
+	ReadyAt    time.Time
+	Plans      []Plan
+}
+
+type Claim struct {
+	requestID string
+	planID    string
+	resources []Resource
+}
+
+func (c *Claim) RequestID() string { return c.requestID }
+func (c *Claim) PlanID() string    { return c.planID }
+
+type Allocator struct {
+	mu        sync.Mutex
+	policy    Policy
+	revision  uint64
+	inventory map[Resource]ResourceState
+	claimed   map[Resource]*Claim
+	active    map[string]*Claim
+	reobserve map[Resource]struct{}
+}
+
+func New(policy Policy) (*Allocator, error) {
+	if policy.AgingInterval <= 0 || policy.MaxWait <= 0 || policy.MaxResidence <= 0 {
+		return nil, errors.New("scheduler timing limits must be positive")
+	}
+	return &Allocator{policy: policy, claimed: make(map[Resource]*Claim),
+		active: make(map[string]*Claim), reobserve: make(map[Resource]struct{})}, nil
+}
+
+// UpdateInventory accepts only newer complete snapshots. An unavailable
+// resource remains claimed until its owner confirms completion. A snapshot
+// following changer completion must include the independently observed result.
+func (a *Allocator) UpdateInventory(revision uint64, inventory map[Resource]ResourceState) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if revision <= a.revision {
+		return false
+	}
+	a.revision = revision
+	clear(a.reobserve)
+	a.inventory = make(map[Resource]ResourceState, len(inventory))
+	for resource, state := range inventory {
+		a.inventory[resource] = state
+	}
+	return true
+}
+
+type candidate struct {
+	request   Request
+	plan      Plan
+	resources []Resource
+	overdue   bool
+	urgency   int64
+	affinity  bool
+}
+
+func (a *Allocator) assess(now time.Time, request Request, plan Plan) *candidate {
+	if !plan.Authorized || plan.ID == "" || plan.Drive == "" || plan.Volume == "" ||
+		plan.InventoryRevision != a.revision {
+		return nil
+	}
+	drive := Resource{Kind: Drive, ID: plan.Drive}
+	state := a.inventory[drive]
+	resident := state.ResidentVolume == plan.Volume
+	for resource, other := range a.inventory {
+		if resource.Kind == Drive && resource != drive && other.ResidentVolume == plan.Volume {
+			return nil
+		}
+	}
+	if !resident && plan.Changer == "" {
+		return nil
+	}
+	resources := []Resource{drive, {Kind: Volume, ID: plan.Volume}}
+	if plan.Changer != "" {
+		resources = append(resources, Resource{Kind: Changer, ID: plan.Changer})
+	}
+	for _, buffer := range plan.Buffers {
+		resources = append(resources, Resource{Kind: Buffer, ID: buffer})
+	}
+	seen := make(map[Resource]struct{}, len(resources))
+	for _, resource := range resources {
+		if resource.ID == "" || !a.inventory[resource].Available || a.claimed[resource] != nil {
+			return nil
+		}
+		if _, stale := a.reobserve[resource]; stale {
+			return nil
+		}
+		if _, duplicate := seen[resource]; duplicate {
+			return nil
+		}
+		seen[resource] = struct{}{}
+	}
+
+	wait := now.Sub(request.EnqueuedAt)
+	urgency := max(0, int64(request.Priority)-int64(wait/a.policy.AgingInterval))
+	affinity := resident && !state.ResidentSince.IsZero() && !state.ResidentSince.After(now) &&
+		now.Sub(state.ResidentSince) < a.policy.MaxResidence
+	return &candidate{request: request, plan: plan, resources: resources,
+		overdue: wait >= a.policy.MaxWait, urgency: urgency, affinity: affinity}
+}
+
+func (c *candidate) preferredOver(other *candidate) bool {
+	switch {
+	case other == nil:
+		return true
+	case c.overdue != other.overdue:
+		return c.overdue
+	case c.overdue && !c.request.EnqueuedAt.Equal(other.request.EnqueuedAt):
+		return c.request.EnqueuedAt.Before(other.request.EnqueuedAt)
+	case c.urgency != other.urgency:
+		return c.urgency < other.urgency
+	case c.affinity != other.affinity:
+		return c.affinity
+	case !c.request.EnqueuedAt.Equal(other.request.EnqueuedAt):
+		return c.request.EnqueuedAt.Before(other.request.EnqueuedAt)
+	case c.request.ID != other.request.ID:
+		return c.request.ID < other.request.ID
+	default:
+		return c.plan.ID < other.plan.ID
+	}
+}
+
+// Dispatch evaluates hard constraints before ranking and atomically claims all
+// resources for one selected plan. Requests that are ineligible never retain
+// a partial claim. MaxWait takes effect at a dispatch opportunity with a
+// complete eligible plan; it neither interrupts a running command nor makes
+// unavailable resources usable.
+func (a *Allocator) Dispatch(now time.Time, requests []Request) *Claim {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	var best *candidate
+	for _, request := range requests {
+		if request.ID == "" || a.active[request.ID] != nil || request.Priority > Reclaim ||
+			request.EnqueuedAt.IsZero() || request.EnqueuedAt.After(now) || request.ReadyAt.After(now) {
+			continue
+		}
+		for _, plan := range request.Plans {
+			if choice := a.assess(now, request, plan); choice != nil && choice.preferredOver(best) {
+				best = choice
+			}
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	claim := &Claim{requestID: best.request.ID, planID: best.plan.ID, resources: best.resources}
+	for _, resource := range claim.resources {
+		a.claimed[resource] = claim
+	}
+	a.active[claim.requestID] = claim
+	return claim
+}
+
+// Complete releases a claim after completion or reliable isolation has been
+// established. A changer claim requires fresh device and volume observations
+// before redispatch. A stale claim cannot release a newer assignment of the
+// same business request.
+func (a *Allocator) Complete(claim *Claim) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if claim == nil || a.active[claim.requestID] != claim {
+		return false
+	}
+	changedMedia := false
+	for _, resource := range claim.resources {
+		if resource.Kind == Changer {
+			changedMedia = true
+		}
+	}
+	for _, resource := range claim.resources {
+		delete(a.claimed, resource)
+		if changedMedia && resource.Kind != Buffer {
+			a.reobserve[resource] = struct{}{}
+		}
+	}
+	delete(a.active, claim.requestID)
+	return true
+}
