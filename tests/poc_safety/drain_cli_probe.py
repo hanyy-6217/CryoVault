@@ -1,4 +1,4 @@
-"""Apply and replay a scheduling drain with the shipped CLI on private etcd."""
+"""Apply and replay operator stops with the shipped CLI on private etcd."""
 
 import argparse
 from contextlib import contextmanager
@@ -116,6 +116,40 @@ def exercise_lost_reply(cli, service):
     print("C07 CLI: dropped the etcd response after a real commit; same-ID retry returned the original receipt", flush=True)
 
 
+def exercise_halt_lost_reply(cli, service):
+    cluster = "halt-reply-loss"
+    prefix = f"/cryovault/safety/{cluster}/".encode()
+    state_key, receipt_key = prefix + b"state", prefix + b"commands/lost-halt"
+    registry_key, roster_key = prefix + b"worker-registry", prefix + b"halts/lost-halt/roster"
+    fence = {"Incarnation": "halt-test", "Epoch": 40}
+    runtime = {"Fence": fence, "Mode": "RUNNING"}
+    worker = {"Node": "node-a", "Worker": "tape", "Session": "session-1"}
+    registry = {"Incarnation": fence["Incarnation"], "Sessions": [worker]}
+    assert cas(service, [(state_key, 0), (registry_key, 0)], [
+        (state_key, json.dumps(runtime).encode()), (registry_key, json.dumps(registry).encode()),
+    ])
+    args = ("safety", "halt", "--id", "lost-halt", "--actor", "operator",
+            "--reason", "isolate unknown receipt", "--incarnation", fence["Incarnation"], "--epoch", "40")
+    with lose_write_reply(service) as proxy:
+        failure = invoke(cli, proxy, *args, cluster=cluster)
+    assert failure.returncode != 0 and not failure.stdout
+    assert "retry with the same command ID and arguments" in failure.stderr
+
+    state, stop_revision = read(service, state_key)
+    receipt, receipt_revision = read(service, receipt_key)
+    roster, roster_revision = read(service, roster_key)
+    assert stop_revision == receipt_revision == roster_revision
+    accepted = {"Fence": {**fence, "Epoch": 41}, "Mode": "HALT_IMMEDIATE"}
+    assert json.loads(state) == accepted
+    assert json.loads(roster) == {"CommandID": "lost-halt", "Fence": accepted["Fence"], "Workers": [worker]}
+    replay = invoke(cli, service, *args, cluster=cluster)
+    assert replay.returncode == 0 and json.loads(replay.stdout) == json.loads(receipt)
+    assert read(service, state_key) == (state, stop_revision)
+    assert read(service, roster_key) == (roster, roster_revision)
+    print("C07 CLI: dropped the scoped halt commit reply; the original state, receipt and frozen roster survived replay",
+          flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("etcd", type=Path)
@@ -126,6 +160,7 @@ def main():
     with etcd(args.etcd.resolve()) as service:
         exercise(args.cli.resolve(), service)
         exercise_lost_reply(args.cli.resolve(), service)
+        exercise_halt_lost_reply(args.cli.resolve(), service)
 
 
 if __name__ == "__main__":
