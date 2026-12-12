@@ -3,9 +3,13 @@
 package workerclient_test
 
 import (
+	"bufio"
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,10 +33,52 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-type afterAcceptReadFailure struct{ workerclient.ControlStore }
+type pauseAfterAccept struct {
+	workerclient.ControlStore
+	pause func() error
+}
 
-func (afterAcceptReadFailure) ReadSafety(context.Context) (safety.State, error) {
-	return safety.State{}, safety.ErrUnavailable
+func (a pauseAfterAccept) ApplyScopedHalt(ctx context.Context, stop safety.StopCommand, roster []safety.WorkerIdentity) (safety.StopResult, error) {
+	accepted, err := a.ControlStore.ApplyScopedHalt(ctx, stop, roster)
+	if err != nil {
+		return accepted, err
+	}
+	return accepted, a.pause()
+}
+
+func fixtureEtcdProcess(t *testing.T) func(string) error {
+	t.Helper()
+	fd, err := strconv.Atoi(os.Getenv("CRYOVAULT_TEST_ETCD_FAULT_FD"))
+	if err != nil || fd < 3 {
+		t.Fatal("use the disposable Worker harness with its private etcd control socket")
+	}
+	file := os.NewFile(uintptr(fd), "disposable etcd control")
+	if file == nil {
+		t.Fatal("invalid disposable etcd control socket")
+	}
+	connection, err := net.FileConn(file)
+	_ = file.Close()
+	if err != nil {
+		t.Fatalf("open disposable etcd control socket: %v", err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	replies := bufio.NewReader(connection)
+	return func(action string) error {
+		if err := connection.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(connection, action+"\n"); err != nil {
+			return err
+		}
+		reply, err := replies.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		if reply != "ok\n" {
+			return fmt.Errorf("unexpected disposable etcd control reply: %q", reply)
+		}
+		return nil
+	}
 }
 
 type simulatorFixture struct {
@@ -119,6 +165,7 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	if file == "" || endpoint == "" || bins == "" {
 		t.Skip("use tests.poc_safety.run_go_mirror --worker-bin for the disposable service integration")
 	}
+	etcdProcess := fixtureEtcdProcess(t)
 	cfg, err := os.ReadFile(file)
 	if err != nil || !strings.HasPrefix(string(cfg), "cryovault:poc4@127.0.0.1:") {
 		t.Fatalf("expected a disposable loopback FoundationDB cluster: %v", err)
@@ -198,28 +245,42 @@ func TestRealWorkerScopedStop(t *testing.T) {
 
 	halt := safety.StopCommand{ID: "queue-halt", Actor: "test-operator", Reason: "simulated worker stop",
 		Fence: running.Fence, Target: safety.HaltImmediate}
-	short, stop := context.WithTimeout(ctx, 450*time.Millisecond)
-	// Drop the coordinator's read after etcd has accepted the scoped stop.
-	// Real worker endpoints still close and a durable ACK still uses etcd CAS.
-	lostRead := workerclient.Coordinator{Control: afterAcceptReadFailure{ControlStore: control}, Mirror: mirror}
-	initial, err := lostRead.Halt(short, halt, roster, endpoints)
+	short, stop := context.WithTimeout(ctx, 650*time.Millisecond)
+	// The test launcher pauses its etcd process immediately after the durable
+	// scoped HALT. The coordinator, admission, and workers use their real clients.
+	faulted := workerclient.Coordinator{Control: pauseAfterAccept{
+		ControlStore: control,
+		pause:        func() error { return etcdProcess("pause") },
+	}, Mirror: mirror}
+	initial, err := faulted.Halt(short, halt, roster, endpoints)
 	stop()
-	if !errors.Is(err, safety.ErrUnavailable) || initial.Mode != safety.HaltImmediate {
-		t.Fatalf("reported success before worker queue drained: %+v, %v", initial, err)
+	if !errors.Is(err, safety.ErrUnavailable) || initial.Mode != safety.HaltImmediate ||
+		initial.Fence.Incarnation != running.Fence.Incarnation || initial.Fence.Epoch != running.Fence.Epoch+1 {
+		t.Fatalf("reported success before native authority and workers converged: %+v, %v", initial, err)
 	}
-	current, err := control.ReadSafety(ctx)
-	if err != nil || current != initial {
-		t.Fatalf("first stop must remain active: %+v, %v", current, err)
+	staleMirror, err := mirror.ReadSafety(ctx)
+	if err != nil || staleMirror != running {
+		t.Fatalf("expected the real FDB mirror to remain at its old RUNNING state: %+v, %v", staleMirror, err)
 	}
-	observed, err := tape.Status(ctx)
-	if err != nil || !observed.EntranceClosed || observed.Fence != initial.Fence {
-		t.Fatalf("worker entrance was not durably scoped for the life of this process: %+v, %v", observed, err)
+	for _, worker := range []*simulatorFixture{tape, changer} {
+		observed, err := worker.Status(ctx)
+		if err != nil || !observed.EntranceClosed || observed.Fence != initial.Fence {
+			t.Fatalf("worker entrance remained open during native etcd outage: %+v, %v", observed, err)
+		}
 	}
 
 	late := admitted
 	late.OperationID = "queued-after-stop"
-	if err := tape.Invoke(ctx, control, mirror, late, 10*time.Millisecond); err == nil {
-		t.Fatal("Go admission sent a command from an old running epoch")
+	journal := operation.Journal{Directory: t.TempDir()}
+	blocked, stopBlocked := context.WithTimeout(ctx, 300*time.Millisecond)
+	outcome, err := tape.InvokeJournaled(blocked, journal, control, mirror, late, 10*time.Millisecond)
+	stopBlocked()
+	if !errors.Is(err, safety.ErrUnavailable) || outcome != (operation.Outcome{}) {
+		t.Fatalf("native etcd outage permitted a new dispatch: %+v, %v", outcome, err)
+	}
+	entries, err := os.ReadDir(journal.Directory)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("rejected dispatch created a durable command intent: %v, %v", entries, err)
 	}
 	conn, err := grpc.NewClient("unix:"+tape.socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
@@ -236,6 +297,13 @@ func TestRealWorkerScopedStop(t *testing.T) {
 		t.Fatal("worker accepted a direct command after closing its entrance")
 	}
 
+	if err := etcdProcess("resume"); err != nil {
+		t.Fatalf("resume disposable etcd: %v", err)
+	}
+	current, err := control.ReadSafety(ctx)
+	if err != nil || current != initial {
+		t.Fatalf("first stop must remain durable after native etcd resumes: %+v, %v", current, err)
+	}
 	if err := <-active; err != nil {
 		t.Fatalf("accepted in-flight command failed to reach its safe point: %v", err)
 	}
@@ -249,6 +317,7 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	if err != nil || observedMirror.Mode != safety.Halted || observedMirror.Fence != initial.Fence {
 		t.Fatalf("final stop was not mirrored to FDB: %+v, %v", observedMirror, err)
 	}
+	t.Log("native etcd paused after HALT acceptance: two closed Worker entrances, no new journal intent, resumed same-epoch HALTED")
 	proof, err := changer.DrainStop(ctx, initial.Fence)
 	if err != nil || proof.Worker != changer.Identity() || proof.Fence != initial.Fence || !proof.QueueDrained {
 		t.Fatalf("second worker did not retain the stop: %+v, %v", proof, err)

@@ -2,7 +2,7 @@
 
 CV‑020 协调器在 etcd 接受停止并冻结 roster 后，同步 FDB 准入镜像，并行请求每个会话关闭入口，再核对排空 ACK 的节点、Worker、会话及 Stop Epoch。RPC 超时、失联或证据不匹配时保留未确认状态。最终 HALTED 由 etcd 比较更新，在 FDB 镜像成功后返回。重试使用同一个命令 ID 和原 roster。只有经过核验的物理隔离可以由相应的独立授权路径记录，模拟器适配器仅接受队列排空证据。
 
-进程联调启用 C++ 模拟器，提供空 sysfs 和临时的私有 Unix socket。正常只读 Worker 保持已有 Discover/Health。下列程序会启动隔离的 etcd、FDB 和两种 Worker，先让一条模拟命令进入，再以短期限发起停止；验证入口关闭、在途工作完成、错误 epoch 或会话拒绝和重复停止收敛。测试再用两份绑定同一请求的审批记录推进 epoch，验证镜像滞后期间继续拒绝，并确认新进程只接受新 epoch。已排空的旧进程保持关闭。
+进程联调启用 C++ 模拟器，提供空 sysfs 和临时的私有 Unix socket。正常只读 Worker 保持已有 Discover/Health。下列程序会启动隔离的 etcd、FDB 和两种 Worker，先让一条模拟命令进入，再以短期限发起停止；验证入口关闭、在途工作完成、错误 epoch 或会话拒绝和重复停止收敛。当本次启动的 etcd 在停止受理后真实暂停时，两个 Worker 仍关闭入口，FDB 的旧 RUNNING 镜像无法使新请求建立命令意图。恢复 etcd 后以同一停止 ID 和 roster 登记 ACK，最终在原 Stop Epoch 收敛为 HALTED。测试再用两份绑定同一请求的审批记录推进 epoch，验证镜像滞后期间继续拒绝，并确认新进程只接受新 epoch。已排空的旧进程保持关闭。
 
 ```sh
 cmake -S worker -B /tmp/cryovault-workers

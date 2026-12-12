@@ -104,7 +104,7 @@ class Etcd:
 
 
 @contextmanager
-def etcd(server):
+def etcd(server, *, with_process=False):
     with tempfile.TemporaryDirectory(prefix="cryovault-etcd-control-") as run:
         with closing(socket.socket()) as client, closing(socket.socket()) as peer:
             for listener in (client, peer):
@@ -132,7 +132,7 @@ def etcd(server):
             wait_for(ready)
             version = service.request("/version")["etcdserver"]
             print(f"etcd server={version}; private loopback process", flush=True)
-            yield service
+            yield (service, process) if with_process else service
         finally:
             if process.poll() is None:
                 process.terminate()
