@@ -262,6 +262,22 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 	}
 	b.mu.Unlock()
 
+	contentReturned := false
+	defer func() {
+		if contentReturned {
+			return
+		}
+		// A panic or Goexit in a source can unwind the write without killing
+		// the owner. The durable intent already records the unknown write
+		// and its full charge, so this transition needs no second snapshot.
+		b.mu.Lock()
+		entry.writing = false
+		if !entry.staged {
+			entry.uncertain = true
+		}
+		b.mu.Unlock()
+	}()
+
 	var blob Blob
 	if replay {
 		if b.ledger == nil {
@@ -282,6 +298,7 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	contentReturned = true
 	entry.writing = false
 	if ownerErr := b.checkOwner(); ownerErr != nil {
 		return Blob{}, errors.Join(err, ownerErr)
