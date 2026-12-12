@@ -112,6 +112,7 @@ jobs:
           python -u -m tests.poc_recovery.disaster_probe "$dir"
           python -u -m tests.poc_recovery.native_replay_probe "$dir"
           python -u -m tests.poc5.replica_probe "$dir"
+          python -u -m tests.poc5.replica_pressure "$dir" "$RUNNER_TEMP/staging-budget-bridge"
           python -u -m tests.poc5.protection_probe "$dir"
           python -u -m tests.poc5.repair_probe "$dir"
       - name: Bounded replica data plane

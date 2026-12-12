@@ -1,4 +1,4 @@
-// The AT-054 fixture exposes the local staging ledger to the signed S3 probe.
+// The AT-054 fixture exposes the local staging ledger to acceptance probes.
 package main
 
 import (
@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -26,18 +27,24 @@ type result struct {
 }
 
 func main() {
-	if len(os.Args) != 2 {
+	reopen := flag.Bool("reopen", false, "reopen the fixture ledger")
+	flag.Parse()
+	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "expected a dedicated fixture directory")
 		os.Exit(2)
 	}
-	if err := run(os.Args[1]); err != nil {
+	if err := run(flag.Arg(0), *reopen); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(dir string) error {
-	budget, err := staging.CreateDurableBudget(dir, staging.BudgetConfig{
+func run(dir string, reopen bool) error {
+	open := staging.CreateDurableBudget
+	if reopen {
+		open = staging.OpenDurableBudget
+	}
+	budget, err := open(dir, staging.BudgetConfig{
 		Capacity: 120, HighWater: 100, LowWater: 60, RecoveryReserve: 20,
 		Classes: map[staging.Class]staging.ClassLimit{
 			staging.Upload:  {Guaranteed: 30, Hard: 75},

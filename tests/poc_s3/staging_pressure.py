@@ -56,9 +56,14 @@ class BudgetBridge:
 
 
 @contextmanager
-def bridge(executable, directory):
-    directory.mkdir(mode=0o700)
-    with subprocess.Popen([str(executable), str(directory)], stdin=subprocess.PIPE,
+def bridge(executable, directory, *, reopen=False):
+    command = [str(executable)]
+    if reopen:
+        command.append("--reopen")
+    else:
+        directory.mkdir(mode=0o700)
+    command.append(str(directory))
+    with subprocess.Popen(command, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as process:
         try:
             yield BudgetBridge(process)

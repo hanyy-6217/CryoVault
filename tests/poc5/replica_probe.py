@@ -45,15 +45,7 @@ class Replica:
         if self.probe.db[key] == expected:
             return
         file_name = f"segment-{number:02d}"
-        staging = self.root / "staging" / file_name
-        if any(path != staging for path in staging.parent.iterdir()):
-            raise RuntimeError("single-segment staging reservation in use")
-        if not staging.exists():
-            with self.drive.mount("source") as source:
-                data = (source / file_name).read_bytes()
-            assert len(data) <= SEGMENT_BYTES and sha256(data).digest() == expected
-            save_exclusive(staging, data, durable=True)
-        data = staging.read_bytes()
+        data = self.stage_segment(number, file_name, expected)
         assert sha256(data).digest() == expected
         with self.drive.mount("destination") as destination:
             candidate = destination / file_name
@@ -69,7 +61,24 @@ class Replica:
         commit(tr)
         if fault == "after-metadata":
             raise InterruptedError("injected after segment commit")
-        staging.unlink()
+        self.finish_segment(file_name)
+
+    def stage_segment(self, number, file_name, expected):
+        staging = self.root / "staging" / file_name
+        if any(path != staging for path in staging.parent.iterdir()):
+            raise RuntimeError("single-segment staging reservation in use")
+        if not staging.exists():
+            save_exclusive(staging, self.read_source(file_name, expected), durable=True)
+        return staging.read_bytes()
+
+    def read_source(self, file_name, expected):
+        with self.drive.mount("source") as source:
+            data = (source / file_name).read_bytes()
+        assert len(data) <= SEGMENT_BYTES and sha256(data).digest() == expected
+        return data
+
+    def finish_segment(self, file_name):
+        (self.root / "staging" / file_name).unlink()
 
     def reconcile_staging(self, number):
         staging = self.root / "staging" / f"segment-{number:02d}"
