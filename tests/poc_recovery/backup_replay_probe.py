@@ -19,6 +19,7 @@ from tests.poc_recovery.disaster_probe import (
     CHECKPOINT, END, READONLY, ReplayRejected, apply_change, confirm_events, prepare_apply, prepare_unlock,
     replay_identity,
 )
+from tests.poc_recovery.format_permit_probe import exercise as exercise_format_permit
 from tests.poc_recovery.replay_probe import Batch, Event, batch_digest, confirmed_prefix, digest
 
 RUN = "physical-replay"
@@ -489,6 +490,13 @@ def exercise(release, tools, work):
             gap_points, complete_points = replay(target, source, checkpoint, batches, pages, offsite)
             assert (staging / "only-local").read_bytes() == STAGING_BYTES
             assert snapshot(source_db)[1] == source_final
+            route = target_db[target.key("location", "survivor")]
+            verified = verified_bytes(target, offsite, {"survivor"})
+            assert route == b"cold/7" and "survivor" in verified
+            exercise_format_permit(source_db, checkpoint, gap_points, complete_points,
+                                   route, verified["survivor"][1])
+            for position in (b"old/1", route):
+                assert (offsite / MEDIA_NAMES[position]).read_bytes() == SURVIVOR_BYTES
             evidence, deletion = record_lost_tail(source, work, checkpoint, versions[-1])
             observed.append(deletion)
         # The disaster cutover publishes the quarantine before probing source
