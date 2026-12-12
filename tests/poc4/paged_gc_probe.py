@@ -17,6 +17,7 @@ from tests.poc4.fdb_probe import (
 
 PAGE_SIZE = 40
 NATIVE_CASES = 160
+NATIVE_ROUNDS = 5
 UNKNOWN = 1021
 REAPED = b"REAPED"
 
@@ -281,7 +282,9 @@ def corrupt_cases(db):
           "caused quarantine and zero deletions")
 
 
-def native_client(cluster_file):
+def native_client(cluster_file, start):
+    if start not in range(0, NATIVE_CASES * NATIVE_ROUNDS, NATIVE_CASES):
+        raise ValueError("invalid native sample offset")
     if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
         raise ValueError("expected a disposable loopback cluster")
     fdb.api_version(740)
@@ -291,7 +294,7 @@ def native_client(cluster_file):
     db = fdb.open(cluster_file)
     ticket = Ticket(b"old-worker", 1, 0, 4)
     results = {}
-    for index in range(NATIVE_CASES):
+    for index in range(start, start + NATIVE_CASES):
         probe = Reaper(db, f"native-paged-gc-{index}", 4)
         try:
             tr = probe.prepare_page(ticket)
@@ -304,16 +307,15 @@ def native_client(cluster_file):
     print(json.dumps(results))
 
 
-def native_unknown(db, server):
+def sample_unknown(db, cluster_file, noted, start):
     ticket = Ticket(b"old-worker", 1, 0, 4)
-    for index in range(NATIVE_CASES):
+    for index in range(start, start + NATIVE_CASES):
         Reaper(db, f"native-paged-gc-{index}", 4).seed()
-    cluster_file = server.args[server.args.index("-C") + 1]
     output = subprocess.check_output(
-        [sys.executable, "-m", "tests.poc4.paged_gc_probe", "--native-client", cluster_file],
+        [sys.executable, "-m", "tests.poc4.paged_gc_probe", "--native-client", cluster_file,
+         "--sample-start", str(start)],
         text=True, timeout=90,
     )
-    noted = {"committed": 0, "uncommitted": 0}
     for index, code in json.loads(output).items():
         if code != UNKNOWN:
             continue
@@ -333,8 +335,17 @@ def native_unknown(db, server):
                    for i in range(4) for key in probe.location_keys(b"B", i))
         assert probe.confirmed(ticket)
         assert [event.value for event in probe.events()] == [b"B"]
-    assert all(noted.values()), noted
-    print(f"P4-06 native {UNKNOWN} reaper page outcomes: {noted}; receipts reconciled, "
+
+
+def native_unknown(db, server):
+    cluster_file = server.args[server.args.index("-C") + 1]
+    noted = {"committed": 0, "uncommitted": 0}
+    attempts = 0
+    while attempts < NATIVE_CASES * NATIVE_ROUNDS and not all(noted.values()):
+        sample_unknown(db, cluster_file, noted, attempts)
+        attempts += NATIVE_CASES
+    assert all(noted.values()), {"attempts": attempts, **noted}
+    print(f"P4-06 native {UNKNOWN} reaper page outcomes in {attempts} attempts: {noted}; receipts reconciled, "
           "no false acknowledgment or extra deletions")
 
 
@@ -342,11 +353,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
     parser.add_argument("--native-client", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--sample-start", type=int, default=0, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions are required")
     if args.native_client:
-        native_client(str(args.release))
+        native_client(str(args.release), args.sample_start)
         return
     fdb.api_version(740)
     with local_cluster(args.release.resolve(), with_process=True) as (db, server):
