@@ -67,3 +67,11 @@ P4-13 two pages/three members: missing or corrupt second page and bad root/count
 P4-13 native 1021, 120 attempts per phase: {'first-member': {'committed': 20, 'uncommitted': 7}, 'event-completion': {'committed': 15, 'uncommitted': 2}}; all resumed with two stable task records and cursor fenced until completion
 Database created
 Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed
+
+commit=828920d0401d3f7d79719e266863cc06e9049498 run=cryovault-poc4-remote-ack.zAqzHuec probe_output=p4-14.log sha256=0c2f7d68f743670c5172c530b025f7a828373f9068f34ef4697e3f22d64ee787
+
+Database created
+Database created
+Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed
+P4-14: incomplete target, durable target/source acknowledgement absent, receipt identity mismatch, consumer/checkpoint lag, a retention-policy race and an unexpected stream row blocked trim; eligible trim removed exactly two events and three pages
+P4-14 native 1021, 120 source-ack attempts: {'committed': 15, 'uncommitted': 5}; durable target receipt reconciled, zero early source trims, exact scoped cleanup
