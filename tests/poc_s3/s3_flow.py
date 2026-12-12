@@ -248,6 +248,10 @@ def authenticate(handler, body):
     try:
         _, auth = supplied.split(" ", 1)
         fields = dict(field.strip().split("=", 1) for field in auth.split(","))
+        access_key = fields["Credential"].split("/", 1)[0]
+        credentials = handler.credentials_for(access_key)
+        if credentials is None:
+            raise ValueError("unknown signing identity")
         selected = fields["SignedHeaders"].split(";")
         if not set(("host", "x-amz-date", "x-amz-content-sha256")) <= set(selected):
             raise ValueError("missing mandatory signed header")
@@ -261,10 +265,10 @@ def authenticate(handler, body):
         request = AWSRequest(method=handler.command, url=handler.server.url + handler.path,
                              data=body, headers=headers)
         request.context["timestamp"] = timestamp
-        signer = botocore.auth.S3SigV4Auth(handler.server.credentials, "s3", REGION)
+        signer = botocore.auth.S3SigV4Auth(credentials, "s3", REGION)
         canonical = signer.canonical_request(request)
         signature = signer.signature(signer.string_to_sign(request, canonical), request)
-        expected = (f"AWS4-HMAC-SHA256 Credential={handler.server.credentials.access_key}/"
+        expected = (f"AWS4-HMAC-SHA256 Credential={credentials.access_key}/"
                     f"{signer.credential_scope(request)}, SignedHeaders={';'.join(selected)}, Signature={signature}")
         if signer.signed_headers(signer.headers_to_sign(request)) != ";".join(selected):
             raise ValueError("invalid header ordering")
@@ -272,6 +276,7 @@ def authenticate(handler, body):
             raise ValueError("signature mismatch")
     except (KeyError, ValueError, TypeError):
         raise S3Error(403, "SignatureDoesNotMatch") from None
+    return credentials.access_key
 
 
 def requested_range(header, size):
@@ -347,6 +352,15 @@ class Handler(BaseHTTPRequestHandler):
         if send_body:
             self.wfile.write(body)
 
+    def credentials_for(self, key):
+        credentials = self.server.credentials
+        return credentials if credentials.access_key == key else None
+
+    def select_bucket(self, bucket, signer):
+        if bucket != BUCKET:
+            raise S3Error(404, "NoSuchBucket")
+        return self.server.flow
+
     def serve(self):
         try:
             self.connection.settimeout(15)
@@ -357,11 +371,12 @@ class Handler(BaseHTTPRequestHandler):
             body = self.rfile.read(length)
             if len(body) != length:
                 raise S3Error(400, "IncompleteBody")
-            authenticate(self, body)
+            signer = authenticate(self, body)
             url = urlsplit(self.path)
             parts = url.path.split("/", 2)
-            if len(parts) < 2 or parts[1] != BUCKET:
+            if len(parts) < 2:
                 raise S3Error(404, "NoSuchBucket")
+            self.flow = self.select_bucket(parts[1], signer)
             if len(parts) == 2 or not parts[2]:
                 self.dispatch_bucket(url.query, body)
                 return
@@ -381,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
         raise S3Error(405, "MethodNotAllowed")
 
     def read_object(self, name):
-        flow = self.server.flow
+        flow = self.flow
         obj, archive, restore = flow.state(name)
         head = self.command == "HEAD"
         # A cold GET is ineligible to return a representation before applying
@@ -422,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, data, headers)
 
     def dispatch(self, name, query, body):
-        flow = self.server.flow
+        flow = self.flow
         if self.command == "POST" and query in ("restore", "restore="):
             if b"<!" in body:
                 raise S3Error(400, "MalformedXML")
@@ -446,12 +461,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def gateway(flow, credentials, handler=Handler):
+def gateway(flow, credentials, handler=Handler, *, configure=None):
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         server.expected_host = f"127.0.0.1:{server.server_port}"
         server.url = f"http://{server.expected_host}"
         server.flow = flow
         server.credentials = Credentials(*credentials)
+        if configure is not None:
+            configure(server)
         worker = threading.Thread(target=server.serve_forever)
         worker.start()
         try:
