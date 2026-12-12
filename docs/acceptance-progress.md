@@ -73,4 +73,8 @@ python3 -u tests/poc4/fdb_probe.py /path/to/fdb-release
 
 [运行与协议范围](s3-lld-upload-recall.md) 已入库。开发机和 node94 分别使用隔离的 FoundationDB 7.4.8 与目录模拟介质，通过 AWS SDK 签名 PUT、HEAD、热读取、归档后冷态拒读、异步 RestoreObject 和召回后 SHA-256 回读。node94 样本为 8 MiB，召回摘要为 `a1ef26b0d7f4514b36387252fcde4e1aa109c43afeb3204a065648b12b4bfc52`。node94 同时通过错误签名、错误摘要、索引同步失败保留 Staging，以及清单或介质数据损坏时维持冷态等验证。归档后只移除了本轮测试对象的 Staging 文件。[S3 联调 CI](https://github.com/hanyy-6217/CryoVault/actions/runs/48958556368)
 
-node94 真带联调通过签名上传、HEAD 和 Staging 读。首轮装载后触发 Drive temperature TapeAlert，试验在写入对象和清单前中止。`RC0018L9` 经正常 LTFS 卸载后返回 7 号槽，驱动空载，驱动和机械手均无 PR。空载复检时 TapeAlert Response 仍返回 `24h=1`，驱动环境日志 `0x10` 参数测得 87°C。新增预检在装带前直接读取 TapeAlert Response，并在 node94 证明会拒绝当前状态。待驱动温度告警消除后继续验收真带同步、退带、只读重挂和召回。[IBM LTO SCSI 环境阈值与保护行为](https://www.ibm.com/support/pages/system/files/inline-files/%5BAPPROVED%5D%20LTO%20SCSI%20Reference%20GA32-0928-07%20%28EXTERNAL%29.pdf#page=103)
+首轮真带装载后触发 Drive temperature TapeAlert，试验在写入对象和清单前中止。`RC0018L9` 经正常 LTFS 卸载后返回 7 号槽，驱动空载，驱动和机械手均无 PR。空载复检时 TapeAlert Response 仍返回 `24h=1`，驱动环境日志 `0x10` 参数测得 87°C。默认预检在装带前直接读取 TapeAlert Response 并拒绝该告警。[IBM LTO SCSI 环境阈值与保护行为](https://www.ibm.com/support/pages/system/files/inline-files/%5BAPPROVED%5D%20LTO%20SCSI%20Reference%20GA32-0928-07%20%28EXTERNAL%29.pdf#page=103)
+
+2026-12-12 在 node94 完成 `RC0018L9` 真带单对象联调。操作者授权的温度告警例外仅用于本次试验，通过临时探针应用。AWS SDK 签名上传 8 MiB，写入对象和清单，LTFS 明确报告同步成功，随后以 FDB 事务发布归档。确认冷态 GET 拒读后移除本轮 Staging 文件，退出写挂载，把卷退回 7 号槽，再用独立工作目录以只读方式重挂。新网关实例收到 `RestoreObject` 后从真带读回对象，随后 `GetObject` 返回 8,388,608 字节，与上传样本逐字节一致，SHA-256 为 `ac38058b30a63ad4f2ea11c33c29b6d39336c67cb9a602165bd5b8be8957884b`。
+
+召回验证完成后，LTFS 正常卸载，`RC0018L9` 回到 7 号槽，驱动空载，驱动和机械手均无 PR。`RC0017L9` 保持在原进出槽。温度告警例外仅适用于此次验收。本次结果覆盖单对象真实介质数据路径，生产网关、HA 和 P0 关闭仍以相应研发门禁为准。
