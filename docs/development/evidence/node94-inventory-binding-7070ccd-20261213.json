@@ -1,0 +1,24 @@
+{
+    "authorized_devices": {
+        "changers": {
+            "kernel_paths": [
+                "sg10",
+                "sg6"
+            ],
+            "observed_group_count": 2,
+            "serial_status": "reported"
+        },
+        "tape_drives": {
+            "kernel_paths": [
+                "st2",
+                "st3"
+            ],
+            "observed_group_count": 3,
+            "serial_status": "reported"
+        }
+    },
+    "inventory_sources_agree": true,
+    "isolated_workers_stopped": true,
+    "manifest_sha256": "38b01d44db352365bad1668ad0a9efb93f66c373d4b019ae916336c63b9787ce",
+    "source_commit": "7070ccda108522c24abca53242909d80417f8650"
+}

@@ -2,6 +2,8 @@
 
 The direct inventory reads the kernel WWID and the unit serial reported by cached SCSI VPD page 0x80. Where the kernel also exposes a decoded serial attribute, both reports must agree. The inventory keeps tape drive and changer roles separate, and distinguishes complete, missing, partial, unavailable, malformed and contradictory serial evidence. A complete reported serial requires consistent evidence on every path in its WWID group. Worker inventory transports the same path evidence through `Discover`. Older workers that omit both serial fields are accepted as missing evidence.
 
+Direct and Worker inventory read each path from one open sysfs device directory. They check the alias and directory identity again before accepting the sample. An alias rebound or a directory replaced at the same SCSI address during the read invalidates the observation. A fresh scan can report the new binding.
+
 To capture live node94 evidence, use the plain inventory command and record WWID, serial status, serial, kernel name and SCSI address for each authorized device.
 
 ```sh
