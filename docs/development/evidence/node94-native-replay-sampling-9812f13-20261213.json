@@ -1,0 +1,59 @@
+{
+  "source_commit": "9812f1360b82853ea309e4f589737561544b6d55",
+  "probe_sha256": "9d14674bba1347c511c4ccc68c7a6340a31811c034885379a9567d4c57579bfc",
+  "cases": [
+    "CR4-003",
+    "AT-036"
+  ],
+  "initial_failure": {
+    "github_run": 49008849184,
+    "result": {
+      "committed": 28,
+      "uncommitted": 0
+    },
+    "cause": "single native fault batch did not yield both outcomes"
+  },
+  "sampling": {
+    "per_batch": 160,
+    "limit": 5,
+    "requires_both_outcomes": true
+  },
+  "local_control": {
+    "scope": "mocked sampler orchestration only",
+    "first_missing_next_found": true,
+    "one_sided_exhaustion_rejected": true,
+    "sample_ranges_disjoint": true
+  },
+  "native_runs": [
+    {
+      "host": "development",
+      "exit_code": 0,
+      "batches": 1,
+      "replay_1021": {
+        "committed": 31,
+        "uncommitted": 3
+      },
+      "format_completion_1021": {
+        "committed": 22,
+        "not_yet_visible": 3
+      }
+    },
+    {
+      "host": "node94",
+      "start_utc": "2026-12-12T18:22:06Z",
+      "workdir": "/home/.cv-replay-sampling.kyhAVRM6",
+      "log": "native.log",
+      "exit_code": 0,
+      "batches": 1,
+      "replay_1021": {
+        "committed": 28,
+        "uncommitted": 4
+      },
+      "format_completion_1021": {
+        "committed": 18,
+        "not_yet_visible": 5
+      }
+    }
+  ],
+  "environment": "disposable loopback FoundationDB 7.4.8 clusters, synthetic volume data"
+}
