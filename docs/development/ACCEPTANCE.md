@@ -119,3 +119,7 @@
 ### TapeAlert 只读采集增量
 
 - **CV‑005 / CR4‑006 子场景。** node94 机械手只读显示驱动空载。TapeAlert Response 在 sg5、sg9 上绑定同一 LTO‑9 WWID 并读到 `23h`，即驱动湿度告警。错误 WWID 被拒绝，畸形日志页和身份变化用例通过。本轮仅作健康取证。[复现命令](../hal-lld.md#所有权与命令结果) · [IBM 告警码](https://www.ibm.com/docs/en/ts4300-tape-library?topic=flags-tapealert-supported-by-drive)
+
+### CR4-005 容量预采样增量
+
+- **AT‑048 子场景。** node94 在隔离 FDB 7.4.8 SSD 引擎完成两组各 20,000 对象样本，覆盖单版单 Chunk 和三版四 Chunk，分别为 260,000 和 1,100,000 KV。按键空间记录编码字节、分配磁盘字节及批写、点查和范围读取 P95/P99。较大两档试跑只完成单版样本，三版样本超时。真实容量分档、生产硬件和业务接口待测。[数据及复现](../../tests/poc3/README.md#cr4-005-元数据采样)
