@@ -1,0 +1,2 @@
+botocore==1.42.20
+foundationdb==7.4.8

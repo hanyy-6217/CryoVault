@@ -1,0 +1,35 @@
+# S3-LLD 草案 · 单对象上传、归档与召回
+
+本文对接 [研发计划](development-plan-v6.2.1.md)、[CR4-001 DB-LLD](db-lld-cr4-001.md) 与 [CR4-002 版本契约](cr4-002-version-reclaim-lld.md)。当前可运行的 [S3 联调探针](../tests/poc_s3/acceptance.py)使用独立的临时 FDB、回环 HTTP 和指定卷，验证单对象协议与正常归档路径。正式 Go 网关和 Worker 写入实现仍以对应门禁为准。
+
+## 请求与状态边界
+
+| 请求 | 成功条件和外部行为 |
+| --- | --- |
+| PutObject | 受理前校验权限与对象摘要，写入已验证耐久的 Staging，再以 FDB 事务建立逻辑版本。成功时可读 Staging。 |
+| HeadObject | 从权威逻辑版本查询长度、ETag、存储类别和召回状态，无需访问磁带内容。 |
+| GetObject | 热状态读取有效 Staging。归档且未召回时返回 `403 InvalidObjectState`。召回完成后按有效期读取已校验的临时副本。 |
+| RestoreObject | 校验版本及已提交磁带位置，事务登记或确认召回任务。首次返回 `202`，处理中同请求返回 `409 RestoreAlreadyInProgress`，已召回且未过期返回 `200`。失败时保持冷态，可通过明确的新任务重试。 |
+
+协议依据为 [AWS GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html)、[HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) 和 [RestoreObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_RestoreObject.html)。
+
+## 提交与召回
+
+逻辑受理与磁带提交各有权威结果。归档可用位置在卷守卫与 Attempt 权威记录中登记。预发布的数据与清单先写入磁带，完成介质索引同步和封存后，在 FDB 同事务更新 Bundle、归档结果与提交事件。同步结果未知时保留 Staging，归档保护确认须等成功状态。当前版本的逻辑身份和可见性不会被归档提交改写。
+
+召回通过同一 FDB 读点解析逻辑版本、获胜 Attempt 与已提交位置，正式实现按 HAL-LLD 获取读占用，并校验卷代次、清单和完整内容摘要。经校验的召回副本耐久写入缓存以后才将任务标为可读。丢失或损坏时维持冷态。现有联调以单机 LTFS 挂载和明确的卷条码隔离，真实 Worker 写入、Volume Guard 持久证明和读占用排空仍须补齐。
+
+## 联调范围与复现
+
+探针覆盖签名校验、单次 PutObject、HeadObject、热态 GetObject、提交后拒读、RestoreObject、召回状态与 SHA-256 校验下载。为确认下载来自磁带，归档后仅移除本次运行生成的 Staging 测试文件，重建网关实例，再卸载、退带及只读重挂。测试强制冷态下未完成召回的请求继续拒绝。该测试清理独立于产品的 Staging GC。
+
+使用 Python 3.11、[FoundationDB 7.4.8](https://github.com/apple/foundationdb/releases/tag/7.4.8) 的 Linux AMD64 服务端与客户端。核对发布校验值，把 `fdbserver.x86_64`、`fdbcli.x86_64` 和原生客户端库放到同一目录，供脚本启动回环测试集群。客户端库应能以 `libfdb_c.so` 加载。
+
+```sh
+python3.11 -m pip install -r tests/poc_s3/requirements.txt
+export LD_LIBRARY_PATH=/path/to/fdb
+python3.11 -m tests.poc_s3.acceptance /path/to/fdb
+python3.11 -m tests.poc_s3.faults /path/to/fdb
+```
+
+真机运行由 `--hardware` 启用，须传入设备路径、预期 WWID、设备句柄集合以及授权卷条码和槽位，详见 `--help`。故障探针使用目录模拟介质，分别覆盖索引同步失败、清单损坏与内容损坏。单次 PUT 限于 32 MiB，命名空间是预置的独立桶，测试密钥每次重新生成。Multipart、生产鉴权、版本化、范围 GET、共享 Staging 故障及网关跨节点接管在后续验收范围。

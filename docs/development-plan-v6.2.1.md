@@ -11,7 +11,7 @@
 | 数据库与对象元数据 | **DB-LLD**。PostgreSQL 控制面 ER、DDL 和迁移，FDB 对象版本、Bundle/Attempt、物理索引、任务队列、Volume Guard、有效引用与灾备事件事务。 | 与 S3、归档、Reclaim、DR 联审权威状态与事务边界。POC-4 验证提交和并发屏障，POC-3 校准生产配置。 |
 | 控制面与调度 | **SCHED-LLD**，结合 DB-LLD 的控制面章节。Go 编排、etcd 协调、Patroni 严格同步、Job/Task/Attempt、设备分配、优先级、防饥饿和磁带驻留。 | DB-LLD 的队列和状态机，HAL-LLD 的设备所有权与接管契约，Staging 配额和容量预留。 |
 | 磁带与机械臂 | **[HAL-LLD](hal-lld.md)**。独立 C++ Changer Worker / Tape Worker、SCSI-3 PR、无 PR 时静态绑定与人工接管、TapeAlert、LTFS 安全停止及格式化结果未知处理。 | SCHED-LLD 的任务与设备所有权，DB-LLD 的 Volume Guard，DR-LLD 的卷身份与代次；POC-1/2 验证实际设备行为。 |
-| S3 网关与共享 Staging | **S3-LLD**，与调度、回收共同评审 Staging 专章。协议兼容、版本化删除与可见性、上传与召回缓存、配额隔离、容量预留及水位控制。 | DB-LLD 的逻辑版本和有效引用；归档提交、首份落盘与完整保护的状态边界；与 Reclaim-LLD 对齐物理回收资格。 |
+| S3 网关与共享 Staging | **[S3-LLD](s3-lld-upload-recall.md)**，与调度、回收共同评审 Staging 专章。协议兼容、版本化删除与可见性、上传与召回缓存、配额隔离、容量预留及水位控制。 | DB-LLD 的逻辑版本和有效引用；归档提交、首份落盘与完整保护的状态边界；与 Reclaim-LLD 对齐物理回收资格。 |
 | 归档、召回与多副本 | **DB-LLD / SCHED-LLD** 联合交付数据路径章节。Bundle 发布、`q_arc`/`q_rep`、跨带 Bundle 与 Replica 关系、召回及 1 对 N 复制。 | CR4-001 的提交和重试契约、HAL 持久化信号、Staging 以及控制面调度。POC-5 验证单驱动器分段和跨节点流式复制。 |
 | Reclaim 与卷格式化 | **Reclaim-LLD / HAL-LLD**。引用判定、副本位置切换、Volume Guard、卷代次变化与结果未知后的补提交、受控重试或隔离。 | CR4-001 的发布与索引归属、CR4-002 的有效引用、CR4-003 的迁移与格式化事件，加上 CR4-006 的格式化分支。 |
 | 灾备与离线救援 | **DR-LLD**。异地事件持久化、Checkpoint + Event Replay、Manifest 与卷身份对账、全损 RPO、全局只读解除。 | DB-LLD 的权威事务与事件，S3/Reclaim 的淘汰和位置变更语义，HAL-LLD 的卷身份和代次。QA-PLAN 负责恢复验收。 |

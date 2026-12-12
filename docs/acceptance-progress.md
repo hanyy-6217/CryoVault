@@ -68,3 +68,9 @@ python3 -u tests/poc4/fdb_probe.py /path/to/fdb-release
 
 - [版本引用探针](../tests/poc_versions/fdb_reference_probe.py)在真实单节点 FDB 分别使用 Staging 和 Tape 两个数据源的模型，验证覆盖与 Delete Marker 保留历史、共享引用阻止回收、legal hold 拒绝永久淘汰，以及 pin/GC 两种提交顺序各 20 次。实际 S3 协议与物理回收尚未执行。
 - [恢复探针](../tests/poc_recovery/replay_probe.py)的 5 个模型用例通过，覆盖缺页、断链、未证实后缀隔离和归档事件不创建逻辑版本。[异地确认探针](../tests/poc_recovery/fdb_watermark_probe.py)在同机两个隔离 FDB 实例上独立验证前序缺失、缺页与损坏页阻止确认、重复确认冲突以及已淘汰版本不复活。异地部署、恢复故障注入和真实介质对账仍待验收。
+
+## S3 上传到召回 · 单对象联调
+
+[运行与协议范围](s3-lld-upload-recall.md) 已入库。隔离 FDB 与目录模拟介质上，AWS SDK 签名 PUT、HEAD、热读取、归档后冷态拒读、异步 RestoreObject 和召回后 SHA-256 回读通过。测试验证错误签名、错误摘要、索引同步失败保留 Staging，以及清单或介质数据损坏不对外发布。归档后移除的 Staging 文件仅属于本轮测试数据。
+
+node94 的签名上传、HEAD 和 Staging 读已通过。首轮真机联调在任何数据文件写入前因新增 Drive temperature TapeAlert 中止，卷已正常卸载并返回原槽，无残留保留。此告警有别于之前授权的湿度例外。S3 到真带再到 S3 的本轮闭环尚未验收通过，先前单独的 LTFS 写入与回读记录仍保留。
