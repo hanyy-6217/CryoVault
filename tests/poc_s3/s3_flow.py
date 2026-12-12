@@ -7,7 +7,6 @@ import email.utils
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 import json
 import os
 import re
@@ -131,11 +130,15 @@ class Flow:
         tr[self.key("volume_ref", self.volume, attempt)] = b"HELD"
         tr.commit().wait()
 
-        raw = self.checked_bytes(self.work / "staging" / obj["id"], obj)
+        source = self.work / "staging" / obj["id"]
         payload = self.descriptor(obj, location)
-        save_exclusive(volume_path / file_name, raw)
+        save_exclusive(volume_path / file_name, self.checked_bytes(source, obj))
         save_exclusive(volume_path / (file_name + ".manifest"), payload)
         sync()
+        # A successful sync response alone does not check the bytes written
+        # for this Attempt. This same-mount read verifies content, while
+        # crash durability requires separate remount and power-loss evidence.
+        self.checked_candidate(volume_path, obj, location)
 
         seal = self.transaction()
         assert seal[self.key("archive", obj["id"])].value == encoded(location)
@@ -170,6 +173,14 @@ class Flow:
         if len(contents) != obj["size"] or sha256(contents) != obj["sha256"]:
             raise S3Error(503, "ServiceUnavailable")
         return contents
+
+    def checked_candidate(self, directory, obj, location):
+        name = location["name"]
+        expected = self.descriptor(obj, location)
+        with (directory / (name + ".manifest")).open("rb") as manifest:
+            if manifest.read(len(expected) + 1) != expected:
+                raise RuntimeError("tape manifest mismatch")
+        return self.checked_bytes(directory / name, obj)
 
     def state(self, name):
         tr = self.transaction()
@@ -215,11 +226,7 @@ class Flow:
         try:
             if not self.restore_gate.wait(30):
                 raise RuntimeError("acceptance barrier timed out")
-            path = self.restore_volume / archive["name"]
-            with Path(str(path) + ".manifest").open("rb") as manifest:
-                if manifest.read(8193) != self.descriptor(obj, archive):
-                    raise RuntimeError("tape manifest mismatch")
-            raw = self.checked_bytes(path, obj)
+            raw = self.checked_candidate(self.restore_volume, obj, archive)
             save_exclusive(self.work / "restore" / job["id"], raw, durable=True)
             result = {**job, "state": "READY", "expires": self.clock() + days * 86400}
         except (OSError, RuntimeError, S3Error) as error:
