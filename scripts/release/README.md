@@ -60,3 +60,16 @@ python3 scripts/release/test-worker-dist.py "$work/bundle-a" "$work/bundle-b"
 ```
 
 本工具覆盖只读开发安装、核验和回滚。生产交付、系统服务升级、数据库迁移和 HA 依照相应验收门禁。
+
+## 运维命令与回滚验证
+
+开发包内的 `cryovaultctl safety drain` 仅对明确指定且已授权的 etcd 集群发起调度排空。私有安装的版本回滚只切换本地二进制。运维验收应在相同权威 etcd 上另行核对当前 Stop Epoch 和命令回执。
+
+在已准备 Worker ABI 库和探针依赖的 Linux 测试环境，可用以下命令在私有目录验证。探针启动临时 etcd，使用新包发起排空，回滚后用旧包读取原停止状态。
+
+```sh
+python3 -m tests.poc_safety.drain_release_probe scripts/release/worker-dist.py \
+  "$older_bundle" "$newer_bundle" "$etcd_binary"
+```
+
+[开发包实测证据](../../docs/development/evidence/node94-c07-release-54d8d1d-20261213.json)

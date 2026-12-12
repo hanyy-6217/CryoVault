@@ -1,0 +1,36 @@
+{
+  "acceptance": [
+    "CV-002",
+    "CV-020",
+    "AT-029",
+    "AT-040"
+  ],
+  "bundle_source_commit": "54d8d1d775383a86a2dd602f2d9be965d0ce8ae5",
+  "rollback_probe_commit": "2c8ab2ff15686036360b7fbb78ffafbb8d1deed8",
+  "rollback_probe_sha256": "a957dc193674a1da38c2f0af03d3b35dc411ee512489c8da4f152985966f4a9d",
+  "builder_image_id": "5158caff9c7a00549289b34573eff950886a61d4b7667af650b7f463abe90fc3",
+  "source_build_directories": [
+    "/var/tmp/cv-c07-release.eNQEOKF4",
+    "/var/tmp/cv-c07-release-repeat.C4VuN92e"
+  ],
+  "build_log_sha256": "5ebdd19f0795d511a94d0b610b4fb5263c63cc9ac4e20b5025d4a4a2668b769d",
+  "bundle_manifest_sha256": "888df31c96c947bd95e69e912269875c82545a1098f9762d26aec2268438e35f",
+  "bundled_cli_sha256": "042dff071a75919195d2e752a8f939b132c3fd4ce38bdbad3e53e0906338b05a",
+  "bundle_repeat_byte_equal": true,
+  "native_ctests_passed_in_each_build": 2,
+  "node94_run_directory": "/var/tmp/cv-c07-release-check.GTx5bfNd",
+  "node94_private_worker_library_directory": "/var/tmp/cryovault-worker-cas.Y1KfC4LR/lib",
+  "node94_rollback_manifest_sha256": "5e2a30b4f673be6c0be9fefa9d5817dddc95d84e3cf91cd4136f87bfb25ffce5",
+  "log_sha256": {
+    "preflight-missing-libs.log": "53a45b22f836637418df682a1c8554b71fb27e429ce0fbee474443ddcdf3cbea",
+    "release.log": "f38e59da81e16fc499c8513b139fd713800cbda524a63491c1e1c15d81cf4a1a",
+    "rollback-state.log": "aef630febd7a4253a02614383cca11f22252688df61ceb4ddd00ca97c1cb2544"
+  },
+  "node94_verified": [
+    "missing gRPC ABI dependency rejected by preflight",
+    "private stage, expected-release selection and rollback",
+    "packaged CLI executed against disposable etcd and HTTPS scoped roles",
+    "previous CLI read the same Stop Epoch, drain mode and receipt after rollback"
+  ],
+  "physical_media_used": false
+}
