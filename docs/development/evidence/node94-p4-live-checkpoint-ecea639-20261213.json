@@ -1,0 +1,44 @@
+{
+  "acceptance": [
+    "CR4-003",
+    "P4-14",
+    "AT-025",
+    "AT-051"
+  ],
+  "environment": "node94, isolated FoundationDB 7.4.8 loopback source and target",
+  "source_commit": "ecea6395a5b90943b1b27cd98cfb5e02f1904b78",
+  "source_sha256": {
+    "tests/poc_recovery/fdb_watermark_probe.py": "814c3020d8def8ada3b75465f1d6fee436f3bfa2dabe1f373b1ee71f804f9bc3",
+    "tests/poc_recovery/target_rebuild_probe.py": "b183c15d7c6562008e2204ce929348a7a23635aa98ada03d5a770b96d46d0cc0"
+  },
+  "run_directory": "/var/tmp/cv-p4-live-checkpoint.IJeDCAWr",
+  "started_at_utc": "2026-12-12T22:15:34Z",
+  "finished_at_utc": "2026-12-12T22:16:18Z",
+  "command": "python3.11 -u -m tests.poc_recovery.fdb_watermark_probe \"$release\"",
+  "exit_code": 0,
+  "log_sha256": "f79504a8ee8f2713b870c504a66d999e6e5a779776d6f7e34459f3c9afd988d9",
+  "rolling": {
+    "original_anchor": 10,
+    "previously_confirmed_ranges": 64,
+    "durable_trim_and_new_anchor": 74,
+    "next_confirmed": 75,
+    "old_checkpoint_proof_blocked": true,
+    "foreign_target_proof_blocked": true,
+    "missing_applied_marker_blocked": true,
+    "missing_manifest_stale_transaction": 1020,
+    "source_next_range_retained": true,
+    "incarnation_unchanged": true
+  },
+  "native_unknown": {
+    "target": {
+      "attempts": 120,
+      "committed": 14,
+      "uncommitted": 3
+    },
+    "source": {
+      "attempts": 120,
+      "committed": 12,
+      "uncommitted": 5
+    }
+  }
+}
