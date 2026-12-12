@@ -100,3 +100,47 @@ func TestStoreVerifiedDiscardsMismatchedRecallBeforePublishing(t *testing.T) {
 		t.Fatalf("verified recall staged %q: %v", data, err)
 	}
 }
+
+func TestStoreDirectoryReplacementDoesNotLeakTentativeFile(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "staging")
+	moved := filepath.Join(parent, "moved")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	input := io.MultiReader(strings.NewReader("ab"), &onRead{Reader: strings.NewReader("c"), beforeRead: func() {
+		if err := os.Rename(dir, moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}})
+	if got, err := staging.Store(dir, input); got != (staging.Blob{}) || err == nil {
+		t.Fatalf("staging into a replaced path returned %+v, %v", got, err)
+	}
+	for _, path := range []string{dir, moved} {
+		if entries, err := os.ReadDir(path); err != nil || len(entries) != 0 {
+			t.Fatalf("failed store left content in %s: %v, %v", path, entries, err)
+		}
+	}
+
+	expected := staging.Blob{SHA256: abcSHA256, Size: 3}
+	if got, err := staging.StoreVerified(dir, strings.NewReader("abc"), expected); got != expected || err != nil {
+		t.Fatalf("retry into the current directory returned %+v, %v", got, err)
+	}
+}
+
+type onRead struct {
+	io.Reader
+	beforeRead func()
+}
+
+func (r *onRead) Read(data []byte) (int, error) {
+	if r.beforeRead != nil {
+		r.beforeRead()
+		r.beforeRead = nil
+	}
+	return r.Reader.Read(data)
+}

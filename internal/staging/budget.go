@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"sync"
 )
 
@@ -237,7 +236,7 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 
 	var blob Blob
 	if replay {
-		err = verifyExisting(filepath.Join(b.dir, expected.SHA256), expected)
+		err = verifyExisting(b.dir, expected)
 		if err != nil {
 			err = fmt.Errorf("%w: verify staged receipt: %w", ErrBlobMismatch, err)
 		} else {
