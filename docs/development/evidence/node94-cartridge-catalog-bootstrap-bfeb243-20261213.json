@@ -1,0 +1,186 @@
+{
+  "acceptance": [
+    "CV-013",
+    "AT-020",
+    "AT-021",
+    "AT-022"
+  ],
+  "environment": "node94, isolated FoundationDB 7.4.8, separate local Go scheduler processes, simulated inventory",
+  "source_commit": "bfeb24312e0685695ca105c675dd3a01d5c54432",
+  "source_sha256": {
+    "tests/poc4/cartridge_catalog_probe.py": "e0f8b81ffc21790cd5816eb06f1ce162c4330f4afd1f3fb2f5b8f267fc2ff50f",
+    "internal/scheduler/allocator.go": "d7078224e3da8c7f208b6a74f4ba682df4597092a0c8083b82fb64d5e9b6fc06",
+    "internal/scheduler/cartridge_catalog_test.go": "2a9c0180168ea64a0d9bd73a588436497ece578854508b82e7e3f8d48a5d4907"
+  },
+  "build": {
+    "go_version": "go1.24.6 linux/amd64",
+    "command": "go test -race -c -o scheduler.test ./internal/scheduler",
+    "binary_sha256": "62da7f2b4b8424146b024cca39fcc717be628913a79ac9d01a7b90f9b6010d5e"
+  },
+  "run_directory": "/var/tmp/cv-catalog-bootstrap.fsYJSFad",
+  "started_at_utc": "2026-12-12T20:27:32Z",
+  "finished_at_utc": "2026-12-12T20:28:20Z",
+  "native_command": "python3.11 -u -m tests.poc4.cartridge_catalog_probe /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb ./scheduler.test",
+  "native_rounds": [
+    {
+      "round": 1,
+      "exit_code": 0,
+      "log_sha256": "23d71911eb57624f7f1cde18b52ac8798e19644c12e17bf9457d9842253fadf3",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 461383
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 461446
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 461594
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 461630
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "bbe5390c6509e86fec81a1400989db2674a4741382db86b7f06086f4a2966668"
+    },
+    {
+      "round": 2,
+      "exit_code": 0,
+      "log_sha256": "9a5958d4245275ed459aae1abce56d383a3445174f7984164965c5592f41dcb3",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 461744
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 461791
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 461914
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 462017
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "bbe5390c6509e86fec81a1400989db2674a4741382db86b7f06086f4a2966668"
+    },
+    {
+      "round": 3,
+      "exit_code": 0,
+      "log_sha256": "e4b4462e680b3042abfd7d3d5ffb6d8b819cf68eef29a0fedd69938f073ebc9a",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 462141
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 462213
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 462302
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 462361
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "bbe5390c6509e86fec81a1400989db2674a4741382db86b7f06086f4a2966668"
+    },
+    {
+      "round": 4,
+      "exit_code": 0,
+      "log_sha256": "350325b968b7f58436c43bf10c60ad8840e110342a34cb462e0234595ca7a938",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 462477
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 462575
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 462649
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 462706
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "bbe5390c6509e86fec81a1400989db2674a4741382db86b7f06086f4a2966668"
+    },
+    {
+      "round": 5,
+      "exit_code": 0,
+      "log_sha256": "26ca258cf9454bdb1837c9674ad07b04f5f4d1fba45fe095c37591e46044aa4f",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 462897
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 462915
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 463017
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 463046
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "bbe5390c6509e86fec81a1400989db2674a4741382db86b7f06086f4a2966668"
+    }
+  ],
+  "scheduler": {
+    "command": "./scheduler.test -test.v -test.count=40",
+    "exit_code": 0,
+    "rounds": 40,
+    "top_level_passes": 720,
+    "subtest_passes": 1080,
+    "log_sha256": "be4d259376d86b8ec58d908f75c8d41b3fd0282044fad9303497f9dbf0c8aae2"
+  },
+  "baseline": {
+    "source_commit": "b56e71c58ac03cbe9b1d54910df5ad14140a5e13",
+    "run_directory": "/var/tmp/cv-catalog-bootstrap-baseline.uoSMC2jD",
+    "log_sha256": "e074aa9f059481831aff2eb35b53be59a78659133afac974f328448d2731d8a9",
+    "outcome": "A fresh allocator scheduled the reclassified cartridge in both directions."
+  },
+  "physical_operations_executed": false
+}
