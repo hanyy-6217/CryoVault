@@ -87,11 +87,14 @@ class Flow:
         etag = hashlib.md5(data, usedforsecurity=False).hexdigest()
         obj = self.object_metadata(object_id, data, etag)
         save_exclusive(self.work / "staging" / object_id, data, durable=True)
+        return self.publish_put(name, obj)
+
+    def publish_put(self, name, obj):
         tr = self.transaction()
         if tr[self.key("object", name)].value is not None:
             raise S3Error(409, "OperationAborted")
         tr[self.key("object", name)] = encoded(obj)
-        tr[self.key("archive", object_id)] = encoded({"state": "PENDING"})
+        tr[self.key("archive", obj["id"])] = encoded({"state": "PENDING"})
         tr.commit().wait()
         return obj
 
@@ -242,9 +245,13 @@ class Flow:
 
 
 def authenticate(handler, body):
-    supplied = handler.headers.get("Authorization", "")
     if handler.headers.get("Host") != handler.server.expected_host:
         raise S3Error(403, "AccessDenied")
+    verify_payload(handler, body)
+    return authenticate_headers(handler)
+
+
+def verify_payload(handler, body):
     provided_hash = handler.headers.get("x-amz-content-sha256", "")
     if not hmac.compare_digest(provided_hash, sha256(body)):
         raise S3Error(400, "BadDigest")
@@ -252,6 +259,11 @@ def authenticate(handler, body):
     if checksum and not hmac.compare_digest(checksum, base64.b64encode(hashlib.sha256(body).digest()).decode()):
         raise S3Error(400, "BadDigest")
 
+
+def authenticate_headers(handler):
+    if handler.headers.get("Host") != handler.server.expected_host:
+        raise S3Error(403, "AccessDenied")
+    supplied = handler.headers.get("Authorization", "")
     try:
         _, auth = supplied.split(" ", 1)
         fields = dict(field.strip().split("=", 1) for field in auth.split(","))
@@ -269,8 +281,7 @@ def authenticate(handler, body):
         )
         if abs(received.timestamp() - time.time()) > 300:
             raise ValueError("timestamp out of range")
-        request = AWSRequest(method=handler.command, url=handler.server.url + handler.path,
-                             data=body, headers=headers)
+        request = AWSRequest(method=handler.command, url=handler.server.url + handler.path, headers=headers)
         request.context["timestamp"] = timestamp
         signer = botocore.auth.S3SigV4Auth(credentials, "s3", REGION)
         canonical = signer.canonical_request(request)
@@ -368,6 +379,17 @@ class Handler(BaseHTTPRequestHandler):
             raise S3Error(404, "NoSuchBucket")
         return self.server.flow
 
+    def read_body(self, length):
+        body = self.rfile.read(length)
+        if len(body) != length:
+            raise S3Error(400, "IncompleteBody")
+        return body
+
+    @contextmanager
+    def request_content(self, length):
+        body = self.read_body(length)
+        yield authenticate(self, body), body
+
     def serve(self):
         try:
             self.connection.settimeout(15)
@@ -375,22 +397,8 @@ class Handler(BaseHTTPRequestHandler):
             limit = MAX_DATA if self.command == "PUT" else 8192
             if not 0 <= length <= limit or self.headers.get("Transfer-Encoding"):
                 raise S3Error(400, "InvalidRequest")
-            body = self.rfile.read(length)
-            if len(body) != length:
-                raise S3Error(400, "IncompleteBody")
-            signer = authenticate(self, body)
-            url = urlsplit(self.path)
-            parts = url.path.split("/", 2)
-            if len(parts) < 2:
-                raise S3Error(404, "NoSuchBucket")
-            self.flow = self.select_bucket(parts[1], signer)
-            if len(parts) == 2 or not parts[2]:
-                self.dispatch_bucket(url.query, body)
-                return
-            name = unquote(parts[2], errors="strict")
-            if not name or len(name.encode()) > 1024:
-                raise S3Error(400, "InvalidArgument")
-            self.dispatch(name, url.query, body)
+            with self.request_content(length) as (signer, body):
+                self.dispatch_signed(signer, body)
         except S3Error as error:
             response = f"<Error><Code>{error.code}</Code></Error>".encode()
             self.reply(error.status, response, {"Content-Type": "application/xml"})
@@ -398,6 +406,26 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, b"<Error><Code>InvalidRequest</Code></Error>")
         except (OSError, fdb.FDBError):
             self.reply(503, b"<Error><Code>ServiceUnavailable</Code></Error>")
+
+    def request_target(self, signer):
+        url = urlsplit(self.path)
+        parts = url.path.split("/", 2)
+        if len(parts) < 2:
+            raise S3Error(404, "NoSuchBucket")
+        flow = self.select_bucket(parts[1], signer)
+        if len(parts) == 2 or not parts[2]:
+            return flow, None, url.query
+        name = unquote(parts[2], errors="strict")
+        if not name or len(name.encode()) > 1024:
+            raise S3Error(400, "InvalidArgument")
+        return flow, name, url.query
+
+    def dispatch_signed(self, signer, body):
+        self.flow, name, query = self.request_target(signer)
+        if name is None:
+            self.dispatch_bucket(query, body)
+        else:
+            self.dispatch(name, query, body)
 
     def dispatch_bucket(self, query, body):
         raise S3Error(405, "MethodNotAllowed")
