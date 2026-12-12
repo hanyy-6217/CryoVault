@@ -370,3 +370,4 @@
 
 - **S3 签名链路及 AT‑007 小样复验。** 从 `7afd6e6` 在开发机及 node94 运行 `tests.poc_s3.acceptance` 和 `tests.poc_s3.at007_s3_smoke`。签名单对象上传、冷态拒读及召回通过。六个合成对象全部归档，清除缓存并重启网关后逐对象召回，核对共 15,732,947 字节和六个逻辑身份，两机得到相同的有序读回摘要。存储使用隔离 FDB 与目录模拟介质，1 TB 真带验收仍待执行。[node94 证据](evidence/node94-s3-current-regression-20261213.json)
 - **CV‑002 / AT‑029 当前开发包。** `7afd6e6` 在 Rocky Linux 9 构建通过两项 CTest。node94 比对 ABI 报告逐字节相同，并通过私有根安装切换、回滚、重命名中断与补同步。未启动实际设备指令。[构建及验证记录](evidence/node94-worker-release-7afd6e6-20261213.json)
+- **远端并行验收。** `7afd6e6` 的 S3、P0、基础设施三组分别在 2 分 53 秒、4 分 30 秒和 2 分 08 秒通过，`isolated-s3` 汇总检查通过。此次工作流耗时 4 分 39 秒，上一轮串行运行耗时 8 分 08 秒。原验收命令均保留，隔离试验结论继续按原门禁适用。[并行运行](https://github.com/hanyy-6217/CryoVault/actions/runs/49004171206) · [串行运行](https://github.com/hanyy-6217/CryoVault/actions/runs/49003780499)
