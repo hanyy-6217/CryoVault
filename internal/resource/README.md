@@ -1,6 +1,6 @@
 # CV-003 read-only device identity
 
-The direct inventory reads the kernel WWID and the unit serial reported by cached SCSI VPD page 0x80. Where the kernel also exposes a decoded serial attribute, both reports must agree. The inventory keeps tape drive and changer roles separate, and distinguishes complete, missing, partial, unavailable, malformed and contradictory serial evidence. A complete reported serial requires consistent evidence on every path in its WWID group. Worker inventory uses the existing wire schema, which carries WWIDs and path facts. The grouped Worker result reports serial evidence as missing.
+The direct inventory reads the kernel WWID and the unit serial reported by cached SCSI VPD page 0x80. Where the kernel also exposes a decoded serial attribute, both reports must agree. The inventory keeps tape drive and changer roles separate, and distinguishes complete, missing, partial, unavailable, malformed and contradictory serial evidence. A complete reported serial requires consistent evidence on every path in its WWID group. Worker inventory transports the same path evidence through `Discover`. Older workers that omit both serial fields are accepted as missing evidence.
 
 To capture live node94 evidence, use the plain inventory command and record WWID, serial status, serial, kernel name and SCSI address for each authorized device.
 

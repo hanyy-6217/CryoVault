@@ -70,6 +70,65 @@ func (DeviceKind) EnumDescriptor() ([]byte, []int) {
 	return file_worker_inventory_proto_rawDescGZIP(), []int{0}
 }
 
+// Evidence from one SCSI path. Multipath completeness is determined by the caller.
+type UnitSerialStatus int32
+
+const (
+	UnitSerialStatus_UNIT_SERIAL_STATUS_UNSPECIFIED UnitSerialStatus = 0
+	UnitSerialStatus_UNIT_SERIAL_STATUS_MISSING     UnitSerialStatus = 1
+	UnitSerialStatus_UNIT_SERIAL_STATUS_REPORTED    UnitSerialStatus = 2
+	UnitSerialStatus_UNIT_SERIAL_STATUS_UNAVAILABLE UnitSerialStatus = 3
+	UnitSerialStatus_UNIT_SERIAL_STATUS_MALFORMED   UnitSerialStatus = 4
+	UnitSerialStatus_UNIT_SERIAL_STATUS_CONFLICTING UnitSerialStatus = 5
+)
+
+// Enum value maps for UnitSerialStatus.
+var (
+	UnitSerialStatus_name = map[int32]string{
+		0: "UNIT_SERIAL_STATUS_UNSPECIFIED",
+		1: "UNIT_SERIAL_STATUS_MISSING",
+		2: "UNIT_SERIAL_STATUS_REPORTED",
+		3: "UNIT_SERIAL_STATUS_UNAVAILABLE",
+		4: "UNIT_SERIAL_STATUS_MALFORMED",
+		5: "UNIT_SERIAL_STATUS_CONFLICTING",
+	}
+	UnitSerialStatus_value = map[string]int32{
+		"UNIT_SERIAL_STATUS_UNSPECIFIED": 0,
+		"UNIT_SERIAL_STATUS_MISSING":     1,
+		"UNIT_SERIAL_STATUS_REPORTED":    2,
+		"UNIT_SERIAL_STATUS_UNAVAILABLE": 3,
+		"UNIT_SERIAL_STATUS_MALFORMED":   4,
+		"UNIT_SERIAL_STATUS_CONFLICTING": 5,
+	}
+)
+
+func (x UnitSerialStatus) Enum() *UnitSerialStatus {
+	p := new(UnitSerialStatus)
+	*p = x
+	return p
+}
+
+func (x UnitSerialStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (UnitSerialStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_worker_inventory_proto_enumTypes[1].Descriptor()
+}
+
+func (UnitSerialStatus) Type() protoreflect.EnumType {
+	return &file_worker_inventory_proto_enumTypes[1]
+}
+
+func (x UnitSerialStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use UnitSerialStatus.Descriptor instead.
+func (UnitSerialStatus) EnumDescriptor() ([]byte, []int) {
+	return file_worker_inventory_proto_rawDescGZIP(), []int{1}
+}
+
 type DiscoverRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -114,6 +173,8 @@ type DevicePath struct {
 	Model            string                 `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
 	FirmwareRevision string                 `protobuf:"bytes,5,opt,name=firmware_revision,json=firmwareRevision,proto3" json:"firmware_revision,omitempty"`
 	Wwid             string                 `protobuf:"bytes,6,opt,name=wwid,proto3" json:"wwid,omitempty"`
+	UnitSerial       string                 `protobuf:"bytes,7,opt,name=unit_serial,json=unitSerial,proto3" json:"unit_serial,omitempty"`
+	SerialStatus     UnitSerialStatus       `protobuf:"varint,8,opt,name=serial_status,json=serialStatus,proto3,enum=cryovault.worker.v1.UnitSerialStatus" json:"serial_status,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -188,6 +249,20 @@ func (x *DevicePath) GetWwid() string {
 		return x.Wwid
 	}
 	return ""
+}
+
+func (x *DevicePath) GetUnitSerial() string {
+	if x != nil {
+		return x.UnitSerial
+	}
+	return ""
+}
+
+func (x *DevicePath) GetSerialStatus() UnitSerialStatus {
+	if x != nil {
+		return x.SerialStatus
+	}
+	return UnitSerialStatus_UNIT_SERIAL_STATUS_UNSPECIFIED
 }
 
 type DiscoverResponse struct {
@@ -688,7 +763,7 @@ var File_worker_inventory_proto protoreflect.FileDescriptor
 const file_worker_inventory_proto_rawDesc = "" +
 	"\n" +
 	"\x16worker_inventory.proto\x12\x13cryovault.worker.v1\"\x11\n" +
-	"\x0fDiscoverRequest\"\xbf\x01\n" +
+	"\x0fDiscoverRequest\"\xac\x02\n" +
 	"\n" +
 	"DevicePath\x12\x1f\n" +
 	"\vkernel_name\x18\x01 \x01(\tR\n" +
@@ -697,7 +772,10 @@ const file_worker_inventory_proto_rawDesc = "" +
 	"\x06vendor\x18\x03 \x01(\tR\x06vendor\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12+\n" +
 	"\x11firmware_revision\x18\x05 \x01(\tR\x10firmwareRevision\x12\x12\n" +
-	"\x04wwid\x18\x06 \x01(\tR\x04wwid\"I\n" +
+	"\x04wwid\x18\x06 \x01(\tR\x04wwid\x12\x1f\n" +
+	"\vunit_serial\x18\a \x01(\tR\n" +
+	"unitSerial\x12J\n" +
+	"\rserial_status\x18\b \x01(\x0e2%.cryovault.worker.v1.UnitSerialStatusR\fserialStatus\"I\n" +
 	"\x10DiscoverResponse\x125\n" +
 	"\x05paths\x18\x01 \x03(\v2\x1f.cryovault.worker.v1.DevicePathR\x05paths\"\x0f\n" +
 	"\rHealthRequest\"V\n" +
@@ -734,7 +812,14 @@ const file_worker_inventory_proto_rawDesc = "" +
 	"DeviceKind\x12\x1b\n" +
 	"\x17DEVICE_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10DEVICE_KIND_TAPE\x10\x01\x12\x17\n" +
-	"\x13DEVICE_KIND_CHANGER\x10\x022\xf6\x02\n" +
+	"\x13DEVICE_KIND_CHANGER\x10\x02*\xe1\x01\n" +
+	"\x10UnitSerialStatus\x12\"\n" +
+	"\x1eUNIT_SERIAL_STATUS_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aUNIT_SERIAL_STATUS_MISSING\x10\x01\x12\x1f\n" +
+	"\x1bUNIT_SERIAL_STATUS_REPORTED\x10\x02\x12\"\n" +
+	"\x1eUNIT_SERIAL_STATUS_UNAVAILABLE\x10\x03\x12 \n" +
+	"\x1cUNIT_SERIAL_STATUS_MALFORMED\x10\x04\x12\"\n" +
+	"\x1eUNIT_SERIAL_STATUS_CONFLICTING\x10\x052\xf6\x02\n" +
 	"\n" +
 	"TapeWorker\x12W\n" +
 	"\bDiscover\x12$.cryovault.worker.v1.DiscoverRequest\x1a%.cryovault.worker.v1.DiscoverResponse\x12Q\n" +
@@ -759,54 +844,56 @@ func file_worker_inventory_proto_rawDescGZIP() []byte {
 	return file_worker_inventory_proto_rawDescData
 }
 
-var file_worker_inventory_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_worker_inventory_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_worker_inventory_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_worker_inventory_proto_goTypes = []any{
 	(DeviceKind)(0),                 // 0: cryovault.worker.v1.DeviceKind
-	(*DiscoverRequest)(nil),         // 1: cryovault.worker.v1.DiscoverRequest
-	(*DevicePath)(nil),              // 2: cryovault.worker.v1.DevicePath
-	(*DiscoverResponse)(nil),        // 3: cryovault.worker.v1.DiscoverResponse
-	(*HealthRequest)(nil),           // 4: cryovault.worker.v1.HealthRequest
-	(*WorkerIdentity)(nil),          // 5: cryovault.worker.v1.WorkerIdentity
-	(*CommandFence)(nil),            // 6: cryovault.worker.v1.CommandFence
-	(*HealthResponse)(nil),          // 7: cryovault.worker.v1.HealthResponse
-	(*SimulateCommandRequest)(nil),  // 8: cryovault.worker.v1.SimulateCommandRequest
-	(*SimulateCommandResponse)(nil), // 9: cryovault.worker.v1.SimulateCommandResponse
-	(*DrainRequest)(nil),            // 10: cryovault.worker.v1.DrainRequest
-	(*DrainResponse)(nil),           // 11: cryovault.worker.v1.DrainResponse
+	(UnitSerialStatus)(0),           // 1: cryovault.worker.v1.UnitSerialStatus
+	(*DiscoverRequest)(nil),         // 2: cryovault.worker.v1.DiscoverRequest
+	(*DevicePath)(nil),              // 3: cryovault.worker.v1.DevicePath
+	(*DiscoverResponse)(nil),        // 4: cryovault.worker.v1.DiscoverResponse
+	(*HealthRequest)(nil),           // 5: cryovault.worker.v1.HealthRequest
+	(*WorkerIdentity)(nil),          // 6: cryovault.worker.v1.WorkerIdentity
+	(*CommandFence)(nil),            // 7: cryovault.worker.v1.CommandFence
+	(*HealthResponse)(nil),          // 8: cryovault.worker.v1.HealthResponse
+	(*SimulateCommandRequest)(nil),  // 9: cryovault.worker.v1.SimulateCommandRequest
+	(*SimulateCommandResponse)(nil), // 10: cryovault.worker.v1.SimulateCommandResponse
+	(*DrainRequest)(nil),            // 11: cryovault.worker.v1.DrainRequest
+	(*DrainResponse)(nil),           // 12: cryovault.worker.v1.DrainResponse
 }
 var file_worker_inventory_proto_depIdxs = []int32{
-	2,  // 0: cryovault.worker.v1.DiscoverResponse.paths:type_name -> cryovault.worker.v1.DevicePath
-	0,  // 1: cryovault.worker.v1.HealthResponse.device_kind:type_name -> cryovault.worker.v1.DeviceKind
-	5,  // 2: cryovault.worker.v1.HealthResponse.identity:type_name -> cryovault.worker.v1.WorkerIdentity
-	6,  // 3: cryovault.worker.v1.HealthResponse.fence:type_name -> cryovault.worker.v1.CommandFence
-	5,  // 4: cryovault.worker.v1.SimulateCommandRequest.identity:type_name -> cryovault.worker.v1.WorkerIdentity
-	6,  // 5: cryovault.worker.v1.SimulateCommandRequest.fence:type_name -> cryovault.worker.v1.CommandFence
-	5,  // 6: cryovault.worker.v1.DrainRequest.identity:type_name -> cryovault.worker.v1.WorkerIdentity
-	6,  // 7: cryovault.worker.v1.DrainRequest.fence:type_name -> cryovault.worker.v1.CommandFence
-	5,  // 8: cryovault.worker.v1.DrainResponse.identity:type_name -> cryovault.worker.v1.WorkerIdentity
-	6,  // 9: cryovault.worker.v1.DrainResponse.fence:type_name -> cryovault.worker.v1.CommandFence
-	1,  // 10: cryovault.worker.v1.TapeWorker.Discover:input_type -> cryovault.worker.v1.DiscoverRequest
-	4,  // 11: cryovault.worker.v1.TapeWorker.Health:input_type -> cryovault.worker.v1.HealthRequest
-	8,  // 12: cryovault.worker.v1.TapeWorker.SimulateCommand:input_type -> cryovault.worker.v1.SimulateCommandRequest
-	10, // 13: cryovault.worker.v1.TapeWorker.Drain:input_type -> cryovault.worker.v1.DrainRequest
-	1,  // 14: cryovault.worker.v1.ChangerWorker.Discover:input_type -> cryovault.worker.v1.DiscoverRequest
-	4,  // 15: cryovault.worker.v1.ChangerWorker.Health:input_type -> cryovault.worker.v1.HealthRequest
-	8,  // 16: cryovault.worker.v1.ChangerWorker.SimulateCommand:input_type -> cryovault.worker.v1.SimulateCommandRequest
-	10, // 17: cryovault.worker.v1.ChangerWorker.Drain:input_type -> cryovault.worker.v1.DrainRequest
-	3,  // 18: cryovault.worker.v1.TapeWorker.Discover:output_type -> cryovault.worker.v1.DiscoverResponse
-	7,  // 19: cryovault.worker.v1.TapeWorker.Health:output_type -> cryovault.worker.v1.HealthResponse
-	9,  // 20: cryovault.worker.v1.TapeWorker.SimulateCommand:output_type -> cryovault.worker.v1.SimulateCommandResponse
-	11, // 21: cryovault.worker.v1.TapeWorker.Drain:output_type -> cryovault.worker.v1.DrainResponse
-	3,  // 22: cryovault.worker.v1.ChangerWorker.Discover:output_type -> cryovault.worker.v1.DiscoverResponse
-	7,  // 23: cryovault.worker.v1.ChangerWorker.Health:output_type -> cryovault.worker.v1.HealthResponse
-	9,  // 24: cryovault.worker.v1.ChangerWorker.SimulateCommand:output_type -> cryovault.worker.v1.SimulateCommandResponse
-	11, // 25: cryovault.worker.v1.ChangerWorker.Drain:output_type -> cryovault.worker.v1.DrainResponse
-	18, // [18:26] is the sub-list for method output_type
-	10, // [10:18] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	1,  // 0: cryovault.worker.v1.DevicePath.serial_status:type_name -> cryovault.worker.v1.UnitSerialStatus
+	3,  // 1: cryovault.worker.v1.DiscoverResponse.paths:type_name -> cryovault.worker.v1.DevicePath
+	0,  // 2: cryovault.worker.v1.HealthResponse.device_kind:type_name -> cryovault.worker.v1.DeviceKind
+	6,  // 3: cryovault.worker.v1.HealthResponse.identity:type_name -> cryovault.worker.v1.WorkerIdentity
+	7,  // 4: cryovault.worker.v1.HealthResponse.fence:type_name -> cryovault.worker.v1.CommandFence
+	6,  // 5: cryovault.worker.v1.SimulateCommandRequest.identity:type_name -> cryovault.worker.v1.WorkerIdentity
+	7,  // 6: cryovault.worker.v1.SimulateCommandRequest.fence:type_name -> cryovault.worker.v1.CommandFence
+	6,  // 7: cryovault.worker.v1.DrainRequest.identity:type_name -> cryovault.worker.v1.WorkerIdentity
+	7,  // 8: cryovault.worker.v1.DrainRequest.fence:type_name -> cryovault.worker.v1.CommandFence
+	6,  // 9: cryovault.worker.v1.DrainResponse.identity:type_name -> cryovault.worker.v1.WorkerIdentity
+	7,  // 10: cryovault.worker.v1.DrainResponse.fence:type_name -> cryovault.worker.v1.CommandFence
+	2,  // 11: cryovault.worker.v1.TapeWorker.Discover:input_type -> cryovault.worker.v1.DiscoverRequest
+	5,  // 12: cryovault.worker.v1.TapeWorker.Health:input_type -> cryovault.worker.v1.HealthRequest
+	9,  // 13: cryovault.worker.v1.TapeWorker.SimulateCommand:input_type -> cryovault.worker.v1.SimulateCommandRequest
+	11, // 14: cryovault.worker.v1.TapeWorker.Drain:input_type -> cryovault.worker.v1.DrainRequest
+	2,  // 15: cryovault.worker.v1.ChangerWorker.Discover:input_type -> cryovault.worker.v1.DiscoverRequest
+	5,  // 16: cryovault.worker.v1.ChangerWorker.Health:input_type -> cryovault.worker.v1.HealthRequest
+	9,  // 17: cryovault.worker.v1.ChangerWorker.SimulateCommand:input_type -> cryovault.worker.v1.SimulateCommandRequest
+	11, // 18: cryovault.worker.v1.ChangerWorker.Drain:input_type -> cryovault.worker.v1.DrainRequest
+	4,  // 19: cryovault.worker.v1.TapeWorker.Discover:output_type -> cryovault.worker.v1.DiscoverResponse
+	8,  // 20: cryovault.worker.v1.TapeWorker.Health:output_type -> cryovault.worker.v1.HealthResponse
+	10, // 21: cryovault.worker.v1.TapeWorker.SimulateCommand:output_type -> cryovault.worker.v1.SimulateCommandResponse
+	12, // 22: cryovault.worker.v1.TapeWorker.Drain:output_type -> cryovault.worker.v1.DrainResponse
+	4,  // 23: cryovault.worker.v1.ChangerWorker.Discover:output_type -> cryovault.worker.v1.DiscoverResponse
+	8,  // 24: cryovault.worker.v1.ChangerWorker.Health:output_type -> cryovault.worker.v1.HealthResponse
+	10, // 25: cryovault.worker.v1.ChangerWorker.SimulateCommand:output_type -> cryovault.worker.v1.SimulateCommandResponse
+	12, // 26: cryovault.worker.v1.ChangerWorker.Drain:output_type -> cryovault.worker.v1.DrainResponse
+	19, // [19:27] is the sub-list for method output_type
+	11, // [11:19] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_worker_inventory_proto_init() }
@@ -819,7 +906,7 @@ func file_worker_inventory_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_worker_inventory_proto_rawDesc), len(file_worker_inventory_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   2,

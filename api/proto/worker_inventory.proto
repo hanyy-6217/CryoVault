@@ -10,6 +10,16 @@ enum DeviceKind {
   DEVICE_KIND_CHANGER = 2;
 }
 
+// Evidence from one SCSI path. Multipath completeness is determined by the caller.
+enum UnitSerialStatus {
+  UNIT_SERIAL_STATUS_UNSPECIFIED = 0;
+  UNIT_SERIAL_STATUS_MISSING = 1;
+  UNIT_SERIAL_STATUS_REPORTED = 2;
+  UNIT_SERIAL_STATUS_UNAVAILABLE = 3;
+  UNIT_SERIAL_STATUS_MALFORMED = 4;
+  UNIT_SERIAL_STATUS_CONFLICTING = 5;
+}
+
 message DiscoverRequest {}
 
 message DevicePath {
@@ -19,6 +29,8 @@ message DevicePath {
   string model = 4;
   string firmware_revision = 5;
   string wwid = 6;
+  string unit_serial = 7;
+  UnitSerialStatus serial_status = 8;
 }
 
 message DiscoverResponse {

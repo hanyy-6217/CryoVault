@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"cryovault/api/workerpb"
 	"cryovault/internal/resource"
@@ -64,6 +65,7 @@ func discoverRole(ctx context.Context, socket string, kind workerpb.DeviceKind) 
 
 	paths := make([]resource.SCSIPath, 0, len(inventory.GetPaths()))
 	for _, path := range inventory.GetPaths() {
+		serial, status := pathSerial(path)
 		paths = append(paths, resource.SCSIPath{
 			KernelName:       path.GetKernelName(),
 			SCSIAddress:      path.GetScsiAddress(),
@@ -71,7 +73,40 @@ func discoverRole(ctx context.Context, socket string, kind workerpb.DeviceKind) 
 			Model:            path.GetModel(),
 			FirmwareRevision: path.GetFirmwareRevision(),
 			WWID:             path.GetWwid(),
+			UnitSerial:       serial,
+			SerialStatus:     status,
 		})
 	}
 	return paths, nil
+}
+
+// pathSerial maps wire evidence without promoting inconsistent claims. The
+// default enum value is also what an older worker sends for an absent field.
+func pathSerial(path *workerpb.DevicePath) (string, string) {
+	serial := path.GetUnitSerial()
+	if len(serial) > 4+0xffff || strings.Trim(serial, " ") != serial {
+		return "", resource.SerialMalformed
+	}
+	for i := 0; i < len(serial); i++ {
+		if serial[i] < 0x20 || serial[i] > 0x7e {
+			return "", resource.SerialMalformed
+		}
+	}
+	switch path.GetSerialStatus() {
+	case workerpb.UnitSerialStatus_UNIT_SERIAL_STATUS_UNSPECIFIED, workerpb.UnitSerialStatus_UNIT_SERIAL_STATUS_MISSING:
+		if serial == "" {
+			return "", resource.SerialMissing
+		}
+	case workerpb.UnitSerialStatus_UNIT_SERIAL_STATUS_REPORTED:
+		if serial != "" {
+			return serial, resource.SerialReported
+		}
+	case workerpb.UnitSerialStatus_UNIT_SERIAL_STATUS_UNAVAILABLE:
+		return serial, resource.SerialUnavailable
+	case workerpb.UnitSerialStatus_UNIT_SERIAL_STATUS_CONFLICTING:
+		if serial == "" {
+			return "", resource.SerialConflicting
+		}
+	}
+	return "", resource.SerialMalformed
 }
