@@ -333,6 +333,9 @@ func TestRealWorkerScopedStop(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	exerciseAuthorizedRecovery(t, ctx, bins, cluster, control, mirror, tape, halt.ID, observedMirror)
+	t.Run("default-drain-scheduling", func(t *testing.T) {
+		exerciseWorkerDrainScheduling(t, db, endpoint, bins)
+	})
 }
 
 func exerciseJournaledInvocation(t *testing.T, ctx context.Context, bins string, control *safety.EtcdStops, mirror safety.Reader,

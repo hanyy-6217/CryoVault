@@ -4,6 +4,8 @@ CV‑020 协调器在 etcd 接受停止并冻结 roster 后，同步 FDB 准入�
 
 进程联调启用 C++ 模拟器，提供空 sysfs 和临时的私有 Unix socket。正常只读 Worker 保持已有 Discover/Health。下列程序会启动隔离的 etcd、FDB 和两种 Worker，先让一条模拟命令进入，再以短期限发起停止；验证入口关闭、在途工作完成、错误 epoch 或会话拒绝和重复停止收敛。当本次启动的 etcd 在停止受理后真实暂停时，两个 Worker 仍关闭入口，FDB 的旧 RUNNING 镜像无法使新请求建立命令意图。恢复 etcd 后以同一停止 ID 和 roster 登记 ACK，最终在原 Stop Epoch 收敛为 HALTED。测试再用两份绑定同一请求的审批记录推进 epoch，验证镜像滞后期间继续拒绝，并确认新进程只接受新 epoch。已排空的旧进程保持关闭。
 
+AT-040 的独立范围通过 etcd 实际进入 `DRAIN_SCHEDULING`。在 FDB 镜像同步前后，默认准入都拒绝新调度、上传、召回装载和读取、后台写入与销毁，并检查没有新命令意图。模式切换前已受理的 C++ 模拟命令安全结束，重放仅返回存量回执，排空模式与 Stop Epoch 保持。可配置的安全上传属于单独的授权路径，本用例使用默认规则。
+
 ```sh
 cmake -S worker -B /tmp/cryovault-workers
 cmake --build /tmp/cryovault-workers --parallel

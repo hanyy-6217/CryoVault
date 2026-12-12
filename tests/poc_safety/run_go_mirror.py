@@ -59,15 +59,18 @@ def main():
     fdb.api_version(740)
     with etcd(args.etcd_binary.resolve(), with_process=True) as (service, coordinator), local_cluster(
             args.fdb_release.resolve(), with_process=True) as (_, process):
-        cluster, incarnation = ("worker-integration", "scope-inc") if args.worker_bin else (
-            "mirror-integration", "mirror-inc-a")
-        service.request("/v3/kv/put", {
-            "key": b64(f"/cryovault/safety/{cluster}/state".encode()),
-            "value": b64(json.dumps({
-                "Fence": {"Incarnation": incarnation, "Epoch": 4},
-                "Mode": "RUNNING",
-            }).encode()),
-        })
+        scopes = (
+            (("worker-integration", "scope-inc"), ("worker-drain-integration", "drain-inc"))
+            if args.worker_bin else (("mirror-integration", "mirror-inc-a"),)
+        )
+        for cluster, incarnation in scopes:
+            service.request("/v3/kv/put", {
+                "key": b64(f"/cryovault/safety/{cluster}/state".encode()),
+                "value": b64(json.dumps({
+                    "Fence": {"Incarnation": incarnation, "Epoch": 4},
+                    "Mode": "RUNNING",
+                }).encode()),
+            })
         env = dict(os.environ, CRYOVAULT_TEST_FDB_CLUSTER=process.args[process.args.index("-C") + 1],
                    CRYOVAULT_TEST_ETCD_URL=service.url)
         go_test = [str(args.go_test_binary.resolve()), "-test.v"]
