@@ -12,4 +12,4 @@
 
 ## Linux 磁带设备盘点
 
-运行 `go run ./cmd/cryovaultctl drive list`，从 Linux sysfs 读取磁带驱动路径、SCSI 地址、型号、固件和可用的 WWID。命令无需打开磁带设备，可在开发环境使用；无内核可见磁带时输出空 JSON 数组。每个内核路径单独列出，设备编号和 SCSI 地址仅用于当前盘点；多路径合并及稳定设备绑定由后续 HAL 联调处理。
+运行 `go run ./cmd/cryovaultctl drive list`，从 Linux sysfs 读取磁带驱动路径、SCSI 地址、型号、固件和可用的 WWID。命令无需打开磁带设备，可在开发环境使用；无内核可见磁带时输出空 JSON 数组。每个内核路径单独列出，设备编号和 SCSI 地址仅用于当前盘点。运行 `go run ./cmd/cryovaultctl inventory` 分别按 WWID 汇总驱动器和机械手，缺失 WWID 的路径单独保留，同一 WWID 下属性冲突的路径标为 `conflicting`。设备访问权限和机械手、驱动器的稳定绑定由 HAL 契约单独验证。

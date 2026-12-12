@@ -40,7 +40,7 @@ func TestDiscoverTapeDrivesListsDefaultPathsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []resource.TapeDrive{{
+	want := []resource.SCSIPath{{
 		KernelName: "st0", SCSIAddress: "1:0:2:0", Vendor: "IBM",
 		Model: "ULT3580-TD9", FirmwareRevision: "TEST", WWID: "naa.5000000000000001",
 	}}
