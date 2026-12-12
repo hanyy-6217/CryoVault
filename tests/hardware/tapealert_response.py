@@ -12,6 +12,7 @@ import sys
 
 MAX_PAGE_BYTES = 4096
 TAPEALERT_BYTES = 8
+SCSI_GENERIC_CLASS = Path("/sys/class/scsi_generic")
 
 
 def parameters(raw, page, subpage=0):
@@ -78,16 +79,28 @@ def observe_scsi_device(device, expected_wwid, peripheral_type):
     device_stat = device.lstat()
     if not stat.S_ISCHR(device_stat.st_mode):
         raise ValueError("expected a SCSI generic character device")
-    generic = Path("/sys/class/scsi_generic") / device.name
-    target = (generic / "device").resolve(strict=True)
-    if (target / "type").read_text().strip() != str(peripheral_type):
-        raise ValueError("SCSI peripheral type differs from the expected type")
-    observed_dev = f"{os.major(device_stat.st_rdev)}:{os.minor(device_stat.st_rdev)}"
-    if (generic / "dev").read_text().strip() != observed_dev:
-        raise ValueError("character device does not match sysfs")
-    if (target / "wwid").read_text().strip() != expected_wwid:
-        raise ValueError("device WWID differs from supplied identity")
-    return target, device_stat.st_ino, device_stat.st_rdev
+    generic = SCSI_GENERIC_CLASS / device.name
+    alias = generic / "device"
+    target = alias.resolve(strict=True)
+    fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        root = Path("/proc/self/fd") / str(fd)
+        identity = os.fstat(fd)
+        if (root / "type").read_text().strip() != str(peripheral_type):
+            raise ValueError("SCSI peripheral type differs from the expected type")
+        observed_dev = f"{os.major(device_stat.st_rdev)}:{os.minor(device_stat.st_rdev)}"
+        if (generic / "dev").read_text().strip() != observed_dev:
+            raise ValueError("character device does not match sysfs")
+        if (root / "wwid").read_text().strip() != expected_wwid:
+            raise ValueError("device WWID differs from supplied identity")
+        current = device.lstat()
+        if (alias.resolve(strict=True) != target or not os.path.samestat(identity, alias.stat()) or
+                not os.path.samestat(device_stat, current) or current.st_rdev != device_stat.st_rdev):
+            raise ValueError("SCSI binding changed during identity collection")
+        return (target, device_stat.st_dev, device_stat.st_ino, device_stat.st_rdev,
+                identity.st_dev, identity.st_ino)
+    finally:
+        os.close(fd)
 
 
 def observe_drive(device, expected_wwid):

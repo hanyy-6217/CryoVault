@@ -1,6 +1,9 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import os
 from pathlib import Path
+import stat
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -54,6 +57,38 @@ class TapeAlertTests(unittest.TestCase):
              patch.object(probe.subprocess, "run"):
             with self.assertRaisesRegex(ValueError, "binding changed"):
                 probe.collect(Path("/dev/sg5"), "expected")
+
+    def test_same_address_recreation_invalidates_readback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            device = Path("/dev/sg99")
+            generic = root / device.name
+            generic.mkdir()
+            target = root / "1:0:2:0"
+            replacement = root / "staged"
+            for directory in (target, replacement):
+                directory.mkdir()
+                (directory / "type").write_text("1")
+                (directory / "wwid").write_text("naa.fixture")
+            (generic / "device").symlink_to(target)
+            (generic / "dev").write_text("21:99")
+            device_stat = SimpleNamespace(st_mode=stat.S_IFCHR, st_rdev=os.makedev(21, 99),
+                                          st_ino=5, st_dev=6)
+            real_lstat = Path.lstat
+
+            def lstat(path):
+                return device_stat if path == device else real_lstat(path)
+
+            def change_directory(*args, **kwargs):
+                target.rename(root / "old")
+                replacement.rename(target)
+                return SimpleNamespace(stdout=page(bitmap(bytes(8))))
+
+            with patch.object(probe, "SCSI_GENERIC_CLASS", root), patch.object(Path, "lstat", lstat), \
+                 patch.object(probe.subprocess, "run", side_effect=change_directory) as command:
+                with self.assertRaisesRegex(ValueError, "binding changed"):
+                    probe.collect(device, "naa.fixture")
+                command.assert_called_once()
 
     def test_environment_uses_sensor_codes_and_signed_temperature(self):
         raw = environment_page((0x0100, reading(5)), (0x0010, reading(77)), (0x9000, b"extra"),
