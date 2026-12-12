@@ -137,6 +137,14 @@ JSON Lines 分别记录 Storage 的 SQLite 与 WAL、TLog SQLite 与 WAL、TLog 
 
 Storage 与 TLog 各自需要连续三个样本的相关计数落在容差内。Storage 还须证明持久版本已达到本阶段最后一次提交。TLog 观察窗口允许有保留队列，报告其中的活动字节。达到静置上限时保留全部原始样本；存在未达观察窗的阶段则退出码 2。观察窗仅说明采样期间的分配变化受限。短时窗口、后台日志保留、引擎预分配与内部页重用均会影响观测，生产稳定放大需按目标引擎及运行条件另行测量。
 
+对较大样本可启用 `--full-readback`。重写后静止测试写入，按有序分页复核整个测试子空间的键和值，核对条数、编码字节数及按长度前缀封装的 SHA‑256。任何缺失、额外记录或内容变化均使试验失败。每页独立使用短读事务，完整读回还受 `--verify-seconds` 约束。
+
+```sh
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.capacity_calibration /path/to/fdb \
+  --objects 10000 40000 100000 --profile 3x4 --sample-seconds 2 --settle-seconds 120 \
+  --write-seconds 540 --full-readback --verify-seconds 360 --report /path/to/new/calibration.jsonl
+```
+
 开发机以 512 和 2,048 对象分两次装载，三组空库首次静置窗口均分配 209,920,000 字节，其中 Storage 和 TLog 的 SQLite 主文件各 104,857,600 字节。2,048 对象的结果如下。三组等长重写前后的逻辑键数及编码字节保持一致；Storage 主文件和 WAL 无增量，前两组的总分配增加均来自 TLog 队列。
 
 | 版本 × Chunk | KV 数 | 编码字节 | 装载后分配 | 等长重写后分配 | 重写的 TLog 队列分配增量 |
