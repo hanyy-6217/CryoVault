@@ -29,6 +29,28 @@
   },
   "legacy_upload_part_timeout_reproduced_with_fdb_error": 1031,
   "process_live_vmhwm_kib_observation": 141576,
+  "replicate_process_vmhwm": {
+    "full_mixed_readback": {
+      "archive_events": 5,
+      "corpus_id": "3fcf9ff52ab89cd602c375c4ffa3869e0f318ad0a517a5f229b40b8c4adc41b9",
+      "multipart_objects": 3,
+      "object_sizes": [
+        4096,
+        1048576,
+        67108864,
+        1073741824,
+        2147483648
+      ],
+      "ordered_readback_sha256": "9072356651cecec62afc6d49393cd73e090390fb56ed93b3f4cae9a10b1d02b9",
+      "peak_rss_kib": 142740,
+      "rss_limit_kib": 262144,
+      "status": "synthetic_corpus_bytes_verified",
+      "verified_bytes": 3289387008,
+      "verified_objects": 5
+    },
+    "run_directory": "/var/tmp/cv-at007-vmhwm.7JaFOfW2",
+    "source_commit": "ca7b2e9403f7b27c4cf1eb950314847a7279e0cb"
+  },
   "run_directory": "/var/tmp/cv-at007-local.C0LmJzOA",
   "source_commit": "66d59c5bf11bc4ff999ca8ac42084febd6f705de",
   "source_sha256": {
