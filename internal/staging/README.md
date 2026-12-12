@@ -27,3 +27,6 @@ Run the local durable owner acceptance with `go test -race -count=20 ./internal/
 
 
 For the post-rename boundary, run `go test -race ./internal/staging -run '^TestDurableBudget(AfterRenameSyncError|SIGKILLAfterRenameBeforeSync)$'`. The cases inject a directory-sync error and kill a child after the real atomic replacement, with the new record visible in both cases. The failed owner returns no receipt, and reopening must sync the directory before exposing the recovered charge or accepting a replay. Host power loss and loss of filesystem cache require separate acceptance.
+
+
+After `OpenDurableBudget`, a quiescent owner can call `InspectDirectory` to list closed, reserved, uncertain and settled operations with their byte charges and any observed published receipt. The report lists payload candidates, snapshot candidates and digest paths without a live reservation. Candidate names carry no operation identity. Matching published bytes leave an uncertain reservation and its charge in place. The inspection reads referenced payloads while holding the local owner mutex, requires a dedicated directory using that owner, and leaves files and ledger state intact.

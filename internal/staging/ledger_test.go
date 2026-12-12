@@ -52,6 +52,7 @@ func TestDurableBudgetRetainsConcurrentAdmissionAcrossProcessLoss(t *testing.T) 
 	if got := b.Usage(); got != (staging.Usage{OrdinaryBytes: 42}) {
 		t.Fatalf("expected 3 settled + 30 interrupted + 9 unused, got %+v", got)
 	}
+	checkRestartDirectoryReport(t, dir, b, data)
 	reserve(t, b, "pending", "pending", staging.Recall, 30, nil)
 	reserve(t, b, "pending", "pending", staging.Recall, 29, staging.ErrReservationConflict)
 	// A zero-byte request isolates retention of the tenant's concurrency slot.
@@ -226,6 +227,14 @@ func TestDurableBudgetRejectsUnsettledPublishAfterLedgerFailure(t *testing.T) {
 	defer b.Close()
 	if got := b.Usage().OrdinaryBytes; got != 30 {
 		t.Fatalf("ambiguous publication lost its full reservation: %d", got)
+	}
+	report, err := b.InspectDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Reservations) != 1 || report.Reservations[0].Status != staging.ReservationUncertain ||
+		report.Reservations[0].Published != staging.PublishedVerified || report.Reservations[0].ChargedBytes != 30 {
+		t.Fatalf("observed matching bytes changed the ambiguous ledger state: %+v", report)
 	}
 	if got, err := b.StageVerified("settle", nil, expected); got != (staging.Blob{}) ||
 		!errors.Is(err, staging.ErrReservationUncertain) {
