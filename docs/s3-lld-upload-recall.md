@@ -36,6 +36,8 @@ python3.11 -m tests.poc_s3.faults /path/to/fdb
 
 故障探针使用目录模拟介质，分别覆盖索引同步失败、清单损坏与内容损坏。单次 PUT 限于 32 MiB，命名空间是预置的独立桶，测试密钥每次重新生成。签名 SDK 流程测试单 Range、无效 Range、冷态拒读和模拟时钟推进后的权限收回。独立 [Multipart 与 LIST 探针](../tests/poc_s3/multipart.py) 验证签名分页、完成与取消竞争、完成前中断及应答丢失。探针最多支持 16 个分段，单上传当前分段的逻辑上限为 32 MiB。替换、取消及未发布的测试文件由测试目录统一清理，生产物理容量回收另行验收。生产鉴权、共享 Staging 故障及网关跨节点接管属于后续验收。
 
-版本化 PUT 的隔离探针在更新版本头的事务中检查条件。当前版本为 Delete Marker 时，`If-None-Match: *` 可新建版本，`If-Match` 返回 404。未命中现有 ETag 或目标已存在时，按对应条件返回 412。并发冲突后只读复查条件；条件仍满足时返回 409，由客户端提交新请求。拒绝的请求不会留下新版本或物理引用。生产网关接入、条件 Multipart 完成及 CopyObject 继续按各自用例验收。[版本化探针](../tests/poc_versions/s3_version_probe.py) · [Amazon S3 条件写](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)
+版本化 PUT 的隔离探针在更新版本头的事务中检查条件。当前版本为 Delete Marker 时，`If-None-Match: *` 可新建版本，`If-Match` 返回 404。未命中现有 ETag 或目标已存在时，按对应条件返回 412。并发冲突后只读复查条件；条件仍满足时返回 409，由客户端提交新请求。拒绝的请求不会留下新版本或物理引用。生产网关接入及 CopyObject 继续按各自用例验收。[版本化探针](../tests/poc_versions/s3_version_probe.py) · [Amazon S3 条件写](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)
+
+Multipart 隔离探针在组装前及最终事务中检查条件，发布同时记录请求指纹、完成回执和关联发布凭据。请求指纹包含分片清单及条件。新回执以原发布凭据核对已完成结果，允许同名对象随后正当更新；旧布局只在原对象仍是当前版本时按原证据核对。分片重传在读回已持久文件后再核对原上传仍开放且当前分片身份一致。[Multipart 探针](../tests/poc_s3/multipart.py) · [Amazon S3 CompleteMultipartUpload](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html)
 
 ListObjectsV2 的隔离探针按键序读取，每个折叠分组占一个页面名额。每页使用一次 FDB 读版本。新游标绑定当前测试命名空间、Prefix 与 Delimiter，最后一项为分组时从该分组完整范围之后继续。页间变更按下一页的读版本可见，游标已越过的范围不再展开。[LIST 探针](../tests/poc_s3/multipart.py) · [Amazon S3 ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html)
