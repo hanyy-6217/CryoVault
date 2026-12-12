@@ -1,0 +1,41 @@
+node94 | FoundationDB 7.4.8 | single disposable SSD process per profile
+2026-12-12 UTC | tests/poc3/capacity_probe.py at b977f8a
+python3.11 -u -m tests.poc3.capacity_probe /path/to/fdb --objects 100000
+Exit status: 0
+
+Database created
+objects=100000 versions=1 chunks=1 kv=1300000 encoded_b_per_object=1411.4 allocated_delta_samples=[286416896, 286416896, 286416896, 286416896] load_seconds=71.35
+bnd_obj: keys=100000 encoded_bytes=10134207
+chk: keys=100000 encoded_bytes=11434207
+event: keys=100000 encoded_bytes=16334207
+idempotency: keys=100000 encoded_bytes=12134207
+ns_cur: keys=100000 encoded_bytes=6734207
+ns_ver: keys=100000 encoded_bytes=10834207
+placement_ref: keys=100000 encoded_bytes=8334207
+q_arc: keys=100000 encoded_bytes=8334207
+q_rep: keys=100000 encoded_bytes=8334207
+rep: keys=100000 encoded_bytes=14534207
+slot: keys=100000 encoded_bytes=7434207
+t_idx: keys=100000 encoded_bytes=8434207
+version: keys=100000 encoded_bytes=18134207
+bulk_insert_commit samples=2500 p95_ms=45.509 p99_ms=60.530
+namespace_point_read samples=200 p95_ms=0.666 p99_ms=0.757
+namespace_range_read_100 samples=200 p95_ms=1.225 p99_ms=1.741
+Database created
+objects=100000 versions=3 chunks=4 kv=5500000 encoded_b_per_object=5941.8 allocated_delta_samples=[985939968, 985939968, 985939968, 985939968] load_seconds=247.56
+bnd_obj: keys=300000 encoded_bytes=30602621
+chk: keys=1200000 encoded_bytes=138910484
+event: keys=300000 encoded_bytes=49202621
+idempotency: keys=300000 encoded_bytes=36602621
+ns_cur: keys=100000 encoded_bytes=6734207
+ns_ver: keys=300000 encoded_bytes=32702621
+placement_ref: keys=300000 encoded_bytes=25202621
+q_arc: keys=300000 encoded_bytes=25202621
+q_rep: keys=300000 encoded_bytes=25202621
+rep: keys=300000 encoded_bytes=43802621
+slot: keys=300000 encoded_bytes=22502621
+t_idx: keys=1200000 encoded_bytes=102910484
+version: keys=300000 encoded_bytes=54602621
+bulk_insert_commit samples=2500 p95_ms=77.923 p99_ms=116.017
+namespace_point_read samples=200 p95_ms=0.623 p99_ms=0.766
+namespace_range_read_100 samples=200 p95_ms=1.212 p99_ms=1.447
