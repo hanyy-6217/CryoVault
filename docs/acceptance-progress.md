@@ -71,6 +71,6 @@ python3 -u tests/poc4/fdb_probe.py /path/to/fdb-release
 
 ## S3 上传到召回 · 单对象联调
 
-[运行与协议范围](s3-lld-upload-recall.md) 已入库。隔离 FDB 与目录模拟介质上，AWS SDK 签名 PUT、HEAD、热读取、归档后冷态拒读、异步 RestoreObject 和召回后 SHA-256 回读通过。测试验证错误签名、错误摘要、索引同步失败保留 Staging，以及清单或介质数据损坏不对外发布。归档后移除的 Staging 文件仅属于本轮测试数据。
+[运行与协议范围](s3-lld-upload-recall.md) 已入库。开发机和 node94 分别使用隔离的 FoundationDB 7.4.8 与目录模拟介质，通过 AWS SDK 签名 PUT、HEAD、热读取、归档后冷态拒读、异步 RestoreObject 和召回后 SHA-256 回读。node94 样本为 8 MiB，召回摘要为 `a1ef26b0d7f4514b36387252fcde4e1aa109c43afeb3204a065648b12b4bfc52`。node94 同时通过错误签名、错误摘要、索引同步失败保留 Staging，以及清单或介质数据损坏时维持冷态等验证。归档后只移除了本轮测试对象的 Staging 文件。[S3 联调 CI](https://github.com/hanyy-6217/CryoVault/actions/runs/48958556368)
 
-node94 的签名上传、HEAD 和 Staging 读已通过。首轮真机联调在任何数据文件写入前因新增 Drive temperature TapeAlert 中止，卷已正常卸载并返回原槽，无残留保留。此告警有别于之前授权的湿度例外。S3 到真带再到 S3 的本轮闭环尚未验收通过，先前单独的 LTFS 写入与回读记录仍保留。
+node94 真带联调通过签名上传、HEAD 和 Staging 读。首轮装载后触发 Drive temperature TapeAlert，试验在写入对象和清单前中止。`RC0018L9` 经正常 LTFS 卸载后返回 7 号槽，驱动空载，驱动和机械手均无 PR。空载复检时 TapeAlert Response 仍返回 `24h=1`，驱动环境日志 `0x10` 参数测得 87°C。新增预检在装带前直接读取 TapeAlert Response，并在 node94 证明会拒绝当前状态。待驱动温度告警消除后继续验收真带同步、退带、只读重挂和召回。[IBM LTO SCSI 环境阈值与保护行为](https://www.ibm.com/support/pages/system/files/inline-files/%5BAPPROVED%5D%20LTO%20SCSI%20Reference%20GA32-0928-07%20%28EXTERNAL%29.pdf#page=103)

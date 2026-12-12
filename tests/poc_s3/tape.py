@@ -62,6 +62,18 @@ class Tape:
             if "no reservation held" not in result.lower():
                 raise RuntimeError("existing reservation; refusing to acquire tape")
 
+    def verify_temperature(self):
+        # IBM LTO LOG SENSE page 12h reports flag state without reading page 2Eh.
+        response = subprocess.check_output(
+            ["sg_logs", "--readonly", "--page=0x12", "--raw", self.drive], timeout=8
+        )
+        if (len(response) != 16 or response[:6] != b"\x12\x00\x00\x0c\x00\x00"
+                or response[7] != 8):
+            raise RuntimeError("invalid TapeAlert Response page; refusing to load tape")
+        flags = int.from_bytes(response[8:], "big")
+        if flags & (1 << (64 - 36)):
+            raise RuntimeError("Drive temperature TapeAlert is active; refusing to load tape")
+
     def cleanup(self, mount):
         subprocess.run(["umount", str(mount)], check=True, timeout=360)
         deadline = time.monotonic() + 420
@@ -88,6 +100,7 @@ class Tape:
         inventory = self.inventory()
         if not self.at_home(inventory) or "Data Transfer Element 0:Empty" not in inventory or self.has_holders():
             raise RuntimeError("drive is occupied or expected cartridge is not at its home slot")
+        self.verify_temperature()
         with socket.socket() as port:
             port.bind(("127.0.0.1", 17600))
         phase = "read" if read_only else "write"

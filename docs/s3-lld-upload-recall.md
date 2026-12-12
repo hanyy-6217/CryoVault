@@ -32,4 +32,6 @@ python3.11 -m tests.poc_s3.acceptance /path/to/fdb
 python3.11 -m tests.poc_s3.faults /path/to/fdb
 ```
 
-真机运行由 `--hardware` 启用，须传入设备路径、预期 WWID、设备句柄集合以及授权卷条码和槽位，详见 `--help`。故障探针使用目录模拟介质，分别覆盖索引同步失败、清单损坏与内容损坏。单次 PUT 限于 32 MiB，命名空间是预置的独立桶，测试密钥每次重新生成。Multipart、生产鉴权、版本化、范围 GET、共享 Staging 故障及网关跨节点接管在后续验收范围。
+真机运行由 `--hardware` 启用，须传入设备路径、预期 WWID、设备句柄集合以及授权卷条码和槽位，详见 `--help`。装带前读取 IBM LTO TapeAlert Response 以检查 Drive temperature 告警，装带后再次检查 LTFS 写入状态。[node94 联调结果](acceptance-progress.md#s3-上传到召回--单对象联调)
+
+故障探针使用目录模拟介质，分别覆盖索引同步失败、清单损坏与内容损坏。单次 PUT 限于 32 MiB，命名空间是预置的独立桶，测试密钥每次重新生成。Multipart、生产鉴权、版本化、范围 GET、共享 Staging 故障及网关跨节点接管在后续验收范围。
