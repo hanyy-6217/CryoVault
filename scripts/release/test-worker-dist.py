@@ -1,15 +1,59 @@
 #!/usr/bin/env python3
-"""Exercise staging, tamper refusal and rollback with two built bundles."""
+"""Exercise staging, tamper refusal, interrupted switching and rollback."""
 
 import argparse
+from contextlib import contextmanager
+import os
 from pathlib import Path
+import selectors
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 
 
 TOOL = Path(__file__).with_name("worker-dist.py")
+
+# These barriers wrap the real installer in subprocesses, without changing
+# the installed tool or replacing its verification, lock or rename logic.
+OPERATOR = """
+import fcntl
+import os
+from pathlib import Path
+import runpy
+import sys
+
+tool, root, release, step = sys.argv[1:]
+if step == 'wait-lock':
+    lock = fcntl.flock
+    def check_exclusion(fd, flags):
+        if flags == fcntl.LOCK_EX:
+            try:
+                lock(fd, flags | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print('lock-blocked', flush=True)
+            else:
+                raise RuntimeError('installer lock was available while another operator held it')
+        return lock(fd, flags)
+    fcntl.flock = check_exclusion
+else:
+    replace = os.replace
+    def pause_at_rename(source, destination):
+        if Path(destination) != Path(root) / 'current':
+            return replace(source, destination)
+        if step == 'after-replace':
+            replace(source, destination)
+        print(step, flush=True)
+        if not sys.stdin.read(1):
+            raise RuntimeError('rename barrier released without test coordination')
+        if step == 'before-replace':
+            replace(source, destination)
+    os.replace = pause_at_rename
+
+sys.argv = [tool, 'activate', root, release]
+runpy.run_path(tool, run_name='__main__')
+"""
 
 
 def run(*args, fail=False):
@@ -18,6 +62,56 @@ def run(*args, fail=False):
     if (result.returncode != 0) != fail:
         raise RuntimeError(f"{args}: exit {result.returncode}: {result.stderr}")
     return result.stderr if fail else result.stdout.strip()
+
+
+@contextmanager
+def operator(root, release, step):
+    with subprocess.Popen([sys.executable, "-c", OPERATOR, str(TOOL), str(root), release, step],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
+        try:
+            yield child
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.communicate(timeout=10)
+
+
+def expect_barrier(child, marker):
+    with selectors.DefaultSelector() as selector:
+        selector.register(child.stdout, selectors.EVENT_READ)
+        assert selector.select(timeout=15), f"operator did not reach {marker}"
+        line = child.stdout.readline().strip()
+        if line != marker:
+            diagnostic = child.stderr.read() if child.poll() is not None else line
+            raise AssertionError(f"expected {marker}: {diagnostic}")
+
+
+def verify_current(root, release):
+    pointer = root / "current"
+    assert os.readlink(pointer) == f"releases/{release}"
+    assert run("preflight", pointer.resolve(strict=True)) == release
+
+
+def exercise_interrupted_switch(root, release_a, release_b, step):
+    visible = release_a if step == "before-replace" else release_b
+    selected = release_b if step == "before-replace" else release_a
+    with operator(root, release_b, step) as interrupted:
+        expect_barrier(interrupted, step)
+        pending = list(root.glob(".current-*"))
+        if step == "before-replace":
+            assert len(pending) == 1 and os.readlink(pending[0]) == f"releases/{release_b}"
+        verify_current(root, visible)
+        with operator(root, selected, "wait-lock") as waiting:
+            expect_barrier(waiting, "lock-blocked")
+            verify_current(root, visible)
+            interrupted.kill()
+            interrupted.communicate(timeout=10)
+            assert interrupted.returncode == -signal.SIGKILL
+            previous, stderr = waiting.communicate(timeout=15)
+            assert waiting.returncode == 0 and previous.strip() == f"releases/{visible}", stderr
+    verify_current(root, selected)
+    if step == "before-replace":
+        assert pending[0].is_symlink(), "expected private orphan from the killed pre-rename publisher"
 
 
 def exercise(bundle_a, bundle_b):
@@ -62,12 +156,17 @@ def exercise(bundle_a, bundle_b):
         assert run("activate", root, release_a) == f"releases/{release_b}"
         assert current.resolve() == root / "releases" / release_a
         assert run("preflight", current.resolve()) == release_a
+
+        exercise_interrupted_switch(root, release_a, release_b, "before-replace")
+        assert run("activate", root, release_a) == f"releases/{release_b}"
+        exercise_interrupted_switch(root, release_a, release_b, "after-replace")
+
         with (root / "releases" / release_b / "bin" / "cryo-tape-worker").open("ab") as binary:
             binary.write(b"tampering")
         assert "SHA-256 mismatch" in run("activate", root, release_b, fail=True)
         assert current.resolve() == root / "releases" / release_a
 
-    print("Worker development stage, checksum refusal, safe pointer update and rollback passed")
+    print("Worker development stage, checksum refusal, serialized operators, pre/post-rename interruption and rollback passed")
 
 
 def main():
