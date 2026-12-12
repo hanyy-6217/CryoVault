@@ -18,3 +18,15 @@ go test -race -count=20 ./internal/resource
 ```
 
 The tests cover sysfs VPD parsing, complete multipath groups, missing evidence, malformed pages, path drift and conflicting device names. Live reboot, FC path-change and stable element-address evidence remain separate AT-001 checks. [Linux SCSI sysfs](https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/%2B/refs/heads/master/drivers/scsi/scsi_sysfs.c)
+
+## C05 · 无 PR 静态绑定与人工移交
+
+`CheckStaticOwner` 只在权威记录确认设备不支持 PR、状态为 `ACTIVE`，且设备角色、WWID、序列号、节点、Worker 会话、FC 发起端集合、incarnation 和所有权 epoch 全部一致时通过。Worker 重启、别名漂移和旧控制面失联按各自的重新取证流程处理。
+
+人工移交先关闭旧命令入口并读取 `FENCING` 状态的权威绑定。用 `StaticHandoffIntent` 把人工操作 ID 和操作者绑定到设备、新旧完整会话及 FC 发起端、目标路径和当前 epoch。旧路径隔离、旧队列排空和人工批准从三个独立可信入口核验。证明缺失、未知、过期、复用到其他操作，或目标盘点无法精确核对时，`PlanStaticHandoff` 不生成下一所有者。租约失效本身不作物理隔离或排空证明。
+
+成功的计划保留完整上次记录，将新所有权 epoch 递增一位，并给出最早证明截止时间。计划中的新所有者仍为 `FENCING`。权威存储须在证明仍有效时比较并更新旧记录，设备在目标节点另行核实排他性后才可进入后续准入。本地测试采用可信读器夹具。C05、CR4-006 与 AT-054 的真实 FC 隔离和人工移交仍按 [HAL-LLD](../../docs/hal-lld.md) 验收。
+
+```sh
+go test -race -count=20 ./internal/resource -run 'Test(NoPRStaticAssignment|ManualNoPRHandoff)'
+```
