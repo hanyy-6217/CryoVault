@@ -15,3 +15,13 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc_control.activation_probe
 ```
 
 本次实测 PostgreSQL 17.12、FoundationDB 7.4.8、etcd 3.6.17。数据库提交、事务冲突与 CAS 使用真实服务，应答丢失和设备隔离为可控模拟。观察一致性只用于验收，实际危险命令仍需正式授权、设备隔离和命令级准入。Patroni 严格同步、真实故障注入、三级容量与三节点 HA 按 AT-004 / AT-052 执行。
+
+## PostgreSQL 17 原生同步复制
+
+`replication_probe` 在同一个无外部网络的临时容器内启动 PostgreSQL 17 主实例和基于 `pg_basebackup` 的备实例。主实例启用 `FIRST 1`，客户端事务要求 `remote_apply`。停止备实例后，验证没有活动备库、写入会话在 `SyncRep` 等待且客户端请求尚未完成。重新启动备实例后，等待同步状态并验证首个事务获得确认。通过稳定操作 ID 重跑，在主实例和仍处于 recovery 的备实例上均只读到一条原始记录及一条 Outbox 事件。
+
+```sh
+python3.11 -u -m tests.poc_control.replication_probe
+```
+
+测试只停止本次的备库。验证 PostgreSQL 17.12 的复制确认行为，应用不把未确认的请求视作失败或成功。Patroni 的选主、DCS 和严格同步自动维持需要独立验证，多物理节点断电和接管仍由正式 AT-004 验收。 [PostgreSQL 17 同步复制设置](https://www.postgresql.org/docs/17/runtime-config-replication.html#RUNTIME-CONFIG-REPLICATION-PRIMARY) · [Patroni 严格同步](https://patroni.readthedocs.io/en/latest/replication_modes.html)
