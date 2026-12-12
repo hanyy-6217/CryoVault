@@ -142,7 +142,7 @@ def verify_manifest(path, archive, attempt, number, lane, data):
     with path.open("rb") as source:
         raw = source.read(4097)
     if len(raw) > 4096 or hashlib.sha256(raw).hexdigest() != lane["manifest_sha256"]:
-        raise ValueError(f"invalid retained manifest digest: {path}")
+        raise ValueError(f"retained manifest disagrees with the checkpoint digest: {path}")
     manifest = json.loads(raw)
     if not isinstance(manifest, dict) or raw != s3_flow.encoded(manifest):
         raise ValueError(f"invalid retained manifest encoding: {path}")

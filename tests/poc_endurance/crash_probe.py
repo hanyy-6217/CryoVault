@@ -182,7 +182,7 @@ def exercise(release, work, phase):
     return {"phase": phase, "durable_before_resume": durable, "last_verified_cycle_count": 3,
             "verified_objects": 6, "retained_attempt_bytes": retained["bytes"],
             "fdb_exited_after_killing_only_runner": observed_daemon_exit,
-            "rehashed_wrong_volume_rejected": phase == "before",
+            "rehashed_wrong_volume_rejected": True if phase == "before" else None,
             "end_time_basis": old["end_time_basis"]}
 
 
