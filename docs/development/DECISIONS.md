@@ -10,4 +10,4 @@
 | D-006 | 多主机容量、RPO/RTO、HA 结论采用实测。短时单节点 SSD、日志和模拟异地水位提供工程证据。 | CR4-004/005、ADR-009 待正式环境及联审。 |
 | D-007 | 受控恢复许可绑定原 Stop ID、完整 ACK、设备与未知操作证据摘要、范围和有效期。etcd 消费许可后推进同 incarnation 的 epoch，FDB 从对应 HALTED 镜像原子写入新准入状态和凭证。 | 隔离联调已验证；上游须认证两名审批主体并独立核验输入证据。 |
 
-ADR-001～009 的来源和决策问题以 [实施规范 §15.2](../../CryoVault-Core-Engine-Implementation-Acceptance-v1.1.html#section-60) 为准。已冻结和待裁决项目参阅 [实施台账](../v1.1-implementation-tracker.md)。
+ADR-001～012 的来源和决策问题以 [实施规范 §15.2](../../CryoVault-Core-Engine-Implementation-Acceptance-v1.1.html#section-60) 为准。已决范围、未决问题及关闭证据见 [CV-001 裁决台账](../cv001-baseline-precedence.md)。

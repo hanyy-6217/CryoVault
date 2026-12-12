@@ -90,6 +90,7 @@ jobs:
           python -u -m tests.poc_recovery.replay_probe
           python -u -m tests.poc_recovery.fdb_watermark_probe "$dir"
           python -u -m tests.poc_recovery.disaster_probe "$dir"
+          python -u -m tests.poc_recovery.native_replay_probe "$dir"
           python -u -m tests.poc5.replica_probe "$dir"
       - name: Bounded replica data plane
         run: python -m unittest -v tests.poc_dataplane.test_stream

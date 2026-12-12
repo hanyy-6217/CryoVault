@@ -11,3 +11,5 @@ go test -race ./internal/staging
 ```
 
 This test covers the local admission cases of AT-013, AT-015 and AT-054. Multipart, shared backend durability, S3 backpressure mapping and hardware portions use the full acceptance plan.
+
+For the local process-failure subcase of AT-011, run `go test -race -count=10 ./internal/staging -run '^TestStageProcessRestart$'`. The test kills one process after file and directory sync, and another while input is incomplete. It then verifies the durable receipt and checks that tentative bytes remain separate from published content. Shared-storage and host power-loss tests require their own evidence.

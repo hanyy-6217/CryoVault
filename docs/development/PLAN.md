@@ -1,6 +1,6 @@
 # CryoVault 持续研发计划
 
-规范以 [核心引擎 v1.1](../../CryoVault-Core-Engine-Implementation-Acceptance-v1.1.html) 和 [v6.2.1 架构终审](../architecture-review-v6.2.1.md) 为准。前一研发批次代码检查点为 `c428a27`。基础实现、隔离 PoC 与设计评审可以并行。数据提交、永久淘汰、格式化、Reclaim、灾难恢复按 v1.1 §13.1 工作准入。所有里程碑依赖已通过的前置门禁。
+规范以 [核心引擎 v1.1](../../CryoVault-Core-Engine-Implementation-Acceptance-v1.1.html) 和 [v6.2.1 架构终审](../architecture-review-v6.2.1.md) 为准。基线优先级、冲突与 ADR 状态见 [CV-001 裁决台账](../cv001-baseline-precedence.md)。基础实现、隔离 PoC 与设计评审可以并行。数据提交、永久淘汰、格式化、Reclaim、灾难恢复按 v1.1 §13.1 工作准入。所有里程碑依赖已通过的前置门禁。
 
 | 里程碑 | 交付路径 | 退出证据 |
 | --- | --- | --- |
