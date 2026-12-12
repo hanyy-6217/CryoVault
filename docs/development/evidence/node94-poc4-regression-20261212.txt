@@ -75,3 +75,12 @@ Database created
 Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed
 P4-14: incomplete target, durable target/source acknowledgement absent, receipt identity mismatch, consumer/checkpoint lag, a retention-policy race and an unexpected stream row blocked trim; eligible trim removed exactly two events and three pages
 P4-14 native 1021, 120 source-ack attempts: {'committed': 15, 'uncommitted': 5}; durable target receipt reconciled, zero early source trims, exact scoped cleanup
+
+commit=dafa969 run=cryovault-two-host-ack.ULBa55H6 probe_output=split.log sha256=b2efa719d7529792930000313ff11e11ecff4960f43b6879147fb3a8098c5b33
+
+remote: Database created
+Database created
+P4-14: incomplete target, durable target/source acknowledgement absent, receipt identity mismatch, consumer/checkpoint lag, a retention-policy race and an unexpected stream row blocked trim; eligible trim removed exactly two events and three pages
+P4-14 native 1021, 120 source-ack attempts: {'committed': 7, 'uncommitted': 2}; durable target receipt reconciled, zero early source trims, exact scoped cleanup
+P4-14 source on development host, target on node94, loopback ports forwarded over SSH
+Exit request sent.

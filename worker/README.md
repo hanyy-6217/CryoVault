@@ -12,7 +12,7 @@ ctest --test-dir /tmp/cryovault-workers --output-on-failure
 
 将 Go CLI 构建为二进制后，可用
 `cryovaultctl inventory --tape-socket /private/tape.sock --changer-socket /private/changer.sock`
-查询两个 Worker。两条路径都必须可用，缺少一个角色时报错。为 CTest 传入 `-DCRYOVAULT_GO_CTL=/path/to/cryovaultctl` 可验证 Go 到 C++ 的 RPC 路径。
+查询两个 Worker。两条路径都必须可用，缺少一个角色时报错。读取缓存 SCSI VPD 0x80 与可用的独立序列号属性，将每条路径的证据状态传入 Go 多路径校验。旧 Worker 缺少序列号字段时按证据缺失归档。为 CTest 传入 `-DCRYOVAULT_GO_CTL=/path/to/cryovaultctl` 可验证 Go 到 C++ 的 RPC 路径。
 
 更新 API 后使用 `protoc-gen-go v1.36.12`、`protoc-gen-go-grpc v1.5.1` 更新 Go 存根：
 
