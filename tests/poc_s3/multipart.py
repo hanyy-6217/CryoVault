@@ -388,7 +388,7 @@ def exercise(db, root):
         s3.upload_part(**other, UploadId=competing, PartNumber=1, Body=b"last")
         try:
             flow.complete(other["Key"], competing, [(1, etag(b"last"))],
-                          before_commit=lambda: s3.abort_multipart_upload(**other, UploadId=competing))
+                          before_commit=lambda: flow.abort(other["Key"], competing))
         except fdb.FDBError as error:
             assert error.code == 1020
         else:
