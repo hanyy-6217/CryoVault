@@ -21,7 +21,7 @@
 
 [Go Worker 协调器](../../internal/workerclient/README.md) 并行关闭会话入口及排空。[本地 Worker roster](../../internal/workerregistry/README.md) 绑定配置的 Worker、进程会话和私有 socket，成员缺失或端点替换时拒绝使用不完整的 roster。重试已受理停止时使用原始 roster。真实 C++ 进程的模拟命令覆盖超时、重复停止、旧会话、在途完成和恢复。物理命令、设备隔离及生产审批主体认证继续按 [验收台账](../development/ACCEPTANCE.md) 验收。[etcd v3 HTTP 接口](https://etcd.io/docs/v3.6/dev-guide/api_grpc_gateway/)
 
-签名入口接口为 `RecoveryVotePayload`、`NewRecoveryAuthorizer`、`AuthorizeSignedRecovery` 与 `ApplySignedRecovery`。请求绑定恢复标识、原停止、Stop Epoch、集群、设备及未知操作证据摘要、原因和有效期。轮换后须以新的有效审批取代旧许可，旧许可不能由新密钥直接执行。控制面在授权和应用前各读取可信密钥配置，身份证书、配置发布时序和原始设备证据由联审接入。开发验收使用独立测试密钥，不持久化签名或私钥。
+签名入口接口为 `RecoveryVotePayload`、`NewRecoveryAuthorizer`、`AuthorizeSignedRecovery` 与 `ApplySignedRecovery`。请求绑定恢复标识、原停止、Stop Epoch、集群、设备及未知操作证据摘要、原因和有效期。密钥轮换后使用新的恢复 ID 及经当前密钥签发的审批。原许可只保留作审计。控制面在授权和应用前各读取可信密钥配置，身份证书、配置发布时序和原始设备证据由联审接入。开发验收使用独立测试密钥，不持久化签名或私钥。
 
 ```sh
 CRYOVAULT_TEST_ETCD=/path/to/etcd go test -race ./internal/safety -run TestEtcdSignedRecovery

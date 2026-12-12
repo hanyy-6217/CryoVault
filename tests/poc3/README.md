@@ -57,3 +57,19 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_role_probe /path/to
 ```
 
 探针在原 19 进程的隔离 SSD 拓扑中识别 `resolution` 类、仅任 Resolver 角色的进程。node94 的故障后新请求首次确认用时 4.545 秒，前后确认间隔 4.547 秒，另一个 Resolver 替补用时 4.591 秒。数据状态保持健康。原进程以原目录重入后约 10.507 秒恢复到基线，作为备用。473 条已确认记录逐一核对，两条透明重试，最多四次尝试，无终态失败。物理节点故障与生产负载仍按 AT‑052 验收。
+
+## 故障域整组中断
+
+探针将每组八个 FDB 进程绑定到同一个逻辑机器及逻辑区，三组 Coordinator 位于不同的逻辑区。停止目标组全部进程后才开始计量新请求。TCP 端口可达、FDB 客户端仲裁状态、真实读写确认和数据核对分别记录。试验结束用原目录重启整组，回读全部已确认记录。超过 5 秒或客户端终态失败时退出非零。
+
+```sh
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to/fdb --zones 3
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to/fdb --zones 4
+```
+
+| 环境与拓扑 | 整组缺席期间 | 原目录重入后 |
+| --- | --- | --- |
+| node94 单物理主机，三逻辑区、24 进程、`triple ssd` | 基线可用性容忍 0 区。两 Coordination TCP 端口可达，未取得 FDB 仲裁状态；25.622 秒缺席窗内无新请求确认，两条请求重试超时。未达到 5 秒。 | 重入后 39.894 秒重新取得健康基线及新请求确认，42 条既有记录全数一致。 |
+| 开发机单物理主机，四逻辑区、32 进程、`triple ssd` | 基线可用性容忍 1 区。停止整组后，新请求 2.502 秒确认，确认间隔 2.768 秒，未出现终态失败。 | 重入后 25.048 秒通过健康与读写检查，584 条确认记录全数一致，其中两条经透明重试。 |
+
+根据 7.4.8 的单数据中心副本要求，`triple` 运行需要三个可用机器，须至少四个物理故障域才能在整机失效后继续处理事务。四逻辑区结果供拓扑评审使用，实际设备、网络和数据重平衡仍须实测。[FoundationDB 7.4.8 配置说明](https://github.com/apple/foundationdb/blob/7.4.8/documentation/sphinx/source/configuration.rst#L326-L363)
