@@ -44,4 +44,4 @@ node94 的运行根为 `/var/tmp/cv-endurance-900.9HcAIpIu`。驱动按 `duratio
 `/home/.cv-at007-multipart.EhOJMsBs` 已结束，三份状态文件均为 0。完整读回摘要与开发机一致，原生结果未知回归比对了已提交与未提交两种结果。保留该目录用于复核日志和源码摘要。[node94 结果](evidence/node94-at007-full-mixed-efc17c6-20261213.json)
 ## AT‑030 八通道隔离活动
 
-node94 当前活动使用 `f715b4b`，运行目录为 `/home/.cv-at030-8lane.DsnKcWds`。按 `campaign.pid` 核对启动器进程和原运行目录。该活动运行 1,200 秒，合成保留预算 6,000,000,000 字节。用 `runner.exit`、`summary.exit` 与重新读回生成的 `summary.json` 核对结束条件。活动期间仅记录在途状态，完成后将结果存入验收台账。
+node94 活动使用 `f715b4b`，运行目录为 `/home/.cv-at030-8lane.DsnKcWds`。八通道运行满 1,200 秒，`runner.exit` 与 `summary.exit` 均为 0。增强汇总位于 `/home/.cv-endurance-bindings.HnlQMTQo/eight-lane-summary.json`，与原报告的既有统计字段一致。保留原始活动目录供复查。[运行证据](evidence/node94-at030-eight-lane-1200s-20261213.json)
