@@ -1,0 +1,62 @@
+{
+  "acceptance": [
+    "CR4-003",
+    "CV-021",
+    "AT-044",
+    "AT-045",
+    "AT-051"
+  ],
+  "environment": "node94, native FoundationDB 7.4.8 backup and restore in isolated loopback clusters, directory-backed media",
+  "source_commit": "d42e6921e4dcdf6cdcef03402eac98625aa54f81",
+  "source_sha256": {
+    "tests/poc_recovery/backup_replay_probe.py": "6cbeb016f8d4c810dcac8d2446d75fc6bef4ba010e48f08bc7edd97aa4c6becd",
+    "tests/poc_recovery/reconciliation_report.py": "c9ebcc2d2646d1d460ef34cdd03afcdf3513949a584889100df6411957dc2f07",
+    "tests/poc_recovery/disaster_probe.py": "ac04ed6d57a64f3d75864f014afefb615248f6724443327d5380d7f25d4f5da2"
+  },
+  "run_directory": "/var/tmp/cv-recovery-prefix-anchor.wBWsDmiu",
+  "started_at_utc": "2026-12-12T20:57:45Z",
+  "finished_at_utc": "2026-12-12T20:58:52Z",
+  "commands": [
+    "python3.11 -u -m tests.poc_recovery.backup_replay_probe /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb /var/tmp/cryovault-fdb-native-backup.ZN3y5C16",
+    "python3.11 -u -m tests.poc_recovery.disaster_probe /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb",
+    "python3.11 -u -m tests.poc_recovery.native_replay_probe /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb"
+  ],
+  "log_sha256": {
+    "backup-replay.log": "7c46d13478f05cfb9e03bc3e6ca28d3cbb52356b436c28e1021b8b1bb52ac9e1",
+    "disaster.log": "50b0f0c42bd4e180f18650cc97946096e9ed54fc78c3b4b107841d195d6fbc55",
+    "native-replay.log": "eb9f0bc1993ffba1a19e0ea0ed47d6cb31884f7412ce424b483347d6f3e48d74"
+  },
+  "exit_codes": {
+    "backup-replay": 0,
+    "disaster": 0,
+    "native-replay": 0
+  },
+  "checkpoint": {
+    "restored_user_keys": 15,
+    "read_version": 23845151
+  },
+  "recovery_watermarks": {
+    "logical": 18,
+    "byte_verified": 16,
+    "source_acknowledged_delete": 21
+  },
+  "visibility_checks": [
+    "AT-045 known prefix: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads",
+    "AT-045 source-loss scope: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads"
+  ],
+  "native_replay_1021": {
+    "committed": 26,
+    "uncommitted": 2
+  },
+  "baseline": {
+    "commit": "5a656d16f818716c700fb4b50bf2b5f91318643d",
+    "run_directory": "/var/tmp/cv-recovery-prefix-baseline.yxZmFXMC",
+    "log_sha256": "8fb04207e735e3005e7f5bc86572145e884f5d1570d0644abf0be2f862bf8a44",
+    "outcome": "Known prefix exposed candidates despite deletion of an applied event receipt."
+  },
+  "paired_receipt_baseline": {
+    "commit": "3b91537178bede62a72b96071e5e85bd5ea596a4",
+    "run_directory": "/var/tmp/cv-recovery-paired-baseline.jn1STG7k",
+    "outcome": "Without the confirmed fingerprint, the same candidate stayed visible when both well-formed receipts changed together."
+  }
+}

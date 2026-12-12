@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | CR4‑001 发布与清理 | [同一读点核对结果未知](development/evidence/node94-p4-publish-single-read-fe8b470-20261213.json) · [多 Chunk 事务预算](development/evidence/node94-p4-chunk-budget-20261213.jsonl) · [多卷分页回收](development/evidence/node94-p4-multivolume-gc-20261213.jsonl) · [多卷排空竞争](development/evidence/node94-p4-multivolume-guard-20261213.jsonl) | 原生 FDB 和模拟介质涵盖获胜提交、迟到原事务、旧 Attempt、卷占用及 GC。在真实 HAL 集成中复验设备 epoch、取消、队列排空和封存回执。 |
 | CR4‑002 版本保护与缓存迁出 | [同名条件覆盖与原生冲突](development/evidence/node94-s3-conditional-version-9f5c572-20261213.json) · [LIVE 迁出的引用与保护条件](development/evidence/node94-live-staging-eviction-20261213.json) · [本地后端中断重启](development/evidence/node94-live-eviction-recovery-20261213.json) | 签名历史读取、共享引用、置换后查证和重启对账均在隔离模型复验。生产共享 Staging、物理回收和统一引用接口仍待集成。 |
-| CR4‑003 事件、确认与恢复 | [原生重放结果未知](development/evidence/node94-native-replay-sampling-9812f13-20261213.json) · [目标代次更换后的重建](development/evidence/node94-p4-dr-target-rebuild-20261213.json) · [双侧确认与裁剪](development/evidence/node94-p4-dr-target-unknown-20261213.json) · [隔离恢复点测量](development/evidence/fdb-replay-rpo-node94-20261212.json) | 已验证覆盖连续水位、缺失页、禁止已删除对象复活及落后目标的隔离重放。实际异地持久化、旧站点隔离、介质读回及 ADR‑009 生产 RPO/RTO 仍待验收。 |
+| CR4‑003 事件、确认与恢复 | [原生重放结果未知](development/evidence/node94-native-replay-sampling-9812f13-20261213.json) · [目标代次更换后的重建](development/evidence/node94-p4-dr-target-rebuild-20261213.json) · [双侧确认与裁剪](development/evidence/node94-p4-dr-target-unknown-20261213.json) · [隔离恢复点测量](development/evidence/fdb-replay-rpo-node94-20261212.json) · [只读可见性的前缀回执和摘要](development/evidence/node94-recovery-prefix-evidence-d42e692-20261213.json) | 已验证覆盖连续水位、缺失页、禁止已删除对象复活及落后目标的隔离重放。实际异地持久化、旧站点隔离、介质读回及 ADR‑009 生产 RPO/RTO 仍待验收。 |
 
 ## 资源与设备试验
 
