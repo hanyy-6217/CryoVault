@@ -25,12 +25,17 @@ def wait_for(check, limit=25):
 
 
 class Postgres:
-    def __init__(self, name):
+    def __init__(self, name, port="5432", host=None):
         self.name = name
+        self.port = port
+        self.host = host
 
     def sql(self, script, **variables):
         argv = ["podman", "exec", "-i", self.name, "psql", "-X", "-qAt", "-F", "\t",
-                "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]
+                "-U", "postgres", "-p", self.port, "-d", "postgres", "-v", "ON_ERROR_STOP=1",
+                "-v", "VERBOSITY=verbose"]
+        if self.host is not None:
+            argv += ["-h", self.host]
         for name, value in variables.items():
             argv += ["-v", f"{name}={value}"]
         result = subprocess.run(argv, input=script, text=True, timeout=6, check=True, capture_output=True)

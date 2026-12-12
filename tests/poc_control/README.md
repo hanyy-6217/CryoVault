@@ -49,3 +49,13 @@ python3.11 -u -m tests.poc_control.patroni_failover_probe /path/to/etcd
 ```
 
 在 PostgreSQL 17.12、Patroni 4.1.5、etcd 3.6.17 的一次实测中，从触发主库停止到观察到备库提升及读取确认凭证用时约 20.70 秒；从触发仲裁丢失到观察到双端拒绝写入用时约 8.56 秒。此前一次运行尚未确认 DCS 的 `/sync` 提升资格，备库保留只读。最终复跑加入该前置取证。结果仅覆盖容器内真实进程及 Raft 成员故障和恢复，物理主机、电源、共享 FC 设备隔离与生产拓扑仍由相应验收覆盖。 [Patroni DCS 仲裁丢失处理](https://patroni.readthedocs.io/en/latest/dcs_failsafe_mode.html)
+
+## AT-029 PostgreSQL 物理备份和还原
+
+备份探针在无外部网络的 PostgreSQL 17 容器内运行 `pg_basebackup`，以流式 WAL 和 SHA‑256 清单取得基础备份。`pg_verifybackup` 校验干净备份的文件及 WAL，再用修改了 `PG_VERSION` 的独立副本验证拒绝损坏。备份后提交另一代 PostgreSQL 期望配置并在隔离 FDB 发布生效。干净备份启动为独立 SQL 端口，读取其期望配置和 Outbox 与备份前快照一致，默认事务写入被拒绝。来自该备份的旧代次试图发布时，现有 FDB 代次守卫拒绝更新；源库及生效配置保持原值。
+
+```sh
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc_control.backup_probe /path/to/fdb
+```
+
+测试需要本机缓存的 PostgreSQL 17 镜像与 FDB 7.4.8。结果覆盖基础备份完整性、实际启动、日志范围及生效代次保护。生产 PITR、跨版本迁移、异地恢复和持久只读隔离按其门禁验证。[PostgreSQL 17 备份](https://www.postgresql.org/docs/17/app-pgbasebackup.html) · [PostgreSQL 17 备份核验](https://www.postgresql.org/docs/17/app-pgverifybackup.html)

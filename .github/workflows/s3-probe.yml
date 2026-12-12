@@ -12,6 +12,7 @@ on:
       - 'tests/poc_versions/**'
       - 'tests/poc5/**'
       - 'tests/poc_dataplane/**'
+      - 'tests/poc_endurance/**'
       - 'tests/poc_safety/**'
       - 'internal/safety/**'
       - 'go.mod'
@@ -28,6 +29,7 @@ on:
       - 'tests/poc_versions/**'
       - 'tests/poc5/**'
       - 'tests/poc_dataplane/**'
+      - 'tests/poc_endurance/**'
       - 'tests/poc_safety/**'
       - 'internal/safety/**'
       - 'go.mod'
@@ -104,6 +106,13 @@ jobs:
           python -u -m tests.poc5.repair_probe "$dir"
       - name: Bounded replica data plane
         run: python -m unittest -v tests.poc_dataplane.test_stream
+      - name: Short mixed-load endurance and resume check
+        run: |
+          dir="$RUNNER_TEMP/cryovault-fdb"
+          export LD_LIBRARY_PATH="$dir"
+          report="$RUNNER_TEMP/cryovault-endurance"
+          python -u -m tests.poc_endurance.runner "$dir" "$report" --workers 3 --cycles 1
+          python -u -m tests.poc_endurance.runner "$dir" "$report" --resume --workers 3 --cycles 2
       - name: Verify mirrored Stop Epoch and scoped ACKs
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
