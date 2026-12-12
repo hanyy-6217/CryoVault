@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 
@@ -19,6 +20,7 @@ NOW = 100
 UNKNOWN = 1021
 NATIVE_CASES = 120
 NATIVE_ROUNDS = 3
+PREFIX_SCAN_LIMIT = 64
 CONSUMERS = ("replication", "recovery")
 
 
@@ -54,13 +56,30 @@ class Stream(Probe):
         return tuples.pack((self.identity, predecessor, end, len(events), digest))
 
     def store_content(self, export):
-        _, end, events, pages = export
+        predecessor, end, events, pages = export
+        sequences = tuple(sequence for sequence, _ in events)
+        if (not sequences or sequences[-1] != end or sequences[0] <= predecessor or
+                tuple(sorted(set(sequences))) != sequences):
+            return None
+        referenced = {(sequence, page_id) for sequence, event in events
+                      for page_id in tuples.unpack(event)[1]}
+        if (len(pages) != len({(sequence, page_id) for sequence, page_id, _ in pages}) or
+                any((sequence, page_id) not in referenced or sha256(body).digest() != page_id
+                    for sequence, page_id, body in pages)):
+            return None
         tr = self.transaction()
-        tr[self.key("offered", end)] = self.receipt(export)
-        for sequence, event in events:
-            tr[self.key("event", sequence)] = event
-        for sequence, digest, body in pages:
-            tr[self.key("manifest", sequence, digest)] = body
+        confirmed = tuples.unpack(tr[self.confirmed].value)[0]
+        if predecessor < confirmed < end:
+            return None
+        incoming = [(self.key("offered", end), self.receipt(export))]
+        incoming.extend((self.key("event", sequence), event) for sequence, event in events)
+        incoming.extend((self.key("manifest", sequence, digest), body) for sequence, digest, body in pages)
+        for key, value in incoming:
+            existing = tr[key].value
+            if existing is None and end > confirmed:
+                tr[key] = value
+            elif existing != value:
+                return None
         return tr
 
     def range_rows(self, tr, predecessor, end):
@@ -76,25 +95,58 @@ class Stream(Probe):
             return None
         return events
 
+    def verified_content(self, tr, receipt):
+        events = self.verified_rows(tr, receipt)
+        if events is None:
+            return False
+        for sequence, event in events:
+            _, page_ids = tuples.unpack(event)
+            for page_id in page_ids:
+                body = tr[self.key("manifest", sequence, page_id)].value
+                if body is None or sha256(body).digest() != page_id:
+                    return False
+        return True
+
+    def verified_target_prefix(self, tr, end, *, limit=PREFIX_SCAN_LIMIT):
+        # This disposable fixture retains a small bounded receipt chain. The
+        # production protocol requires a supported checkpoint and retained proof.
+        previous = CHECKPOINT
+        span = tr.get_range(self.key("receipt", CHECKPOINT + 1), self.key("receipt", end + 1),
+                            limit=limit + 1)
+        for index, row in enumerate(span):
+            try:
+                identity, predecessor, boundary, _, _ = tuples.unpack(row.value)
+            except (TypeError, ValueError):
+                return False
+            if (index >= limit or identity != self.identity or predecessor != previous or
+                    row.key != self.key("receipt", boundary) or
+                    tr[self.key("offered", boundary)].value != row.value or
+                    not self.verified_content(tr, row.value)):
+                return False
+            previous = boundary
+        return previous == end
+
+    def target_receipt(self, expected, *, timeout=None):
+        _, _, end, _, _ = tuples.unpack(expected)
+        tr = self.transaction()
+        if timeout is not None:
+            tr.options.set_timeout(timeout)
+        confirmed = tuples.unpack(tr[self.confirmed].value)[0]
+        if (confirmed < end or tr[self.key("receipt", end)].value != expected or
+                not self.verified_target_prefix(tr, end)):
+            return None
+        return expected
+
     def prepare_target_confirmation(self, receipt):
         stream, predecessor, end, _, _ = tuples.unpack(receipt)
         tr = self.transaction()
         if stream != self.identity or tr[self.key("offered", end)].value != receipt:
             return None
         marker = self.key("receipt", end)
-        if tr[marker].value == receipt:
+        if (tr[marker].value is not None or tr[self.confirmed].value != tuples.pack((predecessor,)) or
+                not self.verified_target_prefix(tr, predecessor, limit=PREFIX_SCAN_LIMIT - 1) or
+                not self.verified_content(tr, receipt)):
             return None
-        if tr[marker].value is not None or tr[self.confirmed].value != tuples.pack((predecessor,)):
-            return None
-        events = self.verified_rows(tr, receipt)
-        if events is None:
-            return None
-        for sequence, event in events:
-            _, page_ids = tuples.unpack(event)
-            for page_id in page_ids:
-                body = tr[self.key("manifest", sequence, page_id)].value
-                if body is None or sha256(body).digest() != page_id:
-                    return None
         tr[marker] = receipt
         tr[self.confirmed] = tuples.pack((end,))
         return tr
@@ -210,7 +262,7 @@ def deterministic(source_db, target_db):
 
     commit(target.prepare_target_confirmation(receipt))
     target = Stream(target_db, "delivery")
-    target_receipt = target.db[target.key("receipt", FIRST_END)]
+    target_receipt = target.target_receipt(receipt)
     assert target_receipt == receipt
     assert target.db[target.confirmed] == tuples.pack((FIRST_END,))
     assert target.prepare_target_confirmation(receipt) is None
@@ -261,6 +313,80 @@ def deterministic(source_db, target_db):
           "and three pages", flush=True)
 
 
+def reconnect_integrity(source_db, target_db, target_server):
+    source = Stream(source_db, "reconnect-integrity")
+    target = Stream(target_db, "reconnect-integrity")
+    source.seed()
+    target.seed()
+    source.source_seed(FIRST, retain_until=85)
+    source.source_seed(NEXT, retain_until=110)
+    first, next_receipt = target.receipt(FIRST), target.receipt(NEXT)
+    commit(target.store_content(FIRST))
+    commit(target.store_content(NEXT))
+    changed_offer = exported(CHECKPOINT, (13, "archive:old", b"first", b"second"),
+                             (FIRST_END, "archive:new", b"third"))
+    assert target.store_content(changed_offer) is None
+    crossing = exported(13, (FIRST_END, "archive:new", b"third"), (20, "retire:new", b"crossing"))
+    pending_crossing = target.store_content(crossing)
+    assert pending_crossing is not None
+    commit(target.prepare_target_confirmation(first))
+    expect_conflict(pending_crossing)
+    assert target.store_content(crossing) is None and target.store_content(changed_offer) is None
+    commit(target.store_content(FIRST))  # An exact duplicate remains harmless.
+    assert target.target_receipt(first) == first
+    assert_intact(target, FIRST)
+
+    # The target already committed its receipt, but its response never got
+    # to the source. Reopening a receipt read during the outage must fail.
+    target_server.send_signal(signal.SIGSTOP)
+    try:
+        try:
+            target.target_receipt(first, timeout=250)
+        except fdb.FDBError as error:
+            assert error.code == 1031
+        else:
+            raise AssertionError("receipt query succeeded during independent target outage")
+        assert source.prepare_trim(FIRST_END, 1) is None
+        assert_intact(source, FIRST)
+    finally:
+        target_server.send_signal(signal.SIGCONT)
+
+    target = Stream(target_db, "reconnect-integrity")
+    assert target.target_receipt(first) == first
+    stale_next = target.prepare_target_confirmation(next_receipt)
+    assert stale_next is not None
+    sequence, digest, original = FIRST[-1][0]
+    damaged = target.key("manifest", sequence, digest)
+    del target.db[damaged]
+    expect_conflict(stale_next)
+    assert target.db[target.key("receipt", FIRST_END)] == first
+    assert target.db[target.confirmed] == tuples.pack((FIRST_END,))
+    assert target.target_receipt(first) is None
+    assert target.prepare_target_confirmation(next_receipt) is None
+    assert target.store_content(FIRST) is None  # Replay cannot silently repair a confirmed range.
+    assert target.db[target.key("receipt", NEXT_END)] is None
+    assert source.db[source.confirmed] == tuples.pack((CHECKPOINT,))
+    assert source.prepare_trim(FIRST_END, 1) is None
+    assert_intact(source, FIRST)
+
+    # Deliberate isolated repair with the held source evidence.
+    target.db[damaged] = original
+    delivered = target.target_receipt(first)
+    assert delivered == first
+    commit(source.accept_source_confirmation(delivered))
+    commit(target.prepare_target_confirmation(next_receipt))
+    delivered = target.target_receipt(next_receipt)
+    assert delivered == next_receipt
+    commit(source.accept_source_confirmation(delivered))
+    commit(source.prepare_trim(FIRST_END, 1))
+    assert_trimmed(source, target)
+    assert_intact(target, NEXT)
+    print(json.dumps({"target_outage": 1031, "crossing_offer_conflict": 1020,
+                      "stale_confirmation_conflict": 1020, "confirmed_while_damaged": FIRST_END,
+                      "source_while_damaged": CHECKPOINT, "source_after_repair": NEXT_END,
+                      "trimmed_through": FIRST_END}, sort_keys=True), flush=True)
+
+
 def native_client(source_file, target_file, start):
     for cluster_file in (source_file, target_file):
         if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
@@ -277,7 +403,8 @@ def native_client(source_file, target_file, start):
         case = f"native-{index}"
         source, target = Stream(source_db, case), Stream(target_db, case)
         try:
-            receipt = target.db[target.key("receipt", FIRST_END)]
+            receipt = target.target_receipt(target.receipt(FIRST))
+            assert receipt is not None
             tr = source.accept_source_confirmation(receipt)
         except fdb.FDBError:
             continue
@@ -310,7 +437,8 @@ def sample_unknown(source_db, source_server, target_db, target_server, observed,
     for index in range(start, start + NATIVE_CASES):
         case = f"native-{index}"
         source, target = Stream(source_db, case), Stream(target_db, case)
-        receipt = target.db[target.key("receipt", FIRST_END)]
+        receipt = target.target_receipt(target.receipt(FIRST))
+        assert receipt is not None
         marker = source.db[source.key("receipt", FIRST_END)]
         assert marker is None or marker == receipt
         assert source.db[source.confirmed] == tuples.pack((FIRST_END if marker else CHECKPOINT,))

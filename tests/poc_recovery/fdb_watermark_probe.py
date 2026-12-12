@@ -7,7 +7,7 @@ import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import commit, expect_conflict, local_cluster
-from tests.poc_recovery.remote_ack_probe import deterministic, exercise_unknown
+from tests.poc_recovery.remote_ack_probe import deterministic, exercise_unknown, reconnect_integrity
 from tests.poc_recovery.replay_probe import digest
 
 
@@ -110,6 +110,7 @@ def main():
         with local_cluster(release, with_process=True) as (replica, target_process):
             exercise(primary, replica)
             deterministic(primary, replica)
+            reconnect_integrity(primary, replica, target_process)
             exercise_unknown(primary, source_process, replica, target_process)
 
 

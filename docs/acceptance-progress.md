@@ -104,6 +104,8 @@ python3.11 -u -m tests.poc4.lifecycle_probe /path/to/fdb
 
 ## 删除与灾备的辅助验证
 
+P4‑14 重连复测覆盖目标进程暂停、已确认清单页缺失和跨边界重发。node94 的隔离 FDB 在补页前保持源确认和裁剪水位，修复后只裁剪符合门槛的前段。[结构化证据](development/evidence/node94-p4-dr-reconnect-20261213.json)
+
 - **CR4-002。** node94 使用真实 FDB 和 AWS SDK SigV4，验证覆盖、Delete Marker、历史版本 GET/HEAD、移除标记后恢复 head、保留期与 legal hold。旧 head 永久删除与同名覆盖竞争时，过时删除事务发生 FDB 冲突。模拟 Staging GC 和 Reclaim 共用版本引用、读占用、恢复依赖的检查。取消领取后仍可重试，领取成功后相同操作只返回原结果。既有引用探针以两个数据源各重复验证两种占用次序 20 次。[签名 S3 探针](../tests/poc_versions/s3_version_probe.py) · [引用探针](../tests/poc_versions/fdb_reference_probe.py)
 - **CR4-003。** node94 上两个独立的 FDB 实例验证源端检查点和事件事务，注入缺失前序、缺失格式化结果页、事件摘要损坏、重放提交前中断和重复重放。缺页时逻辑水位停在 15，补齐后到 18。被淘汰版本保持不可见，存续版本的目标位置与源状态一致，卷代次只在确认结果后从 1 变为 2。仅在主站 Staging 的字节、错误介质代次及撤销的审批均阻止解禁。五个纯模型场景与独立 FDB 异地确认探针复验通过。[灾备探针](../tests/poc_recovery/disaster_probe.py) · [异地确认探针](../tests/poc_recovery/fdb_watermark_probe.py)
 

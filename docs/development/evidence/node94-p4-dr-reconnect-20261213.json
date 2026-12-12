@@ -1,0 +1,22 @@
+{
+  "fdb_version": "7.4.8",
+  "node": "node94",
+  "reconnect_integrity": {
+    "confirmed_while_damaged": 18,
+    "crossing_offer_conflict": 1020,
+    "source_after_repair": 25,
+    "source_while_damaged": 10,
+    "stale_confirmation_conflict": 1020,
+    "target_outage": 1031,
+    "trimmed_through": 18
+  },
+  "source_commit_unknown": {
+    "attempts": 120,
+    "committed": 13,
+    "uncommitted": 5
+  },
+  "source_sha256": {
+    "tests/poc_recovery/fdb_watermark_probe.py": "f68589ad05b062d435897f20e584aa78d2e6ed6b16607c8761ac944f6f8f24f8",
+    "tests/poc_recovery/remote_ack_probe.py": "41cf506ec450a209d327e5151e2445d8bc39d3a47199537f77cbcf7eddb611bc"
+  }
+}
