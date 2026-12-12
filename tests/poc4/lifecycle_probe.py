@@ -136,15 +136,17 @@ def exercise_consumption(db):
     cutoff = probe.key("cutoff")
     stage = probe.key("storage-tier")
     task = probe.key("replicate", b"version", 1)
+    copy_epoch = probe.key("authoritative-copy-epoch")
     event_range = tuples.range(probe.prefix + ("event",))
+    pages = (b"version-copy-from-old-slot", b"version-copy-from-current-slot")
+    digests = tuple(sha256(page).digest() for page in pages)
     db[stage] = b"staging"
-    page = b"version-copy-1"
-    digest = sha256(page).digest()
+    db[copy_epoch] = tuples.pack((0,))
     publish = probe.transaction()
-    for i in range(2):
+    for sequence, digest in enumerate(digests):
         encoded_key = tuples.pack_with_versionstamp(
-            probe.prefix + ("event", tuples.Versionstamp.incomplete(i)))
-        publish.set_versionstamped_key(encoded_key, tuples.pack((i, digest)))
+            probe.prefix + ("event", tuples.Versionstamp.incomplete(sequence)))
+        publish.set_versionstamped_key(encoded_key, tuples.pack((sequence, digest)))
     assert db[stage] == b"staging" and db[task] is None
     assert not list(db.get_range(event_range.start, event_range.stop))
     commit(publish)
@@ -152,6 +154,9 @@ def exercise_consumption(db):
     stamps = [tuples.unpack(event.key)[-1] for event in events]
     assert stamps[0].tr_version == stamps[1].tr_version
     assert [stamp.user_version for stamp in stamps] == [0, 1]
+
+    def disposition(event):
+        return probe.key("consumed", event.key)
 
     def consume(event):
         tr = probe.transaction()
@@ -166,29 +171,47 @@ def exercise_consumption(db):
         body = tr[probe.key("page", body_hash)].value
         if body is None or sha256(body).digest() != body_hash:
             return None
-        if tr[task].value is None:
-            tr[task] = body
-        if tr[probe.key("authoritative-copy-epoch")].value == tuples.pack((sequence,)):
+        result = b"superseded"
+        if tr[copy_epoch].value == tuples.pack((sequence,)):
+            if tr[task].value is None:
+                tr[task] = body
             tr[stage] = b"archived"
+            result = b"applied"
+        tr[disposition(event)] = tuples.pack((result, body_hash))
         tr[cursor] = event.key
         return tr
 
-    assert consume(events[1]) is None and consume(events[0]) is None
+    old, current = events
+    assert consume(current) is None and consume(old) is None
     assert db[stage] == b"staging" and db[cursor] is None
-    db[probe.key("page", digest)] = b"corrupt"
-    assert consume(events[0]) is None
-    db[probe.key("page", digest)] = page
-    db[probe.key("authoritative-copy-epoch")] = tuples.pack((1,))
-    interrupted = consume(events[0])
+    db[probe.key("page", digests[0])] = b"corrupt"
+    assert consume(old) is None
+    for body_hash, page in zip(digests, pages, strict=True):
+        db[probe.key("page", body_hash)] = page
+
+    interrupted = consume(old)
     interrupted.cancel()
-    assert db[cursor] is None and db[task] is None
-    raced = consume(events[0])
-    commit(consume(events[0]))
+    assert db[cursor] is None and db[task] is None and db[disposition(old)] is None
+
+    # Switch the copy while its earlier event is already prepared. The former
+    # plan must not create a task from a retired slot or advance the cursor.
+    prepared = consume(old)
+    db[copy_epoch] = tuples.pack((1,))
+    expect_conflict(prepared)
+    assert db[stage] == b"staging" and db[task] is None
+    assert db[cursor] is None and db[disposition(old)] is None
+
+    commit(consume(old))
+    assert db[disposition(old)] == tuples.pack((b"superseded", digests[0]))
+    assert db[cursor] == old.key and db[stage] == b"staging" and db[task] is None
+    assert consume(old) is None
+
+    raced = consume(current)
+    commit(consume(current))
     expect_conflict(raced)
-    assert consume(events[0]) is None and db[stage] == b"staging"
-    commit(consume(events[1]))
-    assert consume(events[1]) is None and db[stage] == b"archived"
-    assert db[task] == page
+    assert consume(current) is None and db[stage] == b"archived"
+    assert db[task] == pages[1] and db[cursor] == current.key
+    assert db[disposition(current)] == tuples.pack((b"applied", digests[1]))
 
     def trim():
         tr = probe.transaction()
@@ -210,8 +233,9 @@ def exercise_consumption(db):
     del db[cursor]
     assert consume(events[1]) == "reinitialize"
     print("P4-08/13/14: out-of-order/duplicate delivery, missing/corrupt pages, committed "
-          "consumer conflict and pre-commit interruption, two event orders per version, "
-          "guarded trimming and stale cursor", flush=True)
+          "consumer conflict and pre-commit interruption, old copy change caused native 1020; "
+          "superseded event recorded with no task, current task applied once, guarded trimming "
+          "and stale cursor", flush=True)
 
 
 def main():
