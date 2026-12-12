@@ -23,6 +23,7 @@ var etcdIdentity = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 // publishes the FDB admission mirror through a separate contract.
 type EtcdStops struct {
 	endpoint string
+	cluster  string
 	prefix   string
 	client   *http.Client
 }
@@ -42,7 +43,7 @@ func NewEtcdStops(endpoint, cluster string, client *http.Client) (*EtcdStops, er
 	}
 	transport := *client
 	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &EtcdStops{endpoint: strings.TrimSuffix(u.String(), "/"),
+	return &EtcdStops{endpoint: strings.TrimSuffix(u.String(), "/"), cluster: cluster,
 		prefix: "/cryovault/safety/" + cluster + "/", client: &transport}, nil
 }
 
