@@ -25,3 +25,15 @@ python3.11 -u -m tests.poc_control.replication_probe
 ```
 
 测试只停止本次的备库。验证 PostgreSQL 17.12 的复制确认行为，应用不把未确认的请求视作失败或成功。Patroni 的选主、DCS 和严格同步自动维持需要独立验证，多物理节点断电和接管仍由正式 AT-004 验收。 [PostgreSQL 17 同步复制设置](https://www.postgresql.org/docs/17/runtime-config-replication.html#RUNTIME-CONFIG-REPLICATION-PRIMARY) · [Patroni 严格同步](https://patroni.readthedocs.io/en/latest/replication_modes.html)
+
+## Patroni 严格同步
+
+`patroni_probe` 在另一个无外部网络的容器中使用真实 etcd3 DCS、两个 Patroni 进程和两套 PostgreSQL 数据目录。启用 `synchronous_mode`、`synchronous_mode_strict` 和单同步副本。终止本轮备库的 Patroni 进程并停止其数据库后，等待主库 Patroni 将同步候选配置为 `*`，跨多个 HA 周期确认仍无候选且写入在 `SyncRep` 等待。备实例重新加入并达到同步后，由原请求获得确认。稳定操作 ID 重试后，主备均可见一条收据和对应 Outbox 事件。
+
+```sh
+podman build --pull=never --network=host -t localhost/cryovault-patroni-poc:pg17 \
+  -f tests/poc_control/Containerfile.patroni tests/poc_control
+python3.11 -u -m tests.poc_control.patroni_probe /path/to/etcd
+```
+
+镜像构建需要访问基镜像的 Debian / PGDG 软件包仓库。运行阶段不使用宿主网络，只启动本次无外部网络的测试节点。实测版本为 PostgreSQL 17.12、Patroni 4.1.5、etcd 3.6.17。该场景覆盖 Patroni 对备库丢失后严格同步的维持及恢复，主库失效、提升接管、DCS 仲裁故障与多物理节点拓扑仍按 AT-004 另行验证。

@@ -1,0 +1,5 @@
+# Test-only PostgreSQL 17/Patroni image. The probe runs it without external networking.
+FROM docker.io/library/postgres:17
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends patroni python3-etcd python3-psycopg2 \
+  && rm -rf /var/lib/apt/lists/*
