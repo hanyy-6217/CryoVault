@@ -42,3 +42,5 @@ CRYOVAULT_TEST_ETCD=/path/to/etcd go test -race ./internal/safety -run TestEtcdW
 ## 运维命令
 
 `cryovaultctl safety drain` 使用操作者指定的稳定命令 ID、当前 incarnation 和 Stop Epoch 请求 `DRAIN_SCHEDULING`。凭证受 etcd 对本集群状态键和命令回执键的读写权限约束，`--actor` 记录调用方填写的操作者标识。服务端原子持久化新模式及回执。提交响应丢失时沿用完整原命令重试，核对原回执。设备排空、镜像追平及执行面收敛以各自的安全证据确认。[命令与恢复操作](../development/HANDOVER.md#发起调度排空)
+
+`cryovaultctl safety halt` 从权威登记名册请求 `HALT_IMMEDIATE`。名册为空或预期 fence 失效时拒绝。受理事务同时写入模式、命令回执和冻结名册。重试沿用原命令和已冻结范围。设备入口关闭、排空 ACK、FDB 镜像和最终 HALTED 由协调器及相应证据推进。隔离 HTTPS 用例分别验证排空权限、停机请求权限和 Worker ACK 写权限。[紧急停止运维](../development/HANDOVER.md#请求紧急停止)

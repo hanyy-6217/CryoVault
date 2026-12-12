@@ -82,3 +82,16 @@ cryovaultctl safety drain --endpoint "$etcd_endpoint" --cluster "$cryovault_clus
 ```
 
 保留命令 ID、原因和预期 fence 供重试使用。响应未知时，重发原命令以核对回执，再用 `safety status` 查询当前状态。跟踪镜像和 Worker 证据以确认执行面是否收敛。node94 复验的日志为 `cli.log`、`rbac.log` 和 `s3.log`。[运行证据](evidence/node94-c07-drain-cli-35761b1-20261213.json)
+
+## 请求紧急停止
+
+先核对授权集群、当前 fence 和登记会话。使用能读取本集群登记名册、能为指定命令写入状态及冻结名册的运维凭据。
+
+```sh
+cryovaultctl safety halt --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
+  --id "$stop_id" --actor "$operator" --reason "$reason" \
+  --incarnation "$incarnation" --epoch "$stop_epoch" \
+  --ca "$etcd_ca" --token-file "$etcd_halt_token_file"
+```
+
+命令回执确认权威状态已进入 HALT_IMMEDIATE。跟踪协调器、FDB 镜像和逐会话 ACK，使用 `safety status --stop-id "$stop_id"` 查看同一停止的可观测状态。提交结果未知时沿用原 ID、原因和 fence 核对回执。最终 HALTED 仍由协调器依据 Worker 排空或已验证的隔离证据确认。[node94 联调](evidence/node94-c07-scoped-halt-202231e-20261213.json)

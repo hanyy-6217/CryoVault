@@ -1,0 +1,40 @@
+{
+  "acceptance": [
+    "CV-020",
+    "C07",
+    "AT-028",
+    "AT-041",
+    "AT-042"
+  ],
+  "environment": "node94, private etcd 3.6.17, FDB 7.4.8 and two C++ Simulator Workers on private Unix sockets",
+  "worker_integration_source_commit": "202231e47ed1b65768a4635315c47efd34511e4d",
+  "rbac_source_commit": "5717ba7ed56359feebf51e84294406f037f1a67a",
+  "run_directory": "/var/tmp/cv-scoped-halt.EGATnWfe",
+  "node94_worker_bundle_directory": "/var/tmp/cv-c07-release-check.GTx5bfNd/bundle/bin",
+  "started_at_utc": "2026-12-12T23:22:43Z",
+  "worker_integration_finished_at_utc": "2026-12-12T23:22:59Z",
+  "rbac_finished_at_utc": "2026-12-12T23:23:46Z",
+  "sha256": {
+    "cli": "0282562851dbb88e3c0b7a7791d162742aa8ff38f1a4a4896e3bf6c8ed14d679",
+    "worker_integration_binary": "4c4010d95b07c867d5b325f7b775e22ac1aed539eddda8dfc4a1a8e9911ba06d",
+    "stop.log": "b73f2e76696cb58bdb65fdca7ef26aa7af2e3a8cabf0e3f584517fa244f22f98",
+    "drain.log": "2a0b17d2dce3caff0a7dffeef2c7875a67d65f37be92f4155ef0e2952116247c",
+    "rbac.log": "47a4e240e4c32582267a7e75060b37f2db53c160eae615ecc0b4f7193725fa25"
+  },
+  "exit_codes": [
+    0,
+    0,
+    0
+  ],
+  "observed": {
+    "empty_registry_rejected": true,
+    "frozen_worker_sessions": 2,
+    "ack_at_cli_acceptance": 0,
+    "old_running_mirror_denied": true,
+    "both_workers_closed_during_etcd_pause": true,
+    "new_intents_during_pause": 0,
+    "same_epoch_final_halted": true,
+    "rbac_halt_operator_ack_write_http": 403
+  },
+  "physical_media_used": false
+}
