@@ -12,6 +12,9 @@ import sys
 TOTAL_BYTES = 1_000_000_000_000
 OBJECT_BYTES = 30 << 20
 BLOCK_BYTES = 1 << 20
+MIXED_STANDARD_BYTES = (4 << 10, 1 << 20, 64 << 20, 1 << 30)
+MIXED_LARGE_BYTES = 2 << 30
+MIXED_DIRECTORIES = ("documents/small", "documents", "datasets/chunks", "datasets", "media/large/objects")
 DEFAULT_SEED = "00" * 32
 
 
@@ -20,23 +23,45 @@ class Corpus:
     total_bytes: int
     object_bytes: int
     seed: str
+    mixed_sizes: tuple[int, ...] = ()
 
     @property
     def count(self):
-        return (self.total_bytes + self.object_bytes - 1) // self.object_bytes
+        if not self.mixed_sizes:
+            return (self.total_bytes + self.object_bytes - 1) // self.object_bytes
+        cycles, remaining = divmod(self.total_bytes, sum(self.mixed_sizes))
+        count = cycles * len(self.mixed_sizes)
+        for size in self.mixed_sizes:
+            if remaining == 0:
+                break
+            count += 1
+            remaining -= min(remaining, size)
+        return count
 
     @property
     def identity(self):
-        metadata = f"{self.seed}:{self.total_bytes}:{self.object_bytes}".encode("ascii")
+        profile = str(self.object_bytes)
+        if self.mixed_sizes:
+            profile = "mixed:" + ",".join(map(str, self.mixed_sizes))
+        metadata = f"{self.seed}:{self.total_bytes}:{profile}".encode("ascii")
         return hashlib.sha256(b"cryovault-at007-v1:" + metadata).hexdigest()
 
     def length(self, ordinal):
         if not 0 <= ordinal < self.count:
             raise ValueError(f"object ordinal must be within 0 to {self.count - 1}")
-        return min(self.object_bytes, self.total_bytes - ordinal * self.object_bytes)
+        if not self.mixed_sizes:
+            return min(self.object_bytes, self.total_bytes - ordinal * self.object_bytes)
+        cycle, slot = divmod(ordinal, len(self.mixed_sizes))
+        offset = cycle * sum(self.mixed_sizes) + sum(self.mixed_sizes[:slot])
+        return min(self.mixed_sizes[slot], self.total_bytes - offset)
 
     def key(self, ordinal):
-        return f"at007/v1/{self.identity}/{ordinal // 256:010d}/{ordinal:012d}.bin"
+        prefix = f"at007/v1/{self.identity}"
+        group = f"{ordinal // 256:010d}"
+        if self.mixed_sizes:
+            directory = MIXED_DIRECTORIES[ordinal % len(self.mixed_sizes)]
+            group = f"{directory}/{group}"
+        return f"{prefix}/{group}/{ordinal:012d}.bin"
 
     def payload(self, ordinal):
         prefix = bytes.fromhex(self.identity) + ordinal.to_bytes(8, "big")
@@ -103,8 +128,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     options = argparse.ArgumentParser(add_help=False)
     options.add_argument("--total-bytes", type=int, default=TOTAL_BYTES)
-    options.add_argument("--object-bytes", type=int, default=OBJECT_BYTES,
-                         help="maximum object length (default: 30 MiB; larger profiles require a compatible endpoint)")
+    options.add_argument("--profile", choices=("uniform", "mixed"), default="uniform")
+    options.add_argument("--object-bytes", type=int, help="maximum object length for uniform profile (default: 30 MiB)")
+    options.add_argument("--large-object-bytes", type=int,
+                         help="largest object length for mixed profile (default: 2 GiB)")
     options.add_argument("--seed", default=DEFAULT_SEED, help="32-byte seed as lowercase hexadecimal")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("plan", parents=[options], help="write object IDs and lengths as JSON lines")
@@ -115,11 +142,24 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not 1 <= args.total_bytes <= TOTAL_BYTES:
         parser.error(f"--total-bytes must be within 1 to {TOTAL_BYTES}")
-    if not 1 <= args.object_bytes <= TOTAL_BYTES:
+    mixed_sizes = ()
+    object_bytes = OBJECT_BYTES if args.object_bytes is None else args.object_bytes
+    if args.profile == "mixed":
+        if args.object_bytes is not None:
+            parser.error("--object-bytes requires --profile uniform")
+        large_bytes = MIXED_LARGE_BYTES if args.large_object_bytes is None else args.large_object_bytes
+        if not MIXED_STANDARD_BYTES[-1] < large_bytes <= TOTAL_BYTES:
+            parser.error(f"--large-object-bytes must exceed 1 GiB and be at most {TOTAL_BYTES}")
+        mixed_sizes = (*MIXED_STANDARD_BYTES, large_bytes)
+        if args.total_bytes < sum(mixed_sizes):
+            parser.error("--total-bytes must fit one full mixed cycle")
+    elif args.large_object_bytes is not None:
+        parser.error("--large-object-bytes requires --profile mixed")
+    if not 1 <= object_bytes <= TOTAL_BYTES:
         parser.error(f"--object-bytes must be within 1 to {TOTAL_BYTES}")
     if not re.fullmatch("[0-9a-f]{64}", args.seed):
         parser.error("--seed must be exactly 64 lowercase hexadecimal characters")
-    corpus = Corpus(args.total_bytes, args.object_bytes, args.seed)
+    corpus = Corpus(args.total_bytes, object_bytes, args.seed, mixed_sizes)
     try:
         if args.action == "plan":
             for ordinal in range(corpus.count):

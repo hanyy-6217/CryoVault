@@ -6,7 +6,9 @@ import sys
 import tempfile
 import unittest
 
-from tests.poc_s3.at007_corpus import BLOCK_BYTES, Corpus, DEFAULT_SEED, OBJECT_BYTES, TOTAL_BYTES
+from tests.poc_s3.at007_corpus import (
+    BLOCK_BYTES, Corpus, DEFAULT_SEED, MIXED_LARGE_BYTES, MIXED_STANDARD_BYTES, OBJECT_BYTES, TOTAL_BYTES, verify,
+)
 
 
 MODULE = [sys.executable, "-m", "tests.poc_s3.at007_corpus"]
@@ -41,6 +43,56 @@ class CorpusTest(unittest.TestCase):
         first, second = next(blocks), next(blocks)
         self.assertEqual((len(first), len(second)), (BLOCK_BYTES, BLOCK_BYTES))
         self.assertNotEqual(first, second)
+
+    def test_mixed_terabyte_metadata_includes_normative_sizes_and_tail(self):
+        plan = subprocess.run([*MODULE, "plan", "--profile", "mixed"], capture_output=True, check=True)
+        records = [json.loads(line) for line in plan.stdout.splitlines()]
+        full_cycle = [*MIXED_STANDARD_BYTES, MIXED_LARGE_BYTES]
+        self.assertEqual([record["length"] for record in records[:5]], full_cycle)
+        self.assertEqual(sum(record["length"] for record in records), TOTAL_BYTES)
+        self.assertEqual(len({record["object_id"] for record in records}), len(records))
+        self.assertGreater(len({record["object_id"].count("/") for record in records[:5]}), 2)
+        cycles, remainder = divmod(TOTAL_BYTES, sum(full_cycle))
+        self.assertEqual(records[cycles * len(full_cycle)]["ordinal"], cycles * len(full_cycle))
+        self.assertEqual(sum(record["length"] for record in records[cycles * len(full_cycle):]), remainder)
+        first = subprocess.run([*MODULE, "emit", "--profile", "mixed", "0"], capture_output=True, check=True)
+        self.assertEqual(len(first.stdout), 4 << 10)
+        self.assertEqual(hashlib.sha256(first.stdout).hexdigest(),
+                         "543da2b0a6b725ef74b7fdcfe6af8d6d095d9ec25f6604b45f1b7e22c986a17b")
+
+    def test_mixed_custom_large_size_keeps_distinct_identity(self):
+        sizes = [*MIXED_STANDARD_BYTES, 3 << 30]
+        total = sum(sizes)
+        plan = subprocess.run([*MODULE, "plan", "--profile", "mixed", "--large-object-bytes", str(sizes[-1]),
+                               "--total-bytes", str(total)], capture_output=True, check=True)
+        records = [json.loads(line) for line in plan.stdout.splitlines()]
+        self.assertEqual([record["length"] for record in records], sizes)
+        uniform = Corpus(total, OBJECT_BYTES, DEFAULT_SEED)
+        self.assertNotEqual(records[0]["object_id"].split("/")[2], uniform.identity)
+        for extra, diagnostic in [
+            (["--total-bytes", "4096"], b"one full mixed cycle"),
+            (["--large-object-bytes", str(1 << 30)], b"must exceed 1 GiB"),
+            (["--object-bytes", "4096"], b"requires --profile uniform"),
+        ]:
+            invalid = subprocess.run([*MODULE, "plan", "--profile", "mixed", *extra], capture_output=True)
+            self.assertEqual(invalid.returncode, 2)
+            self.assertEqual(invalid.stdout, b"")
+            self.assertIn(diagnostic, invalid.stderr)
+
+    def test_small_mixed_readback_covers_every_object(self):
+        corpus = Corpus(57, OBJECT_BYTES, DEFAULT_SEED, (4, 6, 8, 10, 13))
+        self.assertEqual([corpus.length(i) for i in range(corpus.count)], [4, 6, 8, 10, 13, 4, 6, 6])
+        with tempfile.TemporaryDirectory() as directory:
+            for ordinal in range(corpus.count):
+                path = Path(directory, corpus.key(ordinal))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"".join(corpus.payload(ordinal)))
+            command = [sys.executable, "-c", READER, directory]
+            summary = verify(corpus, [*command, "complete"])
+            self.assertEqual(summary["verified_bytes"], 57)
+            self.assertEqual(summary["verified_objects"], 8)
+            with self.assertRaisesRegex(ValueError, "readback SHA-256 mismatch"):
+                verify(corpus, [*command, "different"])
 
     def test_small_cli_round_trip_rejects_partial_readback(self):
         plan = subprocess.run([*MODULE, "plan", *OPTIONS], capture_output=True, check=True)
