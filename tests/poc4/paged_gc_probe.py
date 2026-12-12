@@ -38,16 +38,17 @@ class Ticket:
 
 
 class Reaper(Probe):
-    def __init__(self, db, name, count):
-        super().__init__(db, name)
+    def __init__(self, db, name, count, volumes=1):
+        super().__init__(db, name, volumes)
         self.count = count
 
     def location_keys(self, attempt, member):
         # A and B deliberately reuse volume, generation, LBA and member.
+        volume = f"volume-{member % len(self.volumes) + 1}".encode()
         return (
             self.key("loc", attempt, member),
             self.key("chk", attempt, member, 0),
-            self.key("t_idx", b"volume-1", 7, member * 16, attempt, member, 0),
+            self.key("t_idx", volume, 7, member * 16, attempt, member, 0),
             self.key("bnd_obj", member, attempt),
             self.key("placement_ref", attempt, member),
         )
@@ -65,11 +66,19 @@ class Reaper(Probe):
         self.begin_attempt()
         if revoke:
             commit(self.prepared_takeover())
+        self.seed_rows()
+        if revoke:
+            commit(self.prepared_publish(b"B", 2))
+            claim_gc(self, b"old-worker", 1)
+        else:
+            commit(self.prepared_publish(b"A", 1))
+
+    def seed_rows(self, attempts=(b"A", b"B")):
         for first in range(0, self.count, 20):
             tr = self.transaction()
             for member in range(first, min(first + 20, self.count)):
                 tr[self.key("shared", member)] = b"unchanged"
-                for attempt in (b"A", b"B"):
+                for attempt in attempts:
                     keys = self.location_keys(attempt, member)
                     for key in keys:
                         tr[key] = self.member_value(attempt, member)
@@ -79,11 +88,6 @@ class Reaper(Probe):
         tr[self.key("gc-shape", b"A")] = tuples.pack((self.count,))
         tr[self.key("gc-cursor", b"A")] = tuples.pack((0,))
         commit(tr)
-        if revoke:
-            commit(self.prepared_publish(b"B", 2))
-            claim_gc(self, b"old-worker", 1)
-        else:
-            commit(self.prepared_publish(b"A", 1))
 
     def authority(self, tr, owner, epoch):
         archive = tuples.unpack(tr[self.key("archive")].value)
@@ -93,6 +97,8 @@ class Reaper(Probe):
                 tr[self.key("gc", b"A")].value != tuples.pack((owner, epoch)) or
                 tr[self.key("gc-isolated", b"A")].value is not None):
             raise Rejected("wrong owner or non-reapable Attempt")
+        if any(tr[self.key("vol_ref", volume, b"B")].value != b"media-01" for volume in self.volumes):
+            raise Rejected("winning Attempt volume reference is unresolved")
 
     def prepare_page(self, ticket):
         tr = self.transaction()
@@ -140,10 +146,13 @@ class Reaper(Probe):
         pending = tuples.range(self.prefix + ("directory", b"A"))
         if list(tr.get_range(pending.start, pending.stop, limit=1)):
             raise Rejected("directory entries remain")
-        if any(tr[self.key(kind, b"A")].value is not None for kind in ("pin", "unknown-io")):
-            raise Rejected("unresolved I/O or active read pin")
+        for kind in ("pin", "unknown-io"):
+            if (tr[self.key(kind, b"A")].value is not None or
+                    any(tr[self.key(kind, b"A", v)].value is not None for v in self.volumes)):
+                raise Rejected("unresolved I/O or active read pin")
         tr[self.key("bnd", b"A")] = REAPED
-        del tr[self.key("vol_ref", 0, b"A")]
+        for volume in self.volumes:
+            del tr[self.key("vol_ref", volume, b"A")]
         return tr
 
     def snapshot(self):

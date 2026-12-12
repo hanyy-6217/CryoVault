@@ -16,3 +16,13 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc4.paged_gc_probe /path/to
 本探针使用与既有 POC-4 相同的 FDB 二进制和 Python 绑定。执行前核查发布包校验值。 [FoundationDB 7.4.8 发布](https://github.com/apple/foundationdb/releases/tag/7.4.8)
 
 结果仅覆盖模拟目录和真实 FDB 事务。实际 HAL 占用与回执、卷回收、介质索引编码、生产拓扑及联合评审仍按 CR4-001 各专项要求验收。
+
+## 十六卷发布、撤销与换主
+
+```sh
+LD_LIBRARY_PATH="$release" python3.11 -u -m tests.poc4.multivolume_gc_probe "$release"
+```
+
+每个 Attempt 的 64 个成员分布在十六个模拟卷。每种提交顺序强制执行 20 次。A 发布先提交时，预先准备的撤销冲突，回收和释放引用请求均被拒绝。撤销先提交时，A 发布冲突。新 Attempt B 预写并提交后，A 才能分页回收。两次页面提交之间切换 GC owner，核对原回执仍可查询、旧 owner 失效。
+
+删除 B 的任一个卷引用会使已准备的回收事务冲突。新请求只有核对 B 的全部卷引用后才能继续。把尾页目录替换为另一卷的 B 索引时，仅记录隔离标记，尾页无删除或进度变更。另在释放 A 的卷引用前插入单卷读占用或未知 I/O，已准备事务均冲突，A 的十六个引用完整保留。解除阻塞后只写回收墓碑及清除 A 的引用，逐键核对 B 与共享记录。探针使用实际 FDB 事务和模拟介质索引，真实设备隔离及物理回收由对应门禁验证。
