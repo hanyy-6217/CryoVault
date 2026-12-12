@@ -130,9 +130,12 @@ def event(process):
         return json.loads(line)
 
 
-@contextmanager
 def start_receiver(mode, path):
-    command = [sys.executable, "-m", "tests.poc_dataplane.tcp_restart", "--receiver", mode, str(path)]
+    return receiver_process([sys.executable, "-m", "tests.poc_dataplane.tcp_restart", "--receiver", mode, str(path)])
+
+
+@contextmanager
+def receiver_process(command):
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as process:
         try:
             ready = event(process)

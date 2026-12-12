@@ -4,11 +4,13 @@ from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+import shutil
 import socket
 import tempfile
 from threading import Event
 import unittest
 
+from tests.poc_dataplane.mtls_resume import run as run_mtls_resume
 from tests.poc_dataplane.stream import HEADER, MAX_FRAME, Ack, Credits, Frame, Rejected, Spool, receive
 from tests.poc_dataplane.tcp_restart import run as run_tcp_restart
 
@@ -30,6 +32,14 @@ def send_partial(payload):
 
 
 class StreamProbe(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("openssl"), "OpenSSL CLI required for disposable certificates")
+    def test_mtls_peer_authentication_preserves_resume_boundary(self):
+        result = run_mtls_resume()
+        self.assertEqual(result["resume"]["tls"], "TLSv1.3")
+        self.assertEqual(result["resume"]["checkpoint"], [1, 4096])
+        self.assertEqual(result["final"]["checkpoint"], [3, 72745])
+        self.assertNotEqual(result["sender_pid"], result["receiver_pid"])
+
     def test_tcp_midframe_restart_preserves_durable_spool(self):
         result = run_tcp_restart()
         self.assertEqual(result["resume"]["checkpoint"], [1, 4096])
