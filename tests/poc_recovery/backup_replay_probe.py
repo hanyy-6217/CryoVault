@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 import os
 from pathlib import Path
+import struct
 import tempfile
 import time
 
@@ -16,8 +17,8 @@ from tests.poc_recovery.backup_restore_probe import (
     VERSION, agent, backup_tools, checkpoint_version, isolated_config, keyspace_digest, run_cli, snapshot,
 )
 from tests.poc_recovery.disaster_probe import (
-    CHECKPOINT, END, READONLY, ReplayRejected, apply_change, confirm_events, prepare_apply, prepare_unlock,
-    replay_identity,
+    CHECKPOINT, END, PREFIX_ONLY, READONLY, SOURCE_LOST, ReplayRejected, apply_change, confirm_events,
+    prepare_apply, prepare_unlock, replay_identity,
 )
 from tests.poc_recovery.format_permit_probe import exercise as exercise_format_permit
 from tests.poc_recovery.replay_probe import Batch, Event, batch_digest, confirmed_prefix, digest
@@ -167,6 +168,7 @@ def begin_recovery(target, checkpoint):
     tr[target.key("mode")] = READONLY
     tr[target.key("checkpoint-read-version")] = tuples.pack((checkpoint,))
     tr[target.key("required-end")] = tuples.pack((END,))
+    tr[target.key("recovery-source-status")] = PREFIX_ONLY
     commit(tr)
 
 
@@ -187,26 +189,59 @@ def observe_recovery_points(target, batches, offsite, confirmed):
     return RecoveryPoints(confirmed, recovered_byte_boundary(prefix, live, verified))
 
 
-def logical_read_candidates(target, tr=None):
-    if tr is None:
-        tr = target.transaction()
+def scope_fields(value):
+    try:
+        return tuples.unpack(value) if value is not None else ()
+    except (ValueError, TypeError, IndexError, struct.error):
+        return ()
+
+
+def recovery_visibility(target, tr):
     end = tr[target.key("required-end")].value
-    if (tr[target.key("mode")].value != READONLY or
+    boundary = scope_fields(end)
+    if (len(boundary) != 1 or type(boundary[0]) is not int or boundary[0] < CHECKPOINT or
+            tr[target.key("mode")].value != READONLY or
             tr[target.key("cursor")].value != end or tr[target.key("confirmed")].value != end):
-        return set()
-    live = live_versions(target, tr)
+        return set(), {}
+    source_status = tr[target.key("recovery-source-status")].value
     source_loss = tr[target.key("unresolved-source-suffix")].value
-    if source_loss is None:
-        return live
+    if source_status == PREFIX_ONLY and source_loss is None:
+        return live_versions(target, tr), {}
+    if source_status != SOURCE_LOST or source_loss is None:
+        return set(), {}
     scope = tr[target.key("independent-scope")].value
-    if scope is None:
-        return set()
-    observed_loss, covered = tuples.unpack(scope)
-    if tuples.pack(observed_loss) != source_loss:
-        return set()
-    return {name for name, location, content, _ in covered
-            if name in live and tr[target.key("location", name)].value == location
-            and tr[target.key("content", name)].value == content}
+    pin = tr[target.key("independent-scope-digest")].value
+    if scope is None or pin != tuples.pack((source_loss, digest(scope))):
+        return set(), {}
+    binding = scope_fields(source_loss)
+    checkpoint = scope_fields(tr[target.key("checkpoint-read-version")].value)
+    if (len(binding) != 4 or len(checkpoint) != 1 or type(checkpoint[0]) is not int or checkpoint[0] <= 0 or
+            binding[:3] != (target.prefix[-1], checkpoint[0], boundary[0]) or
+            type(binding[3]) is not int or binding[3] <= boundary[0]):
+        return set(), {}
+    proof = scope_fields(scope)
+    if len(proof) != 2 or proof[0] != binding or not isinstance(proof[1], tuple):
+        return set(), {}
+    dispositions = {}
+    seen = set()
+    for record in proof[1]:
+        if not isinstance(record, tuple) or len(record) != 4:
+            return set(), {}
+        name, location, content, inventory = record
+        if (not isinstance(name, str) or not name or name in seen or
+                not isinstance(location, bytes) or not location or not isinstance(content, bytes) or
+                inventory not in (b"ONLINE", b"OFFLINE")):
+            return set(), {}
+        seen.add(name)
+        if (tr[target.key("version", name)].value == b"LIVE" and tr[target.key("location", name)].value == location and
+                tr[target.key("content", name)].value == content):
+            dispositions[name] = inventory
+    return set(dispositions), dispositions
+
+
+def logical_read_candidates(target):
+    allowed, _ = recovery_visibility(target, target.transaction())
+    return allowed
 
 
 def refuses_apply(target, batch, pages):
@@ -364,25 +399,21 @@ def record_lost_tail(source, work, checkpoint, last_confirmed_version):
         assert location == expected_location
         covered.append((name, location, tr[source.key("content", name)].value, inventory))
     evidence = work / "independent-scope"
-    persist(evidence, tuples.pack(((RUN, checkpoint, END, LOST_TAIL), tuple(covered))))
-    return evidence, deletion
+    payload = tuples.pack(((RUN, checkpoint, END, LOST_TAIL), tuple(covered)))
+    persist(evidence, payload)
+    return evidence, digest(payload), deletion
 
 
 def public_recovery_view(target, media):
     tr = target.transaction()
-    allowed = logical_read_candidates(target, tr=tr)
-    payloads = verified_payloads(target, media, allowed, tr)
-    scope = tr[target.key("independent-scope")].value
-    if scope is None:
-        return payloads, set()
-    _, covered = tuples.unpack(scope)
-    offline = {name for name, _, _, inventory in covered
-               if name in allowed and name not in payloads and inventory == b"OFFLINE"}
-    return payloads, offline
+    allowed, dispositions = recovery_visibility(target, tr)
+    offline = {name for name, inventory in dispositions.items() if inventory == b"OFFLINE"}
+    return verified_payloads(target, media, allowed - offline, tr), offline
 
 
-def verify_lost_tail(source, target, checkpoint, media, evidence, delete_version):
-    assert target.db[target.key("unresolved-source-suffix")] == tuples.pack((RUN, checkpoint, END, LOST_TAIL))
+def verify_lost_tail(source, target, checkpoint, media, evidence, evidence_digest, delete_version):
+    loss = tuples.pack((RUN, checkpoint, END, LOST_TAIL))
+    assert target.db[target.key("unresolved-source-suffix")] == loss
     assert public_recovery_view(target, media) == ({}, set())
     unavailable = source.transaction()
     unavailable.options.set_timeout(700)
@@ -403,25 +434,60 @@ def verify_lost_tail(source, target, checkpoint, media, evidence, delete_version
     assert stale_media["unaffected"] == (len(UNAFFECTED_BYTES), sha256(UNAFFECTED_BYTES).hexdigest())
     assert public_recovery_view(target, media) == ({}, set())
 
-    # A proof for another restore attempt must not narrow global isolation.
-    _, covered = tuples.unpack(evidence.read_bytes())
-    target.db[target.key("independent-scope")] = tuples.pack(((RUN, checkpoint - 1, END, LOST_TAIL), covered))
+    authentic_scope = evidence.read_bytes()
+    binding, covered = tuples.unpack(authentic_scope)
+    target.db[target.key("independent-scope")] = authentic_scope
     assert public_recovery_view(target, media) == ({}, set())
-    target.db[target.key("independent-scope")] = evidence.read_bytes()
-    assert public_recovery_view(target, media) == ({"unaffected": UNAFFECTED_BYTES}, {"offline"})
+
+    # The authorized digest models a separate retained evidence channel. Even
+    # a digest matching the wrong checkpoint must not authorize these rows.
+    stale_scope = tuples.pack(((RUN, checkpoint - 1, END, LOST_TAIL), covered))
+    target.db[target.key("independent-scope")] = stale_scope
+    target.db[target.key("independent-scope-digest")] = tuples.pack((loss, digest(stale_scope)))
+    assert public_recovery_view(target, media) == ({}, set())
+    conflicting = tuples.pack((binding, (*covered, covered[0])))
+    target.db[target.key("independent-scope")] = conflicting
+    target.db[target.key("independent-scope-digest")] = tuples.pack((loss, digest(conflicting)))
+    assert public_recovery_view(target, media) == ({}, set())
+    target.db[target.key("independent-scope-digest")] = tuples.pack((loss, evidence_digest))
+    target.db[target.key("independent-scope")] = tuples.pack(
+        (binding, tuple((name, location, content, b"ONLINE") for name, location, content, _ in covered)))
+    assert public_recovery_view(target, media) == ({}, set())
+    target.db[target.key("independent-scope")] = authentic_scope
+    expected_view = ({"unaffected": UNAFFECTED_BYTES}, {"offline"})
+    assert public_recovery_view(target, media) == expected_view
+
+    # A surviving or reappearing file cannot change the attested offline
+    # classification, even when the stale bytes pass full SHA-256 validation.
+    persist(media / MEDIA_NAMES[b"offline/2"], OFFLINE_BYTES)
+    assert "offline" in verified_bytes(target, media, {"offline"})
+    assert public_recovery_view(target, media) == expected_view
+
+    for key in ("unresolved-source-suffix", "recovery-source-status"):
+        tr = target.transaction()
+        del tr[target.key(key)]
+        assert recovery_visibility(target, tr) == (set(), {})
+        tr.cancel()
+
+    # A partial restored authority without either cursor or the required
+    # boundary must not confuse matching absent values with a complete prefix.
+    tr = target.transaction()
+    for key in ("required-end", "cursor", "confirmed", "unresolved-source-suffix"):
+        del tr[target.key(key)]
+    tr[target.key("recovery-source-status")] = PREFIX_ONLY
+    assert recovery_visibility(target, tr) == (set(), {})
+    tr.cancel()
     assert target.db[target.key("version", "offline")] == b"LIVE"
     assert target.db[target.key("version", "survivor")] == b"LIVE"
     assert tuple(target.db[target.key(key)] for key in ("cursor", "confirmed", "mode")) == baseline
 
-    # Populate every pre-existing unlock prerequisite to distinguish the
-    # lost-delete fence from unrelated readiness failures.
+    # Administrative markers and a verified surviving replica cannot
+    # clear the unresolved loss or promote local-only Staging.
     tr = target.transaction()
     for prerequisite in ("old-incarnation-fenced", "policy", "approval"):
         tr[target.key(prerequisite)] = b"verified"
-    tr[target.key("location", "staging-only")] = b"safe/extra"
-    for location in (b"cold/7", b"safe/extra"):
-        tr[target.key("external-media-proof", location)] = b"verified"
-        tr[target.key("verified-generation", location)] = b"7"
+    tr[target.key("external-media-proof", b"cold/7")] = b"verified"
+    tr[target.key("verified-generation", b"cold/7")] = b"7"
     commit(tr)
     assert prepare_unlock(target) is None
     assert public_recovery_view(target, media) == ({"unaffected": UNAFFECTED_BYTES}, {"offline"})
@@ -429,7 +495,8 @@ def verify_lost_tail(source, target, checkpoint, media, evidence, delete_version
           f"offsite confirmed/applied={END}, acknowledged delete={LOST_TAIL} "
           f"(source FDB commit version {delete_version}) absent; "
           "valid old bytes denied globally, then only reconciled unaffected bytes exposed; "
-          "offline stayed LIVE/OFFLINE and write unlock remained blocked", flush=True)
+          "unpinned, changed, duplicate or stale scope denied; absent watermarks or missing loss markers denied; "
+          "valid reappearing offline bytes denied and write unlock remained blocked", flush=True)
 
 
 def exercise(release, tools, work):
@@ -497,11 +564,14 @@ def exercise(release, tools, work):
                                    route, verified["survivor"][1])
             for position in (b"old/1", route):
                 assert (offsite / MEDIA_NAMES[position]).read_bytes() == SURVIVOR_BYTES
-            evidence, deletion = record_lost_tail(source, work, checkpoint, versions[-1])
+            evidence, evidence_digest, deletion = record_lost_tail(source, work, checkpoint, versions[-1])
             observed.append(deletion)
         # The disaster cutover publishes the quarantine before probing source
         # reachability or considering any restored bytes for public reads.
-        target_db[target.key("unresolved-source-suffix")] = tuples.pack((RUN, checkpoint, END, LOST_TAIL))
+        quarantine = target.transaction()
+        quarantine[target.key("recovery-source-status")] = SOURCE_LOST
+        quarantine[target.key("unresolved-source-suffix")] = tuples.pack((RUN, checkpoint, END, LOST_TAIL))
+        commit(quarantine)
         stop_requested = time.monotonic_ns()
         source_server.terminate()
         source_server.wait(timeout=10)
@@ -509,7 +579,7 @@ def exercise(release, tools, work):
         print_time_rpo(observed, cut, gap_points, complete_points)
         unavailable_media = work / "offline.bundle"
         (offsite / MEDIA_NAMES[b"offline/2"]).rename(unavailable_media)
-        verify_lost_tail(source, target, checkpoint, offsite, evidence, deletion.version)
+        verify_lost_tail(source, target, checkpoint, offsite, evidence, evidence_digest, deletion.version)
         assert unavailable_media.read_bytes() == OFFLINE_BYTES
 
 

@@ -12,6 +12,9 @@ from tests.poc_recovery.replay_probe import Batch, Event, batch_digest, confirme
 
 READONLY = b"RECOVERY_READONLY"
 READY = b"WRITABLE_TEST_SCOPE"
+MAINTENANCE = b"MAINTENANCE"
+PREFIX_ONLY = b"VERIFY_KNOWN_PREFIX"
+SOURCE_LOST = b"ISOLATED_AFTER_SOURCE_LOSS"
 CHECKPOINT = 10
 END = 18
 
@@ -123,7 +126,9 @@ def prepare_apply(fixture, event, previous, pages):
 
 def prepare_unlock(fixture):
     tr = fixture.transaction()
-    if tr[fixture.key("unresolved-source-suffix")].value is not None:
+    if (tr[fixture.key("mode")].value != READONLY or
+            tr[fixture.key("recovery-source-status")].value != PREFIX_ONLY or
+            tr[fixture.key("unresolved-source-suffix")].value is not None):
         return None
     for key in ("cursor", "confirmed"):
         if tr[fixture.key(key)].value != tuples.pack((END,)):
@@ -134,14 +139,36 @@ def prepare_unlock(fixture):
     entries = tuples.range(fixture.prefix + ("format-intent",))
     if list(tr.get_range(entries.start, entries.stop, limit=1)):
         return None
+    generation = tr[fixture.key("volume", "cold")].value
+    if not generation:
+        return None
     for version in ("survivor", "staging-only"):
         location = tr[fixture.key("location", version)].value
         if not location or tr[fixture.key("external-media-proof", location)].value != b"verified":
             return None
-        if tr[fixture.key("volume", "cold")].value != tr[fixture.key("verified-generation", location)].value:
+        if generation != tr[fixture.key("verified-generation", location)].value:
             return None
-    assert tr[fixture.key("mode")].value == READONLY
     tr[fixture.key("mode")] = READY
+    return tr
+
+
+def prepare_scoped_repair(fixture, version, original, replacement):
+    tr = fixture.transaction()
+    scope = tuples.pack((version, original, replacement))
+    generation = tr[fixture.key("volume", "cold")].value
+    if (tr[fixture.key("mode")].value != MAINTENANCE or
+            tr[fixture.key("repair-scope")].value != scope or
+            tr[fixture.key("approval")].value != b"verified" or
+            tr[fixture.key("recovery-source-status")].value != PREFIX_ONLY or
+            tr[fixture.key("unresolved-source-suffix")].value is not None or
+            tr[fixture.key("version", version)].value != b"LIVE" or
+            tr[fixture.key("location", version)].value != original or
+            tr[fixture.key("external-media-proof", replacement)].value != b"verified" or
+            not generation or tr[fixture.key("verified-generation", replacement)].value != generation):
+        return None
+    tr[fixture.key("location", version)] = replacement
+    tr[fixture.key("mode")] = READONLY
+    del tr[fixture.key("repair-scope")]
     return tr
 
 
@@ -175,6 +202,7 @@ def exercise(source_db, restored_db):
     tr[restored.key("checkpoint-read-version")] = tuples.pack((read_version,))
     tr[restored.key("cursor")] = tuples.pack((CHECKPOINT,))
     tr[restored.key("mode")] = READONLY
+    tr[restored.key("recovery-source-status")] = PREFIX_ONLY
     for path, expected in snapshot.items():
         value = checkpoint[source.key(*path)].value
         assert value == expected
@@ -239,10 +267,35 @@ def exercise(source_db, restored_db):
     restored_db[restored.key("verified-generation", b"cold/7")] = b"7"
     assert prepare_unlock(restored) is None  # Logical recovery alone did not protect Staging bytes.
     ev = restored.transaction()
-    ev[restored.key("location", "staging-only")] = b"cold-copy/7"
     ev[restored.key("external-media-proof", b"cold-copy/7")] = b"verified"
     ev[restored.key("verified-generation", b"cold-copy/7")] = b"7"
     commit(ev)
+    original = b"local-staging"
+    replacement = b"cold-copy/7"
+    assert prepare_scoped_repair(restored, "staging-only", original, replacement) is None
+    ev = restored.transaction()
+    assert ev[restored.key("approval")].value == b"verified"
+    assert ev[restored.key("mode")].value == READONLY
+    ev[restored.key("mode")] = MAINTENANCE
+    ev[restored.key("repair-scope")] = tuples.pack(("staging-only", original, replacement))
+    commit(ev)
+    assert prepare_unlock(restored) is None
+    assert prepare_scoped_repair(restored, "survivor", b"cold/7", replacement) is None
+    commit(prepare_scoped_repair(restored, "staging-only", original, replacement))
+    assert restored_db[restored.key("mode")] == READONLY
+
+    before_cut = prepare_unlock(restored)
+    assert before_cut is not None
+    restored_db.clear(restored.key("volume", "cold"))
+    expect_conflict(before_cut)
+    assert prepare_unlock(restored) is None
+    restored_db[restored.key("volume", "cold")] = b"7"
+    before_cut = prepare_unlock(restored)
+    restored_db[restored.key("recovery-source-status")] = SOURCE_LOST
+    expect_conflict(before_cut)
+    assert restored_db[restored.key("unresolved-source-suffix")] is None
+    assert prepare_unlock(restored) is None
+    restored_db[restored.key("recovery-source-status")] = PREFIX_ONLY
     stale = prepare_unlock(restored)
     restored_db[restored.key("approval")] = b"revoked"
     expect_conflict(stale)
@@ -251,7 +304,8 @@ def exercise(source_db, restored_db):
     commit(prepare_unlock(restored))
     assert restored_db[restored.key("mode")] == READY
     print(f"CR4-003 checkpoint rv={read_version}; incomplete logical watermark=15; final=18; "
-          "no resurrection, migration and format generations verified, Staging-only and stale approval blocked")
+          "no resurrection, migration and format generations verified, scoped maintenance returned to readonly; "
+          "lost-source authority and stale approval blocked")
 
 
 def main():
