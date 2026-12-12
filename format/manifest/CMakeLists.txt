@@ -18,4 +18,8 @@ if(BUILD_TESTING)
            COMMAND cryovault-manifest-inspect "${CMAKE_CURRENT_SOURCE_DIR}/testdata/v1-page.json")
   set_tests_properties(inspect-candidate-manifest PROPERTIES
     PASS_REGULAR_EXPRESSION "version=1 bundle=bundle-A attempt=attempt-B volume=volume-C generation=7 page=9 first_member=12 members=2")
+  add_test(NAME inspect-candidate-continuation
+           COMMAND cryovault-manifest-inspect "${CMAKE_CURRENT_SOURCE_DIR}/testdata/v1-page-next.json")
+  set_tests_properties(inspect-candidate-continuation PROPERTIES
+    PASS_REGULAR_EXPRESSION "version=1 bundle=bundle-A attempt=attempt-B volume=volume-C generation=7 page=10 first_member=14 members=1")
 endif()
