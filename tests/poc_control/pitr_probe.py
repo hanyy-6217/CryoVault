@@ -85,7 +85,9 @@ def exercise(primary, db):
     assert advanced == "1\t17\tbigint"
     live_policy = snapshot(primary)
     primary.sql("SELECT pg_switch_wal();")
-    wait_for(lambda: tool(primary, "test", "-s", f"{ARCHIVE}/{wal}", check=False).returncode == 0)
+    wait_for(lambda: primary.sql("SELECT COALESCE(last_archived_wal >= :'wal', FALSE) FROM pg_stat_archiver;",
+                                 wal=wal) == ["t"])
+    tool(primary, "test", "-s", f"{ARCHIVE}/{wal}")
 
     configure_recovery(primary, MISSING, "false")
     try:
@@ -103,7 +105,8 @@ def exercise(primary, db):
         assert recovered.sql("SELECT pg_is_in_recovery();") == ["t"]
         assert catalogue(recovered) == prior_rows and snapshot(recovered) == prior_policy
         log = tool(primary, "cat", f"{RESTORED}.log").stdout
-        assert f'restored log file "{wal}" from archive' in log and TARGET in log, log
+        assert f'restored log file "{wal}" from archive' in log
+        assert f'recovery stopping at restore point "{TARGET}"' in log, log
         for sql, code in (("UPDATE desired SET generation=999;", "25006"),
                           ("SET transaction_read_only=off;", "0A000")):
             try:
