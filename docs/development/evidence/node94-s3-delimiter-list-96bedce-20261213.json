@@ -1,0 +1,46 @@
+{
+  "module": "CV-014",
+  "source_commit": "96bedcead407f3c84179aa6b6be014ea0afbe1a7",
+  "probe_sha256": "4593847b47b030d83888f1536738a18f6978e915715c0e7498e5e45ace05c7ba",
+  "baseline": {
+    "commit": "92aa4b8",
+    "signed_delimiter_result": "InvalidArgument"
+  },
+  "environment": {
+    "node": "node94",
+    "start_utc": "2026-12-12T18:38:01Z",
+    "foundationdb": "7.4.8",
+    "botocore": "1.42.20",
+    "scope": "isolated gateway and loopback FDB",
+    "workdir": "/home/.cv-s3-list.e7Ot4jC2"
+  },
+  "checks": {
+    "mixed_groups_and_keys": true,
+    "objects_under_single_group": 72,
+    "pages": 3,
+    "max_entries_per_page": 2,
+    "inserted_child_remained_grouped": true,
+    "inserted_following_key_visible": true,
+    "prefix_and_delimiter_mismatch_rejected": true,
+    "legacy_flat_cursor_accepted": true,
+    "utf8_explicit_url_encoding": true,
+    "multi_character_delimiter": true
+  },
+  "runs": [
+    {
+      "module": "tests.poc_s3.multipart",
+      "exit_code_node94": 0,
+      "exit_code_development": 0,
+      "log_sha256": "f4866efe82d4c389ee29257529081d1e1cddb843ee926d629c9a1ea7ed275357"
+    },
+    {
+      "module": "tests.poc_s3.multipart_recovery",
+      "exit_code_node94": 0,
+      "native_1021_from_120_attempts": {
+        "committed": 20,
+        "missing": 3
+      },
+      "log_sha256": "363d01b25a44dfb9c3dd6504ae459e4f35f61843046e539be6ab9f092a624adb"
+    }
+  ]
+}

@@ -6,14 +6,15 @@ from hashlib import md5, sha256
 from pathlib import Path
 import secrets
 import tempfile
+from unittest.mock import patch
 from urllib.parse import parse_qs
 
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc4.fdb_probe import commit, expect_conflict, local_cluster
+from tests.poc4.fdb_probe import CONFLICT, commit, expect_conflict, local_cluster
 from tests.poc_s3.acceptance import expect_error, sdk
-from tests.poc_s3.s3_flow import BUCKET, Flow, Handler, S3Error, gateway
+from tests.poc_s3.s3_flow import BUCKET, Flow, Handler, S3Error, gateway, matches_etag
 
 DATA = b"DATA"
 MARKER = b"MARKER"
@@ -21,11 +22,62 @@ RETIRED = b"RETIRED"
 SOURCES = ("staging", "tape")
 
 
+def content_etag(body):
+    return '"' + md5(body, usedforsecurity=False).hexdigest() + '"'
+
+
 class VersionFlow(Flow):
     def add(self, name, body=None):
         tr = self.transaction()
         version = self.add_entry(tr, name, body)
         commit(tr)
+        return version
+
+    def check_put_conditions(self, tr, name, if_match, create_only):
+        head = tr[self.key("head", name)].value
+        current = False
+        if head is not None:
+            version = head.decode()
+            raw = tr[self.key("version", name, version)].value
+            if raw is None:
+                raise S3Error(503, "ServiceUnavailable")
+            state, _, blob = tuples.unpack(raw)
+            if state not in (DATA, MARKER):
+                raise S3Error(503, "ServiceUnavailable")
+            current = state == DATA
+        if if_match:
+            if not current:
+                raise S3Error(404, "NoSuchKey")
+            stored = tr[self.key("etag", name, version)].value
+            if stored is None:
+                # Older versions of the isolated fixture only stored payload metadata.
+                body = tr[self.key("body", blob)].value
+                if body is None or sha256(body).hexdigest() != blob:
+                    raise S3Error(503, "ServiceUnavailable")
+                tag = content_etag(body)
+            else:
+                tag = stored.decode()
+            if not matches_etag(if_match, tag):
+                raise S3Error(412, "PreconditionFailed")
+        if create_only and current:
+            raise S3Error(412, "PreconditionFailed")
+
+    def prepare_conditional_put(self, name, body, if_match, create_only):
+        tr = self.transaction()
+        self.check_put_conditions(tr, name, if_match, create_only)
+        return tr, self.add_entry(tr, name, body)
+
+    def conditional_put(self, name, body, if_match, create_only):
+        tr, version = self.prepare_conditional_put(name, body, if_match, create_only)
+        try:
+            commit(tr)
+        except fdb.FDBError as error:
+            if error.code != CONFLICT:
+                raise
+            # Report the new current-head precondition, if it changed. A
+            # still-valid condition allows a fresh request, not an implicit retry.
+            self.check_put_conditions(self.transaction(), name, if_match, create_only)
+            raise S3Error(409, "ConditionalRequestConflict") from error
         return version
 
     def add_entry(self, tr, name, body=None):
@@ -38,6 +90,7 @@ class VersionFlow(Flow):
         blob = sha256(body).hexdigest() if body is not None else ""
         tr[self.key("version", name, version)] = tuples.pack((DATA if blob else MARKER, seq, blob))
         if blob:
+            tr[self.key("etag", name, version)] = content_etag(body).encode()
             tr[self.key("body", blob)] = body
             for source in SOURCES:
                 guard = self.key("source", source, blob)
@@ -180,8 +233,15 @@ class VersionHandler(Handler):
             raise S3Error(400, "InvalidArgument")
         version = params.get("versionId", [None])[0]
         if self.command == "PUT" and version is None:
-            self.reply(200, headers={"x-amz-version-id": flow.add(name, body),
-                                     "ETag": '"' + md5(body, usedforsecurity=False).hexdigest() + '"'})
+            if_match = self.headers.get_all("If-Match", [])
+            if_none_match = [value.strip() for value in self.headers.get_all("If-None-Match", [])]
+            if if_none_match and if_none_match != ["*"]:
+                raise S3Error(400, "InvalidArgument")
+            if if_match or if_none_match:
+                created = flow.conditional_put(name, body, if_match, bool(if_none_match))
+            else:
+                created = flow.add(name, body)
+            self.reply(200, headers={"x-amz-version-id": created, "ETag": content_etag(body)})
         elif self.command == "DELETE":
             if version is None:
                 marker = flow.add(name)
@@ -203,12 +263,71 @@ class VersionHandler(Handler):
                 code = b"MethodNotAllowed" if version else b"NoSuchKey"
                 self.reply(405 if version else 404, b"<Error><Code>" + code + b"</Code></Error>", headers)
             else:
-                headers["ETag"] = '"' + md5(payload, usedforsecurity=False).hexdigest() + '"'
+                headers["ETag"] = content_etag(payload)
                 if self.command == "HEAD":
                     headers["Content-Length"] = str(len(payload))
                 self.reply(200, payload, headers)
         else:
             raise S3Error(405, "MethodNotAllowed")
+
+
+def exercise_conditional_writes(flow, client):
+    name = "conditional version acceptance"
+    key = {"Bucket": BUCKET, "Key": name}
+    rejected = b"rejected conditional payload"
+    expect_error("NoSuchKey", lambda: client.put_object(**key, Body=rejected, IfMatch='"stale"'))
+    first = client.put_object(**key, Body=b"initial", IfNoneMatch="*")
+    expect_error("PreconditionFailed", lambda: client.put_object(**key, Body=rejected, IfNoneMatch="*"))
+    expect_error("PreconditionFailed", lambda: client.put_object(**key, Body=rejected, IfMatch='"stale"'))
+    assert client.head_object(**key)["VersionId"] == first["VersionId"]
+    assert flow.database[flow.key("body", sha256(rejected).hexdigest())] is None
+    # Current tags are carried by metadata, including for earlier fixtures
+    # whose tags must be derived from the original immutable payload.
+    del flow.database[flow.key("etag", name, first["VersionId"])]
+    second = client.put_object(**key, Body=b"conditional overwrite", IfMatch=first["ETag"])
+    assert second["VersionId"] == "2"
+
+    pending, _ = flow.prepare_conditional_put(name, rejected, [second["ETag"]], False)
+    marker = client.delete_object(**key)
+    expect_conflict(pending)
+    expect_error("NoSuchKey", lambda: client.put_object(**key, Body=rejected, IfMatch=second["ETag"]))
+    assert client.head_object(**key, VersionId=second["VersionId"])["ETag"] == second["ETag"]
+    for source in SOURCES:
+        old_blob = sha256(b"conditional overwrite").hexdigest()
+        assert flow.database[flow.key("ref", source, old_blob, name, second["VersionId"])] == b"LIVE"
+    winner = client.put_object(**key, Body=b"new after marker", IfNoneMatch="*")
+    assert (marker["VersionId"], winner["VersionId"]) == ("3", "4")
+    assert client.head_object(**key)["VersionId"] == winner["VersionId"]
+
+    race_key = {"Bucket": BUCKET, "Key": "conditional create race"}
+    contender, _ = flow.prepare_conditional_put(race_key["Key"], rejected, [], True)
+    won = client.put_object(**race_key, Body=b"first winner", IfNoneMatch="*")
+    expect_conflict(contender)
+    expect_error("PreconditionFailed", lambda: client.put_object(**race_key, Body=rejected, IfNoneMatch="*"))
+    assert won["VersionId"] == "1"
+    assert flow.database[flow.key("body", sha256(rejected).hexdigest())] is None
+
+    # A new data version wins the same conflict with an in-flight If-Match.
+    pending, _ = flow.prepare_conditional_put(name, rejected, [winner["ETag"]], False)
+    replacement = client.put_object(**key, Body=b"latest", IfMatch=winner["ETag"])
+    expect_conflict(pending)
+    expect_error("PreconditionFailed", lambda: client.put_object(**key, Body=rejected, IfMatch=winner["ETag"]))
+    assert replacement["VersionId"] == "5" and client.head_object(**key)["VersionId"] == "5"
+
+    prepare = flow.prepare_conditional_put
+
+    def replace_with_same_etag(*args):
+        contender = prepare(*args)
+        flow.add(name, b"latest")
+        return contender
+
+    with patch.object(flow, "prepare_conditional_put", side_effect=replace_with_same_etag):
+        expect_error("ConditionalRequestConflict",
+                     lambda: client.put_object(**key, Body=rejected, IfMatch=replacement["ETag"]))
+    assert client.head_object(**key)["VersionId"] == "6"
+    assert flow.database[flow.key("body", sha256(rejected).hexdigest())] is None
+    print("CV-014 signed conditional PUT: absent, stale, and current ETags; create after marker; "
+          "four native conflicts including signed 409; previous version references preserved", flush=True)
 
 
 def exercise(db, root):
@@ -248,6 +367,7 @@ def exercise(db, root):
         expect_conflict(stale_delete)
         assert client.delete_object(**key, VersionId=v2)["VersionId"] == v2
         assert client.head_object(**key)["VersionId"] == replacement
+        exercise_conditional_writes(flow, client)
 
     for source in SOURCES:
         dependency = flow.key("dependency", source, blob, "checkpoint")
