@@ -61,7 +61,7 @@ func hookSettlementSync(b *Budget, atSettlement func(*os.File) error) {
 	}
 }
 
-func checkReplacedSnapshot(t *testing.T, dir string, req Request, receipt Blob) {
+func readLedgerTestSnapshot(t *testing.T, dir string) budgetSnapshot {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, ledgerName))
 	if err != nil {
@@ -71,6 +71,12 @@ func checkReplacedSnapshot(t *testing.T, dir string, req Request, receipt Blob) 
 	if err := json.Unmarshal(data, &snapshot); err != nil {
 		t.Fatal(err)
 	}
+	return snapshot
+}
+
+func checkReplacedSnapshot(t *testing.T, dir string, req Request, receipt Blob) {
+	t.Helper()
+	snapshot := readLedgerTestSnapshot(t, dir)
 	want := ledgerRecord{Request: req, Receipt: receipt, Started: true, Staged: true}
 	if got := snapshot.Reservations[req.ID]; got != want {
 		t.Fatalf("new name did not reference settled snapshot: got %+v, want %+v", got, want)
@@ -130,9 +136,20 @@ func TestDurableBudgetAfterRenameSyncError(t *testing.T) {
 
 func TestDurableBudgetSIGKILLAfterRenameBeforeSync(t *testing.T) {
 	dir := t.TempDir()
+	child := startLedgerSyncChild(t, dir, "TestLedgerSettlementSyncHelper", settlementReached)
+	cfg := syncTestConfig()
+	receipt := syncTestReceipt()
+	req := Request{ID: "settle", Tenant: "recall", Class: Recall, Bytes: 30}
+	checkReplacedSnapshot(t, dir, req, receipt)
+	killLedgerSyncChild(t, child)
+	checkResyncedBudget(t, dir, cfg, req, receipt)
+}
+
+func startLedgerSyncChild(t *testing.T, dir, testName, expected string) *exec.Cmd {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLedgerSettlementSyncHelper$")
+	t.Cleanup(cancel)
+	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+testName+"$")
 	child.Env = append(os.Environ(), syncTestDirectory+"="+dir)
 	child.Stderr = os.Stderr
 	output, err := child.StdoutPipe()
@@ -149,13 +166,14 @@ func TestDurableBudgetSIGKILLAfterRenameBeforeSync(t *testing.T) {
 		cancel()
 		_ = child.Wait()
 	})
-	if line, err := bufio.NewReader(output).ReadString('\n'); line != settlementReached || err != nil {
+	if line, err := bufio.NewReader(output).ReadString('\n'); line != expected || err != nil {
 		t.Fatalf("child did not reach the post-rename barrier: %q, %v", line, err)
 	}
-	cfg := syncTestConfig()
-	receipt := syncTestReceipt()
-	req := Request{ID: "settle", Tenant: "recall", Class: Recall, Bytes: 30}
-	checkReplacedSnapshot(t, dir, req, receipt)
+	return child
+}
+
+func killLedgerSyncChild(t *testing.T, child *exec.Cmd) {
+	t.Helper()
 	if err := child.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +181,15 @@ func TestDurableBudgetSIGKILLAfterRenameBeforeSync(t *testing.T) {
 	if err := child.Wait(); !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
 		t.Fatalf("child did not terminate by SIGKILL: %v", err)
 	}
-	checkResyncedBudget(t, dir, cfg, req, receipt)
+}
+
+func holdLedgerSyncChild(t *testing.T, status string) error {
+	t.Helper()
+	fmt.Print(status)
+	var hold [1]byte
+	_, err := os.Stdin.Read(hold[:])
+	t.Fatalf("crash barrier unexpectedly returned before SIGKILL: %v", err)
+	return err
 }
 
 func TestLedgerSettlementSyncHelper(t *testing.T) {
@@ -173,11 +199,7 @@ func TestLedgerSettlementSyncHelper(t *testing.T) {
 	}
 	b, _, req, receipt := syncTestOwner(t, dir)
 	hookSettlementSync(b, func(*os.File) error {
-		fmt.Print(settlementReached)
-		var hold [1]byte
-		_, err := os.Stdin.Read(hold[:])
-		t.Fatalf("crash barrier unexpectedly returned before SIGKILL: %v", err)
-		return err
+		return holdLedgerSyncChild(t, settlementReached)
 	})
 	got, err := b.StageVerified(req.ID, strings.NewReader("abc"), receipt)
 	t.Fatalf("settlement returned before SIGKILL: %+v, %v", got, err)

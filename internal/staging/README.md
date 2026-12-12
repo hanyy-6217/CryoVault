@@ -33,3 +33,6 @@ After `OpenDurableBudget`, a quiescent owner can call `InspectDirectory` to list
 
 
 Run `tests/staging/native-enospc.sh` to verify native Linux capacity failures on a 1 MiB tmpfs created in a private user and mount namespace. The payload test exhausts the backing filesystem after reserving 2 MiB of logical budget. Reopening retains the full uncertain reservation, preserves the existing receipt and permits an independent small write after candidate cleanup. The ledger test exhausts the same filesystem to exercise admission persistence. Reopening preserves the prior charge and permits the failed operation ID to be admitted when space is available. The runner requires Linux user namespaces, unshare, mount and Go race support.
+
+
+Run `go test -race ./internal/staging -run '^TestDurableBudgetRetainsReleasedIDAfterOwnerLoss$'` for the local release handoff. A second owner verifies an isolated short-write fixture has no remaining candidate or published blob, records the release and is killed after snapshot replacement before directory sync. Successive owners recover and replay the release, preserve the closed operation ID, reuse its capacity and tenant slot for a new ID, and verify both live receipts. The previous owner cannot mutate the ledger after relinquishing ownership.
