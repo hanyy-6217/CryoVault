@@ -1,0 +1,81 @@
+{
+  "acceptance": [
+    "CV-008",
+    "CV-010",
+    "AT-014",
+    "AT-021",
+    "AT-054"
+  ],
+  "environment": "node94; isolated FoundationDB 7.4.8, signed loopback gateway, native local Go durable budget, directory-backed media",
+  "source_commit": "f73f6119fa6b62a76f3df353421da862f4fd816c",
+  "source_sha256": {
+    "internal/staging/budget.go": "fc31c8cf01612b211480b089711517381835341e17f735f5634e8ba003c910a3",
+    "tests/poc_s3/budget_bridge/main.go": "da66b94aff75de7862ef833ac54292e4cb039f0816161a13656218bac0ae3aed",
+    "tests/poc_s3/restore_pressure.py": "ef093d60c65d02e1e29ad531e59c1d28f29abe2e7a8c1eb659cb19a6c46c2a78",
+    "tests/poc_s3/staging_pressure.py": "a8cf18ec580977804c1b9edb923893c114df2f6be213e3fb6474d83dbc61a54b",
+    "tests/poc_s3/restore_budget_recovery.py": "5a81a7d1606a6cba0bbbee8f3b7fbfa95dbedb6d25e3beb4dc7921b7b28f7ba5"
+  },
+  "budget_bridge_sha256": "916eda699246ed0e054701d232c50b7dbb1145aebe3a3d437a7b1e4f3eacf215",
+  "run_directory": "/var/tmp/cv-recall-ledger-recovery.jEKkhfJ3",
+  "started_at_utc": "2026-12-12T19:50:47Z",
+  "finished_at_utc": "2026-12-12T19:51:58Z",
+  "commands": [
+    "python3.11 -u -m tests.poc_s3.restore_budget_recovery /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb ./bridge",
+    "python3.11 -u -m tests.poc_s3.restore_pressure /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb ./bridge"
+  ],
+  "complete_restart_rounds": 6,
+  "case_results": [
+    {
+      "budget_owner_signal": "SIGKILL",
+      "child_exit_code": 71,
+      "damaged": false,
+      "exit_at": "admitted",
+      "foreign_receipt": false,
+      "media_reads_on_restart": 1,
+      "recall_charge": 22,
+      "recovery_charge": 20,
+      "result": "READY"
+    },
+    {
+      "budget_owner_signal": "SIGKILL",
+      "child_exit_code": 72,
+      "damaged": false,
+      "exit_at": "staged",
+      "foreign_receipt": false,
+      "media_reads_on_restart": 0,
+      "recall_charge": 22,
+      "recovery_charge": 20,
+      "result": "READY"
+    },
+    {
+      "budget_owner_signal": "SIGKILL",
+      "child_exit_code": 72,
+      "damaged": true,
+      "exit_at": "staged",
+      "foreign_receipt": false,
+      "media_reads_on_restart": 0,
+      "recall_charge": 22,
+      "recovery_charge": 20,
+      "result": "FAILED"
+    },
+    {
+      "budget_owner_signal": "SIGKILL",
+      "child_exit_code": 71,
+      "damaged": false,
+      "exit_at": "admitted",
+      "foreign_receipt": true,
+      "media_reads_on_restart": 1,
+      "recall_charge": 44,
+      "recovery_charge": 20,
+      "result": "READY"
+    }
+  ],
+  "sha256_of_each_restart_log": "c1b00c6c5df3796ed3a970e4dd43f2f016e2855ab80f4ccbf834e17b34db29e3",
+  "pressure_exit_code": 0,
+  "pressure_log_sha256": "e308585a9b856519ad18a0fbbb8f9ffd6868b86ba90206b9187f898ddab52fb0",
+  "baseline": {
+    "commit": "6bf99b0ede52bcc881394f6d1c7216497c62b8f9",
+    "run_directory": "/var/tmp/cv-recall-ledger-baseline.ioUT0405",
+    "result": "after both exits, the older gateway attempted a new media read despite its settled receipt"
+  }
+}
