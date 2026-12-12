@@ -95,11 +95,25 @@ func TestEtcdWorkerRegistrationFencesScopedHalt(t *testing.T) {
 		}
 	}
 	ack(ctx, replacement)
+	observed, err := store.Inspect(ctx, command.ID)
+	if err != nil || len(observed.Sessions) != 2 || observed.State.Mode != HaltImmediate ||
+		observed.Sessions[0].Worker != old || observed.Sessions[0].Acknowledgment != nil ||
+		observed.Sessions[1].Acknowledgment == nil || observed.Sessions[1].Acknowledgment.Worker != replacement {
+		t.Fatalf("partial live acknowledgments were not reflected accurately: %+v, %v", observed, err)
+	}
 	if _, err := store.FinalizeHalt(ctx, command.ID, accepted.State.Fence); !errors.Is(err, ErrDenied) {
 		t.Fatalf("new session acknowledgement substituted for old session: %v", err)
 	}
 	ack(ctx, old)
 	if result, err := store.FinalizeHalt(ctx, command.ID, accepted.State.Fence); err != nil || result.Mode != Halted {
 		t.Fatalf("fully acknowledged stop did not finalize: %+v, %v", result, err)
+	}
+	observed, err = store.Inspect(ctx, command.ID)
+	if err != nil || observed.State.Mode != Halted || len(observed.Sessions) != 2 ||
+		observed.Sessions[0].Acknowledgment == nil || observed.Sessions[1].Acknowledgment == nil {
+		t.Fatalf("completed stop evidence was not reflected accurately: %+v, %v", observed, err)
+	}
+	if _, err := store.Inspect(ctx, "unknown-stop-id"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("unknown stop ID returned valid evidence: %v", err)
 	}
 }

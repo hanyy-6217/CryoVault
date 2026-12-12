@@ -14,7 +14,7 @@ import (
 	"cryovault/internal/workerclient"
 )
 
-const usage = "Usage: cryovaultctl drive list | cryovaultctl inventory [--tape-socket PATH --changer-socket PATH] | cryovaultctl topology reconcile < topology.json | cryovaultctl device compare < binding.json | cryovaultctl manifest verify PAGE... < evidence.json | cryovaultctl manifest verify-extents --segment-dir DIR [--max-bytes N] PAGE... < evidence.json"
+const usage = "Usage: cryovaultctl drive list | cryovaultctl inventory [--tape-socket PATH --changer-socket PATH] | cryovaultctl topology reconcile < topology.json | cryovaultctl device compare < binding.json | cryovaultctl manifest verify PAGE... < evidence.json | cryovaultctl manifest verify-extents --segment-dir DIR [--max-bytes N] PAGE... < evidence.json | cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID]"
 
 func main() {
 	args := os.Args[1:]
@@ -35,6 +35,11 @@ func main() {
 		result, err = verifyManifest(os.Stdin, args[2:])
 	case len(args) >= 2 && args[0] == "manifest" && args[1] == "verify-extents":
 		result, err = verifyManifestExtents(os.Stdin, args[2:])
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+	case len(args) >= 2 && args[0] == "safety" && args[1] == "status":
+		result, err = safetyStatus(args[2:])
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
