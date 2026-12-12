@@ -96,7 +96,8 @@ func TestEtcdStateRequiresExplicitEpoch(t *testing.T) {
 	}
 }
 
-func TestEtcdStopRecovery(t *testing.T) {
+func isolatedEtcd(t *testing.T) (context.Context, string, *http.Client, func() func()) {
+	t.Helper()
 	binary := os.Getenv("CRYOVAULT_TEST_ETCD")
 	if binary == "" {
 		t.Skip("set CRYOVAULT_TEST_ETCD to the isolated test etcd executable")
@@ -104,12 +105,8 @@ func TestEtcdStopRecovery(t *testing.T) {
 	dir := t.TempDir()
 	clientAddress, peerAddress := loopbackURL(t), loopbackURL(t)
 	client := &http.Client{Timeout: time.Second}
-	store, err := NewEtcdStops(clientAddress, "integration", client)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	start := func() func() {
 		t.Helper()
 		log, err := os.OpenFile(filepath.Join(dir, "etcd.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -156,6 +153,15 @@ func TestEtcdStopRecovery(t *testing.T) {
 		t.Fatalf("etcd did not become ready: %s", logs)
 		return nil
 	}
+	return ctx, clientAddress, client, start
+}
+
+func TestEtcdStopRecovery(t *testing.T) {
+	ctx, clientAddress, client, start := isolatedEtcd(t)
+	store, err := NewEtcdStops(clientAddress, "integration", client)
+	if err != nil {
+		t.Fatal(err)
+	}
 	stop := start()
 	if _, err := store.ReadSafety(ctx); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("uninitialized store can be read: %v", err)
@@ -169,25 +175,7 @@ func TestEtcdStopRecovery(t *testing.T) {
 		t.Fatalf("fixture bootstrap: %v, %v", response, err)
 	}
 
-	// Deliver the real etcd transaction, then discard its response.
-	faultClient := &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-		repeatableBody, err := req.GetBody()
-		if err != nil {
-			return nil, err
-		}
-		defer repeatableBody.Close()
-		var sent gatewayTxn
-		if err = json.NewDecoder(repeatableBody).Decode(&sent); err != nil {
-			return nil, err
-		}
-		result, err := http.DefaultTransport.RoundTrip(req)
-		if err == nil && len(sent.Compare) != 0 && result.StatusCode == http.StatusOK {
-			result.Body.Close()
-			return nil, errors.New("injected loss after etcd commit")
-		}
-		return result, err
-	})}
-	withLostReply, err := NewEtcdStops(clientAddress, "integration", faultClient)
+	withLostReply, err := NewEtcdStops(clientAddress, "integration", loseCASReply())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,4 +252,25 @@ func TestEtcdStopRecovery(t *testing.T) {
 	if _, err := store.ApplyStop(ctx, request); !errors.Is(err, ErrConflict) {
 		t.Fatalf("accepted obsolete receipt from a prior incarnation: %v", err)
 	}
+}
+
+// Deliver the real etcd transaction, then discard its response.
+func loseCASReply() *http.Client {
+	return &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		repeatableBody, err := req.GetBody()
+		if err != nil {
+			return nil, err
+		}
+		defer repeatableBody.Close()
+		var sent gatewayTxn
+		if err = json.NewDecoder(repeatableBody).Decode(&sent); err != nil {
+			return nil, err
+		}
+		response, err := http.DefaultTransport.RoundTrip(req)
+		if err == nil && len(sent.Compare) != 0 && response.StatusCode == http.StatusOK {
+			response.Body.Close()
+			return nil, errors.New("injected loss after etcd commit")
+		}
+		return response, err
+	})}
 }

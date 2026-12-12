@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -184,15 +185,68 @@ func (s *EtcdStops) ReadSafety(ctx context.Context) (State, error) {
 	return stateFromKV(kvs[0])
 }
 
+func revisionOf(key string, kv gatewayKV) gatewayCompare {
+	revision := kv.Mod
+	if revision == "" {
+		revision = "0"
+	}
+	return gatewayCompare{Target: "MOD", Result: "EQUAL", Key: []byte(key), Mod: revision}
+}
+
+func (s *EtcdStops) putCAS(ctx context.Context, comparisons []gatewayCompare, puts ...gatewayPut) (bool, error) {
+	operations := make([]gatewayOperation, len(puts))
+	for i := range puts {
+		operations[i].Put = &puts[i]
+	}
+	reply, err := s.txn(ctx, gatewayTxn{Compare: comparisons, Success: operations})
+	if err != nil || !reply.Succeeded {
+		return false, err
+	}
+	if len(reply.Responses) != len(puts) {
+		return false, fmt.Errorf("%w: incomplete etcd CAS response", ErrUnavailable)
+	}
+	for _, response := range reply.Responses {
+		if response.Put == nil || response.Range != nil {
+			return false, fmt.Errorf("%w: incomplete etcd CAS response", ErrUnavailable)
+		}
+	}
+	return true, nil
+}
+
+func stopFromKV(kv gatewayKV, id string, current State) (StopResult, error) {
+	var prior StopResult
+	if json.Unmarshal(kv.Value, &prior) != nil {
+		return StopResult{}, fmt.Errorf("%w: invalid stop receipt", ErrUnavailable)
+	}
+	planned, err := PlanStop(State{Fence: prior.Command.Fence, Mode: Running}, prior.Command, nil)
+	if err != nil || planned != prior || prior.Command.ID != id {
+		return StopResult{}, fmt.Errorf("%w: inconsistent stop receipt", ErrUnavailable)
+	}
+	if prior.State.Fence.Incarnation != current.Fence.Incarnation ||
+		prior.State.Fence.Epoch > current.Fence.Epoch {
+		return StopResult{}, ErrConflict
+	}
+	return prior, nil
+}
+
 // ApplyStop CASes the current state and stores a non-leased receipt atomically.
 // A transport error leaves the outcome unknown. Retry with the same command ID.
 func (s *EtcdStops) ApplyStop(ctx context.Context, cmd StopCommand) (StopResult, error) {
+	return s.applyStop(ctx, cmd, nil)
+}
+
+func (s *EtcdStops) applyStop(ctx context.Context, cmd StopCommand, roster []WorkerIdentity) (StopResult, error) {
 	if !etcdIdentity.MatchString(cmd.ID) {
 		return StopResult{}, ErrDenied
 	}
 	stateKey, receiptKey := s.prefix+"state", s.prefix+"commands/"+cmd.ID
+	keys := []string{stateKey, receiptKey}
+	rosterKey := s.rosterKey(cmd.ID)
+	if roster != nil {
+		keys = append(keys, rosterKey)
+	}
 	for attempt := 0; attempt < 3; attempt++ {
-		kvs, err := s.view(ctx, stateKey, receiptKey)
+		kvs, err := s.view(ctx, keys...)
 		if err != nil {
 			return StopResult{}, err
 		}
@@ -201,17 +255,18 @@ func (s *EtcdStops) ApplyStop(ctx context.Context, cmd StopCommand) (StopResult,
 			return StopResult{}, err
 		}
 		if kvs[1].Mod != "" {
-			var prior StopResult
-			if err := json.Unmarshal(kvs[1].Value, &prior); err != nil {
-				return StopResult{}, fmt.Errorf("%w: invalid stop receipt", ErrUnavailable)
+			prior, err := stopFromKV(kvs[1], cmd.ID, current)
+			if err != nil {
+				return StopResult{}, err
 			}
-			planned, err := PlanStop(State{Fence: prior.Command.Fence, Mode: Running}, prior.Command, nil)
-			if err != nil || planned != prior || prior.Command.ID != cmd.ID {
-				return StopResult{}, fmt.Errorf("%w: inconsistent stop receipt", ErrUnavailable)
-			}
-			if prior.State.Fence.Incarnation != current.Fence.Incarnation ||
-				prior.State.Fence.Epoch > current.Fence.Epoch {
-				return StopResult{}, ErrConflict
+			if roster != nil {
+				stored, err := readRoster(kvs[2], prior)
+				if err != nil {
+					return StopResult{}, err
+				}
+				if !slices.Equal(stored.Workers, roster) {
+					return StopResult{}, ErrConflict
+				}
 			}
 			return PlanStop(current, cmd, &prior)
 		}
@@ -221,24 +276,21 @@ func (s *EtcdStops) ApplyStop(ctx context.Context, cmd StopCommand) (StopResult,
 		}
 		state, _ := json.Marshal(result.State)
 		receipt, _ := json.Marshal(result)
-		reply, err := s.txn(ctx, gatewayTxn{
-			Compare: []gatewayCompare{
-				{Target: "MOD", Result: "EQUAL", Key: []byte(stateKey), Mod: kvs[0].Mod},
-				{Target: "MOD", Result: "EQUAL", Key: []byte(receiptKey), Mod: "0"},
-			},
-			Success: []gatewayOperation{
-				{Put: &gatewayPut{Key: []byte(stateKey), Value: state}},
-				{Put: &gatewayPut{Key: []byte(receiptKey), Value: receipt}},
-			},
-		})
+		comparisons := []gatewayCompare{revisionOf(stateKey, kvs[0]), revisionOf(receiptKey, gatewayKV{})}
+		puts := []gatewayPut{{Key: []byte(stateKey), Value: state}, {Key: []byte(receiptKey), Value: receipt}}
+		if roster != nil {
+			if kvs[2].Mod != "" {
+				return StopResult{}, fmt.Errorf("%w: stop roster has no receipt", ErrUnavailable)
+			}
+			scope, _ := json.Marshal(stopRoster{cmd.ID, result.State.Fence, roster})
+			comparisons = append(comparisons, revisionOf(rosterKey, gatewayKV{}))
+			puts = append(puts, gatewayPut{Key: []byte(rosterKey), Value: scope})
+		}
+		ok, err := s.putCAS(ctx, comparisons, puts...)
 		if err != nil {
 			return StopResult{}, err
 		}
-		if reply.Succeeded {
-			if len(reply.Responses) != 2 || reply.Responses[0].Put == nil || reply.Responses[1].Put == nil ||
-				reply.Responses[0].Range != nil || reply.Responses[1].Range != nil {
-				return StopResult{}, fmt.Errorf("%w: incomplete etcd stop CAS response", ErrUnavailable)
-			}
+		if ok {
 			return result, nil
 		}
 	}
