@@ -8,10 +8,12 @@ import shutil
 import socket
 import tempfile
 from threading import Event
+from time import monotonic
 import unittest
 
 from tests.poc_dataplane.mtls_resume import run as run_mtls_resume
 from tests.poc_dataplane.stream import HEADER, MAX_FRAME, Ack, Credits, Frame, Rejected, Spool, receive
+from tests.poc_dataplane.tcp_backpressure import run as run_tcp_backpressure
 from tests.poc_dataplane.tcp_restart import run as run_tcp_restart
 
 IDENTITY = (2, 3, 4, 5, 6, 7)
@@ -165,6 +167,20 @@ class StreamProbe(unittest.TestCase):
                 self.assertFalse(timed_out.is_set())
                 self.assertEqual(old.result(timeout=5), sha256(FIRST).digest())
                 self.assertEqual(writer.digest(), sha256(FIRST + SECOND).digest())
+
+    def test_expired_credit_deadline_does_not_consume_available_window(self):
+        credits = Credits(MAX_FRAME)
+        with self.assertRaisesRegex(TimeoutError, "credit deadline expired"):
+            with credits.reserve(1, deadline=monotonic() - 1):
+                self.fail("expired reservation was admitted")
+        self.assertEqual((credits.used, credits.peak), (0, 0))
+
+    def test_tcp_backpressure_expires_only_the_waiting_flow(self):
+        report = run_tcp_backpressure()
+        self.assertEqual(report["peak_credits"], MAX_FRAME)
+        self.assertEqual(report["payload_bytes_read_on_expiry"], 0)
+        self.assertEqual(report["remaining_credits"], 0)
+        self.assertEqual(report["retry_durable_bytes"], 4096)
 
     def test_slow_receiver_windows_and_cancellation(self):
         credits = Credits(MAX_FRAME)

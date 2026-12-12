@@ -3,9 +3,11 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
+from math import isfinite
 import sqlite3
 import struct
 from threading import Condition, Event
+from time import monotonic
 
 # stream, attempt, copy, owner epoch, stop epoch, volume generation, seq, offset,
 # payload bytes, payload digest
@@ -59,15 +61,20 @@ class Credits:
         self.changed = Condition()
 
     @contextmanager
-    def reserve(self, size):
+    def reserve(self, size, *, deadline=None):
         if not 0 < size <= self.limit:
             raise Rejected("payload exceeds available credit window")
+        if deadline is not None and not isfinite(deadline):
+            raise ValueError("credit deadline must be finite")
         with self.changed:
             if self.used + size > self.limit:
                 self.stalled.set()
-            self.changed.wait_for(lambda: self.stopped or self.used + size <= self.limit)
+            timeout = None if deadline is None else max(0, deadline - monotonic())
+            ready = self.changed.wait_for(lambda: self.stopped or self.used + size <= self.limit, timeout)
             if self.stopped:
                 raise InterruptedError("transport canceled")
+            if not ready or (deadline is not None and monotonic() >= deadline):
+                raise TimeoutError("transport credit deadline expired")
             self.used += size
             self.peak = max(self.peak, self.used)
         try:
@@ -95,14 +102,14 @@ def read_exact(reader, size):
 
 
 @contextmanager
-def receive(reader, identity, credits):
+def receive(reader, identity, credits, *, credit_deadline=None):
     fields = HEADER.unpack(read_exact(reader, HEADER.size))
     binding = fields[:6]
     seq, offset, size, digest = fields[6:]
     if (binding != identity or not 0 < size <= MAX_FRAME or
             seq >= MAX_OFFSET or offset > MAX_OFFSET - size):
         raise Rejected("frame identity, order or size")
-    with credits.reserve(size):
+    with credits.reserve(size, deadline=credit_deadline):
         frame = Frame(binding, seq, offset, read_exact(reader, size), digest)
         frame.validate(identity)
         yield frame, Ack("TRANSPORT", seq, offset + size)
