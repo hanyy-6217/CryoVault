@@ -62,17 +62,18 @@ class Multipart(Flow):
         part = self.key("part", upload, number)
         total_key = self.key("part-bytes", upload)
         previous = self.read_part_snapshot(name, upload, part, total_key, size)
+        candidate = None
         if previous:
             prior_id, prior_size, prior_etag, prior_digest = tuples.unpack(previous)
             if (prior_size, prior_etag, prior_digest) == (size, digest, strong):
                 self.checked_bytes(self.parts / prior_id, {"size": prior_size, "sha256": prior_digest})
-                # The session or part may have changed while the file was read.
-                self.commit_part(name, upload, part, total_key, previous, previous, size)
-                return digest
+                candidate = previous
+        if candidate is None:
+            file_id = secrets.token_hex(16)
+            save_exclusive(self.parts / file_id, data, durable=True)
+            candidate = tuples.pack((file_id, size, digest, strong))
 
-        file_id = secrets.token_hex(16)
-        save_exclusive(self.parts / file_id, data, durable=True)
-        candidate = tuples.pack((file_id, size, digest, strong))
+        # Recheck the original upload and part after the file I/O on every attempt.
         for attempt in range(PART_DB_ATTEMPTS):
             try:
                 self.commit_part(name, upload, part, total_key, previous, candidate, size)
@@ -656,6 +657,19 @@ def exercise(db, root):
             result = s3.upload_part(**recovering, UploadId=recover_upload, PartNumber=1, Body=b"retry")
         assert result["ETag"] == '"' + etag(b"retry") + '"' and attempts.call_count == 3
         assert len(set(flow.parts.iterdir()) - old_files) == 1
+        assert flow.database[flow.key("part-bytes", recover_upload)] == tuples.pack((5,))
+
+        old_files = set(flow.parts.iterdir())
+        part_key = flow.key("part", recover_upload, 1)
+        original_part = flow.database[part_key]
+        injected = [1007, 1020]
+        with (patch.object(flow, "commit_part", side_effect=retry_part) as attempts,
+              patch.object(flow, "read_part_snapshot", wraps=flow.read_part_snapshot) as snapshots):
+            replay = s3.upload_part(**recovering, UploadId=recover_upload, PartNumber=1, Body=b"retry")
+        assert replay["ETag"] == result["ETag"] and attempts.call_count == 3
+        assert snapshots.call_count == 1
+        assert set(flow.parts.iterdir()) == old_files
+        assert flow.database[part_key] == original_part
         assert flow.database[flow.key("part-bytes", recover_upload)] == tuples.pack((5,))
 
         changing = {"Bucket": BUCKET, "Key": "test/part-replaced-during-assembly"}
