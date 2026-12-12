@@ -1,0 +1,335 @@
+"""P4-14 receipt delivery and trim boundaries on two disposable FDBs."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import fdb
+import fdb.tuple as tuples
+
+from tests.poc4.fdb_probe import Probe, commit, expect_conflict
+
+CHECKPOINT = 10
+FIRST_END = 18
+NEXT_END = 25
+NOW = 100
+UNKNOWN = 1021
+NATIVE_CASES = 120
+CONSUMERS = ("replication", "recovery")
+
+
+class Stream(Probe):
+    def __init__(self, db, case):
+        super().__init__(db, f"remote-ack-{case}")
+        self.identity = f"stream-{case}"
+        self.confirmed = self.key("confirmed")
+        self.cutoff = self.key("cutoff")
+        self.policy = self.key("retention-policy")
+
+    def source_seed(self, export, retain_until):
+        _, end, _, _ = export
+        tr = self.store_content(export)
+        receipt = self.receipt(export)
+        tr[self.key("export", end)] = receipt
+        tr[self.key("retain-until", end)] = tuples.pack((retain_until,))
+        commit(tr)
+
+    def seed(self):
+        tr = self.transaction()
+        tr[self.confirmed] = tuples.pack((CHECKPOINT,))
+        tr[self.cutoff] = tuples.pack((CHECKPOINT,))
+        tr[self.policy] = tuples.pack((1, 0))
+        for name in CONSUMERS:
+            tr[self.key("consumer", name)] = tuples.pack((FIRST_END,))
+        tr[self.key("supported-checkpoint")] = tuples.pack((FIRST_END,))
+        commit(tr)
+
+    def receipt(self, export):
+        predecessor, end, events, _ = export
+        digest = sha256(tuples.pack(events)).digest()
+        return tuples.pack((self.identity, predecessor, end, len(events), digest))
+
+    def store_content(self, export):
+        _, end, events, pages = export
+        tr = self.transaction()
+        tr[self.key("offered", end)] = self.receipt(export)
+        for sequence, event in events:
+            tr[self.key("event", sequence)] = event
+        for sequence, digest, body in pages:
+            tr[self.key("manifest", sequence, digest)] = body
+        return tr
+
+    def range_rows(self, tr, predecessor, end):
+        return tuple((tuples.unpack(row.key)[-1], row.value)
+                     for row in tr.get_range(self.key("event", predecessor + 1),
+                                             self.key("event", end + 1)))
+
+    def verified_rows(self, tr, receipt):
+        _, predecessor, end, count, digest = tuples.unpack(receipt)
+        events = self.range_rows(tr, predecessor, end)
+        if (len(events) != count or not events or events[-1][0] != end or
+                sha256(tuples.pack(events)).digest() != digest):
+            return None
+        return events
+
+    def prepare_target_confirmation(self, receipt):
+        stream, predecessor, end, _, _ = tuples.unpack(receipt)
+        tr = self.transaction()
+        if stream != self.identity or tr[self.key("offered", end)].value != receipt:
+            return None
+        marker = self.key("receipt", end)
+        if tr[marker].value == receipt:
+            return None
+        if tr[marker].value is not None or tr[self.confirmed].value != tuples.pack((predecessor,)):
+            return None
+        events = self.verified_rows(tr, receipt)
+        if events is None:
+            return None
+        for sequence, event in events:
+            _, page_ids = tuples.unpack(event)
+            for page_id in page_ids:
+                body = tr[self.key("manifest", sequence, page_id)].value
+                if body is None or sha256(body).digest() != page_id:
+                    return None
+        tr[marker] = receipt
+        tr[self.confirmed] = tuples.pack((end,))
+        return tr
+
+    def accept_source_confirmation(self, receipt):
+        stream, predecessor, end, _, _ = tuples.unpack(receipt)
+        tr = self.transaction()
+        if stream != self.identity or tr[self.key("export", end)].value != receipt:
+            return None
+        marker = self.key("receipt", end)
+        if tr[marker].value == receipt:
+            return None
+        if tr[marker].value is not None or tr[self.confirmed].value != tuples.pack((predecessor,)):
+            return None
+        tr[marker] = receipt
+        tr[self.confirmed] = tuples.pack((end,))
+        return tr
+
+    def prepare_trim(self, end, expected_policy):
+        tr = self.transaction()
+        receipt = tr[self.key("export", end)].value
+        if receipt is None or tr[self.key("receipt", end)].value != receipt:
+            return None
+        _, predecessor, _, _, _ = tuples.unpack(receipt)
+        if tr[self.cutoff].value != tuples.pack((predecessor,)):
+            return None
+        guards = (self.confirmed, self.key("supported-checkpoint"),
+                  *(self.key("consumer", name) for name in CONSUMERS))
+        for key in guards:
+            progress = tr[key].value
+            if progress is None or tuples.unpack(progress)[0] < end:
+                return None
+        policy = tr[self.policy].value
+        if policy is None or tuples.unpack(policy)[0] != expected_policy:
+            return None
+        _, extra_hold = tuples.unpack(policy)
+        retain_until = tuples.unpack(tr[self.key("retain-until", end)].value)[0]
+        if NOW < retain_until + extra_hold:
+            return None
+        events = self.verified_rows(tr, receipt)
+        if events is None:
+            return None
+        for sequence, record in events:
+            _, page_ids = tuples.unpack(record)
+            for page_id in page_ids:
+                del tr[self.key("manifest", sequence, page_id)]
+            del tr[self.key("event", sequence)]
+        tr[self.cutoff] = tuples.pack((end,))
+        return tr
+
+    def snapshot_content(self, export):
+        _, _, events, pages = export
+        tr = self.transaction()
+        return ([tr[self.key("event", sequence)].value for sequence, _ in events],
+                [tr[self.key("manifest", sequence, digest)].value for sequence, digest, _ in pages])
+
+
+def exported(predecessor, *entries):
+    events = []
+    pages = []
+    for sequence, action, *bodies in entries:
+        page_ids = tuple(sha256(body).digest() for body in bodies)
+        events.append((sequence, tuples.pack((action, page_ids))))
+        pages.extend((sequence, digest, body) for digest, body in zip(page_ids, bodies))
+    return predecessor, entries[-1][0], tuple(events), tuple(pages)
+
+
+FIRST = exported(CHECKPOINT, (13, "retire:old", b"first", b"second"), (FIRST_END, "archive:new", b"third"))
+NEXT = exported(FIRST_END, (NEXT_END, "migrate:new", b"later-page"))
+
+
+def assert_intact(stream, export):
+    _, _, events, pages = export
+    assert stream.snapshot_content(export) == ([data for _, data in events], [page for _, _, page in pages])
+
+
+def assert_trimmed(source, target):
+    assert source.db[source.cutoff] == tuples.pack((FIRST_END,))
+    events, pages = source.snapshot_content(FIRST)
+    assert events and pages and all(item is None for item in (*events, *pages))
+    assert_intact(source, NEXT)
+    assert_intact(target, FIRST)
+
+
+def deterministic(source_db, target_db):
+    source = Stream(source_db, "delivery")
+    target = Stream(target_db, "delivery")
+    source.seed()
+    target.seed()
+    source.source_seed(FIRST, retain_until=85)
+    source.source_seed(NEXT, retain_until=110)
+    later_receipt = target.receipt(NEXT)
+    commit(target.store_content(NEXT))
+    assert target.prepare_target_confirmation(later_receipt) is None
+
+    receipt = target.receipt(FIRST)
+    cache = target.store_content(FIRST)
+    sequence, digest, body = FIRST[-1][1]
+    page_key = target.key("manifest", sequence, digest)
+    del cache[page_key]
+    commit(cache)
+    assert target.prepare_target_confirmation(receipt) is None
+    target.db[page_key] = b"tampered"
+    assert target.prepare_target_confirmation(receipt) is None
+    target.db[page_key] = body
+    interrupted = target.prepare_target_confirmation(receipt)
+    interrupted.cancel()
+    assert target.db[target.key("receipt", FIRST_END)] is None
+    assert target.db[target.confirmed] == tuples.pack((CHECKPOINT,))
+    assert_intact(target, FIRST)
+    assert source.prepare_trim(FIRST_END, 1) is None
+    assert_intact(source, FIRST)
+
+    commit(target.prepare_target_confirmation(receipt))
+    target = Stream(target_db, "delivery")
+    target_receipt = target.db[target.key("receipt", FIRST_END)]
+    assert target_receipt == receipt
+    assert target.db[target.confirmed] == tuples.pack((FIRST_END,))
+    assert target.prepare_target_confirmation(receipt) is None
+    stream, previous, end, count, digest = tuples.unpack(receipt)
+    for wrong in (("foreign", previous, end, count, digest),
+                  (stream, previous - 1, end, count, digest),
+                  (stream, previous, end, count + 1, digest),
+                  (stream, previous, end, count, bytes(32))):
+        assert source.accept_source_confirmation(tuples.pack(wrong)) is None
+
+    interrupted = source.accept_source_confirmation(target_receipt)
+    interrupted.cancel()
+    assert source.db[source.key("receipt", FIRST_END)] is None
+    assert source.db[source.confirmed] == tuples.pack((CHECKPOINT,))
+    assert source.prepare_trim(FIRST_END, 1) is None
+    assert_intact(source, FIRST)
+
+    source = Stream(source_db, "delivery")
+    commit(source.accept_source_confirmation(target_receipt))
+    assert source.accept_source_confirmation(target_receipt) is None
+    assert source.db[source.key("receipt", FIRST_END)] == target_receipt
+    for guard in (source.key("consumer", "recovery"), source.key("supported-checkpoint")):
+        source.db[guard] = tuples.pack((CHECKPOINT,))
+        assert source.prepare_trim(FIRST_END, 1) is None
+        assert_intact(source, FIRST)
+        source.db[guard] = tuples.pack((FIRST_END,))
+
+    stale_trim = source.prepare_trim(FIRST_END, 1)
+    source.db[source.policy] = tuples.pack((2, 30))
+    expect_conflict(stale_trim)
+    assert source.prepare_trim(FIRST_END, 1) is None
+    assert source.prepare_trim(FIRST_END, 2) is None
+    assert_intact(source, FIRST)
+    source.db[source.policy] = tuples.pack((3, 0))
+    unexpected = source.key("event", 15)
+    source.db[unexpected] = b"not part of the acknowledged export"
+    assert source.prepare_trim(FIRST_END, 3) is None
+    assert source.db[unexpected] == b"not part of the acknowledged export"
+    assert_intact(source, FIRST)
+    del source.db[unexpected]
+    commit(source.prepare_trim(FIRST_END, 3))
+    assert_trimmed(source, target)
+    assert source.accept_source_confirmation(target_receipt) is None
+    assert source.prepare_trim(FIRST_END, 3) is None
+    print("P4-14: incomplete target, durable target/source acknowledgement absent, "
+          "receipt identity mismatch, consumer/checkpoint lag, a retention-policy race and "
+          "an unexpected stream row blocked trim; eligible trim removed exactly two events "
+          "and three pages", flush=True)
+
+
+def native_client(source_file, target_file):
+    for cluster_file in (source_file, target_file):
+        if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
+            raise ValueError("expected two disposable loopback clusters")
+    if Path(source_file).read_text() == Path(target_file).read_text():
+        raise ValueError("expected distinct source and target clusters")
+    fdb.api_version(740)
+    fdb.options.set_client_buggify_section_activated_probability(100)
+    fdb.options.set_client_buggify_section_fired_probability(25)
+    fdb.options.set_client_buggify_enable()
+    source_db, target_db = fdb.open(source_file), fdb.open(target_file)
+    errors = {}
+    for index in range(NATIVE_CASES):
+        case = f"native-{index}"
+        source, target = Stream(source_db, case), Stream(target_db, case)
+        try:
+            receipt = target.db[target.key("receipt", FIRST_END)]
+            tr = source.accept_source_confirmation(receipt)
+        except fdb.FDBError:
+            continue
+        try:
+            commit(tr)
+        except fdb.FDBError as error:
+            errors[index] = error.code
+    print(json.dumps(errors))
+
+
+def cluster_file(server):
+    return server.args[server.args.index("-C") + 1]
+
+
+def exercise_unknown(source_db, source_server, target_db, target_server):
+    for index in range(NATIVE_CASES):
+        case = f"native-{index}"
+        source, target = Stream(source_db, case), Stream(target_db, case)
+        source.seed()
+        target.seed()
+        source.source_seed(FIRST, retain_until=85)
+        source.source_seed(NEXT, retain_until=110)
+        commit(target.store_content(FIRST))
+        commit(target.prepare_target_confirmation(target.receipt(FIRST)))
+    output = subprocess.check_output(
+        [sys.executable, "-m", __spec__.name, cluster_file(source_server), cluster_file(target_server)],
+        text=True, timeout=120,
+    )
+    errors = json.loads(output)
+    observed = {"committed": 0, "uncommitted": 0}
+    for index in range(NATIVE_CASES):
+        case = f"native-{index}"
+        source, target = Stream(source_db, case), Stream(target_db, case)
+        receipt = target.db[target.key("receipt", FIRST_END)]
+        marker = source.db[source.key("receipt", FIRST_END)]
+        assert marker is None or marker == receipt
+        assert source.db[source.confirmed] == tuples.pack((FIRST_END if marker else CHECKPOINT,))
+        assert_intact(source, FIRST)
+        if errors.get(str(index)) == UNKNOWN:
+            observed["committed" if marker else "uncommitted"] += 1
+        if marker is None:
+            assert source.prepare_trim(FIRST_END, 1) is None
+            commit(source.accept_source_confirmation(receipt))
+        assert source.accept_source_confirmation(receipt) is None
+        assert source.db[source.key("receipt", FIRST_END)] == receipt
+        commit(source.prepare_trim(FIRST_END, 1))
+        assert_trimmed(source, target)
+    assert all(observed.values()), observed
+    print(f"P4-14 native {UNKNOWN}, {NATIVE_CASES} source-ack attempts: {observed}; "
+          "durable target receipt reconciled, zero early source trims, exact scoped cleanup", flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__ or len(sys.argv) != 3:
+        raise SystemExit("expected disposable source and target cluster files")
+    native_client(*sys.argv[1:])

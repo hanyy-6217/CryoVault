@@ -7,6 +7,7 @@ import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import commit, expect_conflict, local_cluster
+from tests.poc_recovery.remote_ack_probe import deterministic, exercise_unknown
 from tests.poc_recovery.replay_probe import digest
 
 
@@ -101,9 +102,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("the probe requires enabled assertions")
     fdb.api_version(740)
-    with local_cluster(args.release_dir.resolve()) as primary, local_cluster(args.release_dir.resolve()) as replica:
-        exercise(primary, replica)
+    release = args.release_dir.resolve()
+    with local_cluster(release, with_process=True) as (primary, source_process):
+        with local_cluster(release, with_process=True) as (replica, target_process):
+            exercise(primary, replica)
+            deterministic(primary, replica)
+            exercise_unknown(primary, source_process, replica, target_process)
 
 
 if __name__ == "__main__":
