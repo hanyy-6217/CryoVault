@@ -18,7 +18,7 @@ cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_clu
 ```
 
 
-HTTPS 网关使用私有 CA 时传入 `--ca`，要求客户端认证时成对传入 `--cert` 和 `--key`。CLI 仍校验服务端身份，TLS 参数只接受 HTTPS。凭据由授权运维方管理。网关配置及访问角色按对应部署策略验收。[etcd 传输安全](https://etcd.io/docs/v3.6/op-guide/security/)
+HTTPS 网关使用私有 CA 时传入 `--ca`，要求客户端认证时成对传入 `--cert` 和 `--key`。CLI 仍校验服务端身份，TLS 参数只接受 HTTPS。凭据由授权运维方管理。若 etcd 内置网关也需向同一服务出示客户端凭据，使用经批准的独立客户端证书配置该连接，node94 试验以 etcd 3.6.17 的 `--client-cert-file` 和 `--client-key-file` 验证。网关配置及访问角色按对应部署策略验收。[etcd 传输安全](https://etcd.io/docs/v3.6/op-guide/security/)
 
 ```sh
 cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" --stop-id "$stop_id" \
