@@ -50,13 +50,13 @@ type TopologyChange struct {
 func ReconcileTopology(input TopologyInput) ([]TopologyChange, error) {
 	changers := make(map[string]bool)
 	for _, device := range input.Inventory.Changers {
-		if device.IdentityStatus != "reported" || device.WWID == "" || len(device.Paths) == 0 {
+		if device.WWID == "" {
 			continue
 		}
-		if changers[device.WWID] {
+		if _, exists := changers[device.WWID]; exists {
 			return nil, fmt.Errorf("duplicate library identity %q", device.WWID)
 		}
-		changers[device.WWID] = true
+		changers[device.WWID] = device.IdentityStatus == "reported" && len(device.Paths) != 0
 	}
 	validate := func(barcode string, location VolumeLocation) error {
 		if barcode == "" || strings.TrimSpace(barcode) != barcode {

@@ -90,15 +90,25 @@ func TestStopReceiptAndAcknowledgements(t *testing.T) {
 		t.Fatalf("implicit resume: got %v", err)
 	}
 
-	roster := []string{"worker-a", "worker-b"}
+	roster := []WorkerIdentity{{Node: "node-a", Worker: "tape", Session: "session-1"},
+		{Node: "node-b", Worker: "tape", Session: "session-2"}}
 	confirmations := []Confirmation{
-		{Worker: "worker-a", Fence: stopping.State.Fence, QueueDrained: true},
-		{Worker: "worker-b", Fence: drain.State.Fence, QueueDrained: true},
+		{Worker: roster[0], Fence: stopping.State.Fence, QueueDrained: true},
+		{Worker: roster[1], Fence: drain.State.Fence, QueueDrained: true},
 	}
 	if _, err := CompleteHalt(stopping.State, roster, confirmations); !errors.Is(err, ErrDenied) {
 		t.Fatalf("stale acknowledgement: got %v", err)
 	}
-	confirmations[1] = Confirmation{Worker: "worker-b", Fence: stopping.State.Fence, PhysicallyFenced: true}
+	staleSession := roster[1]
+	staleSession.Session = "previous"
+	confirmations[1] = Confirmation{Worker: staleSession, Fence: stopping.State.Fence, QueueDrained: true}
+	if _, err := CompleteHalt(stopping.State, roster, confirmations); !errors.Is(err, ErrDenied) {
+		t.Fatalf("stale worker session: got %v", err)
+	}
+	if _, err := CompleteHalt(stopping.State, []WorkerIdentity{roster[0], roster[0]}, confirmations); !errors.Is(err, ErrDenied) {
+		t.Fatalf("duplicate roster entry: got %v", err)
+	}
+	confirmations[1] = Confirmation{Worker: roster[1], Fence: stopping.State.Fence, PhysicallyFenced: true}
 	halted, err := CompleteHalt(stopping.State, roster, confirmations)
 	if err != nil || halted.Mode != Halted || halted.Fence != stopping.State.Fence {
 		t.Fatalf("invalid final halt: %v, %v", halted, err)

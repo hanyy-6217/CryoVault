@@ -150,28 +150,38 @@ func PlanStop(current State, command StopCommand, prior *StopResult) (StopResult
 }
 
 type Confirmation struct {
-	Worker           string
+	Worker           WorkerIdentity
 	Fence            Fence
 	QueueDrained     bool
 	PhysicallyFenced bool
 }
 
+// WorkerIdentity identifies one execution unit even when worker display names repeat.
+type WorkerIdentity struct {
+	Node, Worker, Session string
+}
+
 // CompleteHalt requires current evidence for every worker in the durable stop roster.
 // The caller CASes the returned state against the same stop epoch and roster.
-func CompleteHalt(state State, roster []string, confirmations []Confirmation) (State, error) {
+func CompleteHalt(state State, roster []WorkerIdentity, confirmations []Confirmation) (State, error) {
 	if state.Mode != HaltImmediate || state.Fence.Incarnation == "" || len(roster) == 0 {
 		return State{}, ErrDenied
 	}
-	confirmed := make(map[string]bool, len(confirmations))
+	confirmed := make(map[WorkerIdentity]bool, len(confirmations))
 	for _, evidence := range confirmations {
 		if evidence.Fence == state.Fence && (evidence.QueueDrained || evidence.PhysicallyFenced) {
 			confirmed[evidence.Worker] = true
 		}
 	}
+	seen := make(map[WorkerIdentity]bool, len(roster))
 	for _, worker := range roster {
-		if worker == "" || !confirmed[worker] {
-			return State{}, fmt.Errorf("%w: worker %q lacks current stop evidence", ErrDenied, worker)
+		if worker.Node == "" || worker.Worker == "" || worker.Session == "" || seen[worker] {
+			return State{}, fmt.Errorf("%w: invalid stop roster entry %+v", ErrDenied, worker)
 		}
+		if !confirmed[worker] {
+			return State{}, fmt.Errorf("%w: worker %+v lacks current stop evidence", ErrDenied, worker)
+		}
+		seen[worker] = true
 	}
 	state.Mode = Halted
 	return state, nil

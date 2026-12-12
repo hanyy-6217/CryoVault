@@ -49,4 +49,12 @@ func TestReconcileTopologyRejectsAmbiguousEvidence(t *testing.T) {
 	if _, err := ReconcileTopology(input); err == nil {
 		t.Fatal("used a conflicting changer identity")
 	}
+	reported := GroupInventory(nil, []SCSIPath{{WWID: "a"}}).Changers[0]
+	conflicting := input.Inventory.Changers[0]
+	for _, order := range [][]SCSIDevice{{reported, conflicting}, {conflicting, reported}} {
+		input.Inventory.Changers = order
+		if _, err := ReconcileTopology(input); err == nil {
+			t.Fatal("duplicate identity hid a conflicting report")
+		}
+	}
 }
