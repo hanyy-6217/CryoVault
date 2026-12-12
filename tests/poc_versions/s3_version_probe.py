@@ -48,7 +48,9 @@ class VersionFlow(Flow):
         return version
 
     def read(self, name, version=None):
-        tr = self.transaction()
+        return self.read_at(self.transaction(), name, version)
+
+    def read_at(self, tr, name, version=None):
         if version is None:
             head = tr[self.key("head", name)].value
             if head is None:
@@ -58,7 +60,10 @@ class VersionFlow(Flow):
         if raw is None or tuples.unpack(raw)[0] == RETIRED:
             raise S3Error(404, "NoSuchVersion")
         state, _, blob = tuples.unpack(raw)
-        return state, version, tr[self.key("body", blob)].value if state == DATA else b""
+        return state, version, self.read_payload(tr, name, version, blob) if state == DATA else b""
+
+    def read_payload(self, tr, name, version, blob):
+        return tr[self.key("body", blob)].value
 
     @staticmethod
     def replay_result(tr, receipt, identity):

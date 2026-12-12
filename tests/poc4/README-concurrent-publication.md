@@ -10,3 +10,11 @@ LD_LIBRARY_PATH=/path/to/fdb \
 ```
 
 此项运行真实 FDB 读写和版本隔离，Staging 与磁带位置是元数据夹具。原有规模矩阵仍可独立运行 `tests.poc4.fdb_probe`。
+
+## P4-05 / AT-031 签名读写与版本发布
+
+```sh
+LD_LIBRARY_PATH="$release" python3.11 -u -m tests.poc4.signed_overwrite_probe "$release"
+```
+
+实际 AWS SDK 先对同一对象写入 V1、V2。签名 HEAD 和 GET 固定 V2 时刻的真实 FDB 读版本，随后签名 PUT 受理 V3。分别按 V1→V2→V3 和 V3→V2→V1 发布模拟物理位置，每种顺序默认 20 轮。每次发布前后分别检查当前逻辑版本和三个版本的有效位置。挂起的两个请求仍读到 V2，新发的 HEAD 和 GET 读到 V3，显式版本读取保持各自原字节。每次发布的键差只有归档状态、Bundle 状态和一个以提交版本为序的事件。三版内容和磁带位置均为隔离夹具。生产 HAL、真实磁带和集群部署继续按对应门禁验收。
