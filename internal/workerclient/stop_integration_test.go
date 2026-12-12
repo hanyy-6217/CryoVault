@@ -245,7 +245,9 @@ func TestRealWorkerScopedStop(t *testing.T) {
 
 	halt := safety.StopCommand{ID: "queue-halt", Actor: "test-operator", Reason: "simulated worker stop",
 		Fence: running.Fence, Target: safety.HaltImmediate}
-	short, stop := context.WithTimeout(ctx, 650*time.Millisecond)
+	// Allow for the native etcd CAS before injecting the outage. The
+	// coordinator still uses a smaller bounded authority-read window.
+	short, stop := context.WithTimeout(ctx, 2500*time.Millisecond)
 	// The test launcher pauses its etcd process immediately after the durable
 	// scoped HALT. The coordinator, admission, and workers use their real clients.
 	faulted := workerclient.Coordinator{Control: pauseAfterAccept{
