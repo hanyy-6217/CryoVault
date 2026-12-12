@@ -40,4 +40,6 @@ python3.11 -m tests.poc_s3.faults /path/to/fdb
 
 Multipart 隔离探针在组装前及最终事务中检查条件，发布同时记录请求指纹、完成回执和关联发布凭据。请求指纹包含分片清单及条件。新回执以原发布凭据核对已完成结果，允许同名对象随后正当更新；旧布局只在原对象仍是当前版本时按原证据核对。分片重传在读回已持久文件后再核对原上传仍开放且当前分片身份一致。[Multipart 探针](../tests/poc_s3/multipart.py) · [Amazon S3 CompleteMultipartUpload](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html)
 
+隔离网关在 PutObject 和 UploadPart 写入前同时核对签名载荷及显式校验和。SDK 声明的算法必须有对应的校验和值。不支持的算法返回明确错误。验证失败时不发布对象或分片，预算入口归还已申请的预约。生产校验算法矩阵及 Multipart 合成校验继续单独验收。[Amazon S3 PutObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)
+
 ListObjectsV2 的隔离探针按键序读取，每个折叠分组占一个页面名额。每页使用一次 FDB 读版本。新游标绑定当前测试命名空间、Prefix 与 Delimiter，最后一项为分组时从该分组完整范围之后继续。页间变更按下一页的读版本可见，游标已越过的范围不再展开。[LIST 探针](../tests/poc_s3/multipart.py) · [Amazon S3 ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html)

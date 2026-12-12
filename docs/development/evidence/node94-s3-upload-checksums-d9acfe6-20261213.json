@@ -1,0 +1,61 @@
+{
+  "scope": [
+    "CV-014",
+    "AT-013",
+    "AT-054"
+  ],
+  "source_commit": "d9acfe6b122cb98e7251dbf84bf538569e687e66",
+  "tested_tree": "0d54eb7c37e79679b0f95fb929b1171a56e25ae7",
+  "source_sha256": {
+    "tests/poc_s3/s3_flow.py": "b9ca3cba68da607ec06b7485dd095af21ce96bf8dec1af1f7eeeba94cab42f88",
+    "tests/poc_s3/acceptance.py": "eeff472a8c570d632bf9bcd921a1742d428d640313038fe445244b723f897bf1",
+    "tests/poc_s3/staging_pressure.py": "5189a692ea03ea941173766e8dae99df391b0448a008c9e7689639d11db8a721"
+  },
+  "bridge_sha256": "c2cc413351247a0455cc8714ef692e8b09da25ebead1e4b52bb2b35f9cf8fc2e",
+  "baseline": {
+    "commit": "f715b4b2809e1b0f5afabc53a2beb58ddc23f742",
+    "incorrect_checksums_accepted_and_published": [
+      "Content-MD5",
+      "CRC32"
+    ]
+  },
+  "environment": {
+    "node": "node94",
+    "start_utc": "2026-12-12T18:53:17Z",
+    "workdir": "/home/.cv-upload-checksums.2xOEhgwI",
+    "foundationdb": "7.4.8",
+    "botocore": "1.42.20",
+    "scope": "isolated synthetic request bodies and directory media"
+  },
+  "checks": {
+    "signed_wrong_and_correct_vectors": [
+      "Content-MD5",
+      "CRC32",
+      "SHA1",
+      "SHA256"
+    ],
+    "explicit_sdk_crc32": true,
+    "unsupported_crc32c_rejected": true,
+    "bad_crc32_released_reservation": true,
+    "classes": [
+      "upload",
+      "recall",
+      "replica"
+    ],
+    "recovery_charge_bytes": 20,
+    "part_crc32_failure_no_file_or_debit": true,
+    "valid_part_crc32_stored_once": true
+  },
+  "logs": {
+    "signed": "e2105993f680ea8eba1d40157788e3ae8dd37b28dba37d44d2c907a5e1edee5c",
+    "pressure": "5a7cdcd7672c5b8c7e8a0aa44e7411e22715e02c327478e68721670e3858fbad",
+    "multipart": "b830dc9c77acac5abac64b48bdc50052d8f60186b12cde923101acce5fe1680f",
+    "part_checksum": "b655738a82413ab6d63189461cf1c5dcad2102b114050f8db3f31f14fd1ee969"
+  },
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0
+  ]
+}
