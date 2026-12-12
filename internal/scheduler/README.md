@@ -12,6 +12,16 @@ go test -race -count=20 ./internal/scheduler
 
 Tests cover a two-drive, four-volume model for AT-016, including changer serialization, independent resident recall, fairness, stale observations and reverse-order buffer claims. Multi-node queue ownership, hardware command fencing, durable completion and the final numeric fairness bound depend on the HAL, DB and scheduling review and actual topology.
 
+## Two-drive copies with resident media
+
+For AT-039, set `CopySource` on a data plan once both volumes are mounted on distinct drives. The caller authorizes the source read pin, the target write permit and the data path against the current inventory revision. The plan includes at least one buffer token and one bandwidth token. Under the allocator lock, `Dispatch` checks the residency and health of both drives, and makes both drives, both volumes, the buffer tokens and the bandwidth token exclusive in the same step. A failed plan acquires nothing. This path assumes that neither drive changes media during the claim. The caller must confirm completion or reliable isolation before releasing it.
+
+```sh
+go test -race -count=40 ./internal/scheduler -run 'TestReverseTwoDriveCopies|TestTwoDriveCop'
+```
+
+The tests race two copies with reversed source and target, verify that a blocked copy leaves the free drive usable, and demonstrate bandwidth exclusion between disjoint drive pairs. Inventory, pins, permits and resource tokens are supplied by fixtures. Durable cross-node reservation, bandwidth enforcement, network jitter and actual transfer with two physical drives require system acceptance.
+
 ## TapeAlert and cleaning claims
 
 Managed drives use `AssessTapeAlerts` with the complete codes from the identity-bound TapeAlert Response page. A failed observation is supplied as `nil` and isolates the drive. Once an allocator observes a managed drive, an omitted health value for the same drive also isolates it, including after a snapshot temporarily omits the drive. Deployments must populate managed-drive health before the first dispatch and after allocator restart.

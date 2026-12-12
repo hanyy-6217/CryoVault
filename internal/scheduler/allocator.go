@@ -27,6 +27,7 @@ const (
 	Changer
 	Volume
 	Buffer
+	Bandwidth
 )
 
 type Resource struct {
@@ -69,8 +70,20 @@ type Plan struct {
 	Buffers           []string
 	InventoryRevision uint64
 	Authorized        bool
+	// CopySource adds a resident source and a bandwidth reservation to a
+	// resident target plan. Authorization must cover the source read pin,
+	// target write permit, and data path at the same inventory revision.
+	CopySource *CopySource
 	// Cleaning reserves an empty drive, a verified cleaner, and its changer.
 	Cleaning bool
+}
+
+// CopySource describes the source side of a two-drive copy. Bandwidth names
+// an available reservation supplied by the caller's bandwidth manager.
+type CopySource struct {
+	Drive     string
+	Volume    string
+	Bandwidth string
 }
 
 type Request struct {
@@ -239,13 +252,30 @@ func (a *Allocator) assess(now time.Time, request Request, plan Plan) *candidate
 	if plan.OutgoingVolume != outgoing || (!resident && plan.Changer == "") {
 		return nil
 	}
+	resources := []Resource{drive, {Kind: Volume, ID: plan.Volume}}
+	var sourceDrive Resource
+	var sourceVolume string
+	if source := plan.CopySource; source != nil {
+		sourceDrive = Resource{Kind: Drive, ID: source.Drive}
+		sourceVolume = source.Volume
+		sourceState := a.inventory[sourceDrive]
+		if plan.Cleaning || !resident || plan.Changer != "" || len(plan.Buffers) == 0 ||
+			!sourceState.permitsData() || sourceState.ResidentVolume != sourceVolume ||
+			a.inventory[Resource{Kind: Volume, ID: sourceVolume}].CleaningCartridge {
+			return nil
+		}
+		resources = append(resources, sourceDrive, Resource{Kind: Volume, ID: sourceVolume},
+			Resource{Kind: Bandwidth, ID: source.Bandwidth})
+	}
 	for resource, other := range a.inventory {
 		if resource.Kind == Drive && resource != drive &&
 			(other.ResidentVolume == plan.Volume || (outgoing != "" && other.ResidentVolume == outgoing)) {
 			return nil
 		}
+		if resource.Kind == Drive && resource != sourceDrive && sourceVolume != "" && other.ResidentVolume == sourceVolume {
+			return nil
+		}
 	}
-	resources := []Resource{drive, {Kind: Volume, ID: plan.Volume}}
 	if outgoing != "" {
 		resources = append(resources, Resource{Kind: Volume, ID: outgoing})
 	}
