@@ -24,6 +24,12 @@ func (authority fixedAuthority) ReadSafety(context.Context) (safety.State, error
 	return safety.State(authority), nil
 }
 
+type fixedRecovery safety.RecoveryResult
+
+func (result fixedRecovery) ReadRecovery(context.Context, string) (safety.RecoveryResult, error) {
+	return safety.RecoveryResult(result), nil
+}
+
 func TestMirrorTuple(t *testing.T) {
 	for _, epoch := range []uint64{0, 1, math.MaxInt64, math.MaxUint64} {
 		want := safety.State{Fence: safety.Fence{Incarnation: "inc-a", Epoch: epoch}, Mode: safety.HaltImmediate}
@@ -179,5 +185,39 @@ func TestRealSafetyMirror(t *testing.T) {
 	release()
 	if _, err := mirror.ReadSafety(dead); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expired FDB read did not stop: %v", err)
+	}
+	testAtomicRecoveryAudit(t, ctx, mirror, halted, command.ID)
+}
+
+func testAtomicRecoveryAudit(t *testing.T, ctx context.Context, mirror *Mirror, halted safety.State, stopID string) {
+	t.Helper()
+	receipt := safety.RecoveryResult{
+		Request: safety.RecoveryRequest{ID: "recovery-test", StopID: stopID, Scope: "mirror-integration", Fence: halted.Fence},
+		State: safety.State{Fence: safety.Fence{Incarnation: halted.Fence.Incarnation, Epoch: halted.Fence.Epoch + 1},
+			Mode: safety.Running},
+	}
+	wrongScope := receipt
+	wrongScope.Request.Scope = "other"
+	if _, err := mirror.ReconcileRecovery(ctx, fixedRecovery(wrongScope), receipt.Request.ID); !errors.Is(err, safety.ErrMismatch) {
+		t.Fatalf("accepted a recovery from another cluster: %v", err)
+	}
+	for range 2 {
+		got, err := mirror.ReconcileRecovery(ctx, fixedRecovery(receipt), receipt.Request.ID)
+		if err != nil || got != receipt.State {
+			t.Fatalf("atomic publish or exact recovery replay: %+v, %v", got, err)
+		}
+	}
+	changed := receipt
+	changed.Request.Reason = "different recovery reason"
+	if _, err := mirror.ReconcileRecovery(ctx, fixedRecovery(changed), receipt.Request.ID); !errors.Is(err, safety.ErrConflict) {
+		t.Fatalf("running mirror accepted a changed receipt: %v", err)
+	}
+	later := safety.State{Fence: safety.Fence{Incarnation: halted.Fence.Incarnation, Epoch: halted.Fence.Epoch + 2},
+		Mode: safety.HaltImmediate}
+	if _, err := mirror.ReconcileStop(ctx, fixedAuthority(later)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mirror.ReconcileRecovery(ctx, fixedRecovery(receipt), receipt.Request.ID); !errors.Is(err, safety.ErrConflict) {
+		t.Fatalf("old recovery regressed a later stop: %v", err)
 	}
 }

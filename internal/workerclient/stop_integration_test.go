@@ -1,6 +1,6 @@
 //go:build foundationdb && cgo
 
-package workerclient
+package workerclient_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -17,19 +18,28 @@ import (
 	"cryovault/api/workerpb"
 	"cryovault/internal/safety"
 	"cryovault/internal/safety/fdbmirror"
+	"cryovault/internal/workerclient"
+	"cryovault/internal/workerregistry"
 
 	"github.com/apple/foundationdb/bindings/go/src/fdb"
 	"github.com/apple/foundationdb/bindings/go/src/fdb/tuple"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
-type afterAcceptReadFailure struct{ ControlStore }
+type afterAcceptReadFailure struct{ workerclient.ControlStore }
 
 func (afterAcceptReadFailure) ReadSafety(context.Context) (safety.State, error) {
 	return safety.State{}, safety.ErrUnavailable
 }
 
+type simulatorFixture struct {
+	*workerclient.SimulationSession
+	socket string
+}
+
 func startSimulation(t *testing.T, ctx context.Context, executable string,
-	kind workerpb.DeviceKind, node, worker string) *SimulationSession {
+	kind workerpb.DeviceKind, node, worker string, fence safety.Fence) *simulatorFixture {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
@@ -44,7 +54,7 @@ func startSimulation(t *testing.T, ctx context.Context, executable string,
 		t.Fatal(err)
 	}
 	proc := exec.Command(executable, "--socket", socket, "--sysfs", sysfs, "--simulator",
-		"--node", node, "--worker", worker, "--incarnation", "scope-inc", "--epoch", "4")
+		"--node", node, "--worker", worker, "--incarnation", fence.Incarnation, "--epoch", strconv.FormatUint(fence.Epoch, 10))
 	proc.Stdout, proc.Stderr = log, log
 	if err := proc.Start(); err != nil {
 		log.Close()
@@ -69,12 +79,12 @@ func startSimulation(t *testing.T, ctx context.Context, executable string,
 	for deadline.Err() == nil {
 		if _, err := os.Lstat(socket); err == nil {
 			attempt, cancel := context.WithTimeout(deadline, 250*time.Millisecond)
-			var session *SimulationSession
-			session, last = OpenSimulation(attempt, socket, kind)
+			var session *workerclient.SimulationSession
+			session, last = workerclient.OpenSimulation(attempt, socket, kind)
 			cancel()
 			if last == nil {
 				t.Cleanup(func() { _ = session.Close() })
-				return session
+				return &simulatorFixture{SimulationSession: session, socket: socket}
 			}
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -84,7 +94,7 @@ func startSimulation(t *testing.T, ctx context.Context, executable string,
 	return nil
 }
 
-func waitInFlight(t *testing.T, parent context.Context, worker *SimulationSession) {
+func waitInFlight(t *testing.T, parent context.Context, worker *simulatorFixture) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
@@ -144,12 +154,27 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	}
 
 	tape := startSimulation(t, ctx, filepath.Join(bins, "cryo-tape-worker"),
-		workerpb.DeviceKind_DEVICE_KIND_TAPE, "node-a", "tape-worker")
+		workerpb.DeviceKind_DEVICE_KIND_TAPE, "node-a", "tape-worker", running.Fence)
 	changer := startSimulation(t, ctx, filepath.Join(bins, "cryo-changer-worker"),
-		workerpb.DeviceKind_DEVICE_KIND_CHANGER, "node-b", "changer-worker")
-	roster := []safety.WorkerIdentity{tape.Identity(), changer.Identity()}
-	endpoints := map[safety.WorkerIdentity]DrainEndpoint{roster[0]: tape, roster[1]: changer}
-	coordinator := Coordinator{Control: control, Mirror: mirror}
+		workerpb.DeviceKind_DEVICE_KIND_CHANGER, "node-b", "changer-worker", running.Fence)
+	registry, err := workerregistry.New([]workerregistry.Member{
+		{Role: workerpb.DeviceKind_DEVICE_KIND_TAPE, Identity: tape.Identity(), Socket: tape.socket},
+		{Role: workerpb.DeviceKind_DEVICE_KIND_CHANGER, Identity: changer.Identity(), Socket: changer.socket},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := registry.Resolve(ctx, running.Fence)
+	if err != nil {
+		t.Fatalf("resolve complete private Worker registry: %v", err)
+	}
+	defer snapshot.Close()
+	roster, err := snapshot.Roster()
+	if err != nil || len(roster) != 2 {
+		t.Fatalf("incomplete scope before stop: %+v, %v", roster, err)
+	}
+	endpoints := snapshot.Endpoints()
+	coordinator := workerclient.Coordinator{Control: control, Mirror: mirror}
 	admitted := safety.Admission{OperationID: "test-in-flight", Action: safety.Write,
 		Fence: running.Fence, Deadline: time.Now().Add(8 * time.Second)}
 	active := make(chan error, 1)
@@ -161,7 +186,7 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	short, stop := context.WithTimeout(ctx, 450*time.Millisecond)
 	// Drop the coordinator's read after etcd has accepted the scoped stop.
 	// Real worker endpoints still close and a durable ACK still uses etcd CAS.
-	lostRead := Coordinator{Control: afterAcceptReadFailure{ControlStore: control}, Mirror: mirror}
+	lostRead := workerclient.Coordinator{Control: afterAcceptReadFailure{ControlStore: control}, Mirror: mirror}
 	initial, err := lostRead.Halt(short, halt, roster, endpoints)
 	stop()
 	if !errors.Is(err, safety.ErrUnavailable) || initial.Mode != safety.HaltImmediate {
@@ -181,8 +206,16 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	if err := tape.Invoke(ctx, control, mirror, late, 10*time.Millisecond); err == nil {
 		t.Fatal("Go admission sent a command from an old running epoch")
 	}
-	if _, err := tape.rpc.SimulateCommand(ctx, &workerpb.SimulateCommandRequest{
-		Identity: encodeIdentity(tape.Identity()), Fence: encodeFence(initial.Fence),
+	conn, err := grpc.NewClient("unix:"+tape.socket, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	raw := workerpb.NewTapeWorkerClient(conn)
+	id := tape.Identity()
+	probeFence := &workerpb.CommandFence{Incarnation: initial.Fence.Incarnation, Epoch: initial.Fence.Epoch}
+	if _, err := raw.SimulateCommand(ctx, &workerpb.SimulateCommandRequest{
+		Identity: &workerpb.WorkerIdentity{Node: id.Node, Worker: id.Worker, Session: id.Session}, Fence: probeFence,
 		OperationId: "late-direct", DurationMs: 20,
 	}); err == nil {
 		t.Fatal("worker accepted a direct command after closing its entrance")
@@ -207,12 +240,69 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	}
 	forged := tape.Identity()
 	forged.Session += "-obsolete"
-	if _, err := tape.rpc.Drain(ctx, &workerpb.DrainRequest{
-		Identity: encodeIdentity(forged), Fence: encodeFence(initial.Fence),
+	if _, err := raw.Drain(ctx, &workerpb.DrainRequest{
+		Identity: &workerpb.WorkerIdentity{Node: forged.Node, Worker: forged.Worker, Session: forged.Session}, Fence: probeFence,
 	}); err == nil {
 		t.Fatal("stale worker session produced a drain ACK")
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.Fatal(ctx.Err())
+	}
+	exerciseAuthorizedRecovery(t, ctx, bins, cluster, control, mirror, tape, halt.ID, observedMirror)
+}
+
+func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, cluster string,
+	control *safety.EtcdStops, mirror *fdbmirror.Mirror, oldWorker *simulatorFixture, stopID string, halted safety.State) {
+	t.Helper()
+	// These are reviewed fixture claims about simulated sessions. The test
+	// never supplies device evidence or operates physical equipment.
+	request := safety.RecoveryRequest{
+		ID: "recover-stop", StopID: stopID, Scope: cluster, Fence: halted.Fence,
+		DeviceSHA256: strings.Repeat("1", 64), UnknownOperationsSHA256: strings.Repeat("2", 64),
+		Reason: "simulated worker tests completed", ExpiresAt: time.Now().Add(2 * time.Minute).Unix(),
+	}
+	same := safety.RecoveryApproval{Approver: "reviewer-a", Request: request}
+	if _, err := control.AuthorizeRecovery(ctx, request, [2]safety.RecoveryApproval{same, same}, mirror); err == nil {
+		t.Fatal("one principal issued a dual approval")
+	}
+	other := safety.RecoveryApproval{Approver: "reviewer-b", Request: request}
+	if _, err := control.AuthorizeRecovery(ctx, request, [2]safety.RecoveryApproval{same, other}, mirror); err != nil {
+		t.Fatalf("authorize simulated recovery: %v", err)
+	}
+	if _, err := mirror.ReconcileRecovery(ctx, control, request.ID); err == nil {
+		t.Fatal("a pending permit was sufficient to recover the FDB mirror")
+	}
+	result, err := control.ApplyRecovery(ctx, request, mirror)
+	if err != nil || result.State.Mode != safety.Running || result.State.Fence.Epoch != halted.Fence.Epoch+1 {
+		t.Fatalf("commit authorized recovery: %+v, %v", result, err)
+	}
+	fresh := safety.Admission{OperationID: "after-recovery", Action: safety.Read, Fence: result.State.Fence,
+		Deadline: time.Now().Add(8 * time.Second)}
+	if err := safety.Check(ctx, control, mirror, fresh, time.Now); !errors.Is(err, safety.ErrMismatch) {
+		t.Fatalf("old FDB HALTED mirror admitted a newly recovered epoch: %v", err)
+	}
+	if _, err := mirror.ReconcileStop(ctx, control); !errors.Is(err, safety.ErrDenied) {
+		t.Fatalf("generic state mirror accepted RUNNING: %v", err)
+	}
+	for range 2 {
+		if got, err := mirror.ReconcileRecovery(ctx, control, request.ID); err != nil || got != result.State {
+			t.Fatalf("publish and replay verified recovery: %+v, %v", got, err)
+		}
+	}
+	if err := oldWorker.Invoke(ctx, control, mirror, fresh, 12*time.Millisecond); err == nil {
+		t.Fatal("an old worker session executed at the recovered epoch")
+	}
+	newWorker := startSimulation(t, ctx, filepath.Join(bins, "cryo-tape-worker"),
+		workerpb.DeviceKind_DEVICE_KIND_TAPE, "node-a", "tape-worker", result.State.Fence)
+	if newWorker.Identity() == oldWorker.Identity() {
+		t.Fatal("a replacement reused the old worker session")
+	}
+	old := fresh
+	old.Fence = halted.Fence
+	if err := newWorker.Invoke(ctx, control, mirror, old, 12*time.Millisecond); !errors.Is(err, safety.ErrMismatch) {
+		t.Fatalf("replacement accepted an old dispatch fence: %v", err)
+	}
+	if err := newWorker.Invoke(ctx, control, mirror, fresh, 12*time.Millisecond); err != nil {
+		t.Fatalf("replacement command at the synchronized recovery fence: %v", err)
 	}
 }

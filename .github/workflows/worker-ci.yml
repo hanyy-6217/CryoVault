@@ -32,6 +32,10 @@ jobs:
           cmake --build /tmp/cryovault-workers --parallel 2
       - name: Verify worker process isolation
         run: ctest --test-dir /tmp/cryovault-workers --output-on-failure
+      - name: Verify the configured worker registry against C++ processes
+        run: |
+          CRYOVAULT_TEST_WORKER_BIN=/tmp/cryovault-workers \
+            go test -race ./internal/workerregistry -run '^TestRealCPPWorkersWithConfiguredRegistry$'
       - name: Verify scoped stop across Go, C++, etcd and FoundationDB
         run: |
           python -m pip install 'foundationdb==7.4.8'

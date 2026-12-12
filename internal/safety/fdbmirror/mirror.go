@@ -29,8 +29,9 @@ var clusterID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 // A separate installation or recovery authority initializes the record and any
 // return to RUNNING. ReconcileStop only mirrors restrictive states.
 type Mirror struct {
-	db  fdb.Database
-	key fdb.Key
+	db      fdb.Database
+	cluster string
+	key     fdb.Key
 }
 
 func New(db fdb.Database, cluster string) (*Mirror, error) {
@@ -40,7 +41,7 @@ func New(db fdb.Database, cluster string) (*Mirror, error) {
 	if !clusterID.MatchString(cluster) {
 		return nil, fmt.Errorf("invalid safety mirror cluster identity")
 	}
-	return &Mirror{db: db, key: tuple.Tuple{"safety_admission", cluster}.Pack()}, nil
+	return &Mirror{db: db, cluster: cluster, key: tuple.Tuple{"safety_admission", cluster}.Pack()}, nil
 }
 
 // ReadSafety uses a normal FDB read transaction with a bounded deadline and
