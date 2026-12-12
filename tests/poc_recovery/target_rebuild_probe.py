@@ -88,6 +88,15 @@ class Source(Stream):
             tr, end, expected_policy, self.key("target-watermark", *target),
             self.key("target-receipt", *target, end))
 
+    def observed_checkpoint(self):
+        """Return the fixture controller's scoped observation of durable trim."""
+        tr = self.transaction()
+        target = receipt_fields(tr[self.key("active-target")].value)
+        cutoff = receipt_fields(tr[self.cutoff].value)
+        if not valid_target(target) or len(cutoff) != 1 or type(cutoff[0]) is not int:
+            return None
+        return tuples.pack((self.identity, target, cutoff[0]))
+
 
 class Target(Stream):
     def start(self, incarnation):
@@ -117,6 +126,27 @@ class Target(Stream):
                 or not self.verified_target_prefix(tr, checkpoint)):
             return None
         tr[incarnation] = tuples.pack(target)
+        tr[self.checkpoint] = boundary
+        tr[self.cutoff] = boundary
+        return tr
+
+    def roll_checkpoint(self, observed_source_cutoff):
+        """Advance the live target using an independently observed source cutoff."""
+        fields = receipt_fields(observed_source_cutoff)
+        if (len(fields) != 3 or fields[0] != self.identity or not valid_target(fields[1])
+                or type(fields[2]) is not int):
+            return None
+        _, incarnation, through = fields
+        tr = self.transaction()
+        prior = self.checkpoint_at(tr)
+        boundary = tuples.pack((through,))
+        confirmed = receipt_fields(tr[self.confirmed].value)
+        if (prior is None or through <= prior or len(confirmed) != 1
+                or type(confirmed[0]) is not int or through > confirmed[0]
+                or tr[self.key("incarnation")].value != tuples.pack(incarnation)
+                or tr[self.key("checkpoint-applied")].value != boundary
+                or not self.verified_target_prefix(tr, through)):
+            return None
         tr[self.checkpoint] = boundary
         tr[self.cutoff] = boundary
         return tr
