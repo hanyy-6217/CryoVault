@@ -1,6 +1,6 @@
 # CryoVault v6.2.1 开发验收记录
 
-本轮完成 CV-003 的只读设备发现切片和 CR4-001 部分事务验证。整体产品验收与三个 P0 门禁仍待完成。
+本轮已完成 CV-003 的只读设备发现切片、node94 的部分介质验收、CV-007 Manifest 候选、本地 Staging 和 CR4-001 部分事务验证。整体产品验收与三个 P0 门禁仍待完成。
 
 ## CV-003 · LTO-9 真机盘点
 
@@ -15,6 +15,19 @@
 开发验证只读取 sysfs、机械手状态和 PR IN。未更改 PR，未加载、写入或格式化介质。实际进程占用和持久保留须分别查证。只读归并结果用于盘点，驱动与机械手稳定映射和接管仍须 HAL 真机验收。[Linux SCSI Tape Driver](https://docs.kernel.org/scsi/st.html) · [sg_persist](https://github.com/hreinecke/sg3_utils/blob/master/doc/sg_persist.8)
 
 接手新环境时，先执行 [只读预检脚本](../tests/hardware/lto-preflight.sh)列出磁带、机械手与本机 FC 发起端。按各节点实际映射传入驱动与机械手的 `/dev/sgN`，查询 PR 状态及槽位；脚本不变更保留或介质。每个节点单独核对设备身份，设备编号不能跨节点复用。
+
+## node94 · 带库交接后的实测
+
+- 三节点地址用于核对原交接背景，当前硬件开发与操作在 node94。复测时 LTO-9 原有异地主机的 PR 已释放。驱动和机械手分别完成单发起端 REGISTER、Exclusive Access RESERVE、RELEASE 和取消注册，均在新查询中确认无保留。多发起端抢占及故障注入未执行。[PR 生命周期探针](../tests/hardware/pr-lifecycle.py)
+- 仅测试已授权的 `RC0018L9`。驱动报告 5% RH 和 Drive humidity TapeAlert，操作者授权本次单卷例外。库挂载使用独立 LTFS 工作目录；已有 LTFS 的测试卷追加一个 32 MiB 专用文件，完成显式 `leadm tape sync`，未覆盖已有文件或格式化介质。
+- LTFS 卸载后，机械臂将测试卷退回原槽；以新工作目录、只读方式重新挂库。回读 SHA-256 为 `a9f1b6a910af5fa81e6ae2ff51f6dc24433fba21c1788a9a6afadf69072e48c6`，与写入样本一致；最终已退出 LTFS，驱动空载，测试卷返回 7 号槽，机械手和驱动均未保留 PR。告警例外仅覆盖该次指定写入。[LTFS 同步文档](https://www.ibm.com/docs/en/storage-archive-le/2.4.6?topic=tips-sync-operation) · [IBM TapeAlert 标志](https://www.ibm.com/docs/en/ts4300-tape-library?topic=flags-tapealert-supported-by-drive) · [LTFS 验证脚本](../tests/hardware/ltfs-smoke.sh)
+- 平滑卸载、实际退带和重挂回读是本轮持久化证据。掉电、脏卷恢复、异常同步和真实故障隔离仍待 POC-1/2。第二盒 LTO-9 未进入写入测试，也未执行 POC-5 的单驱动双带复制。
+
+## 本地基础开发
+
+[CV-007 Manifest 候选](../format/manifest/README.md)有独立生成的黄金样本和拒绝截断、溢出及未知格式的测试，介质格式仍待 ADR-005 冻结。CV-008 本地 Staging 覆盖文件同步后以内容摘要发布、并发重试、损坏文件拒绝和输入中断。共享存储上的耐久性、FDB 命名空间接入及回收契约仍须专项验证。
+
+- [CV-004 C++ Worker](../worker/README.md)的 CMake 构建与本地 Unix socket 进程隔离测试通过。Tape Worker 停止后 Changer Worker 继续可查询；两者当前只导出盘点和健康接口。
 
 ## POC-4 · 本地 FoundationDB 事务
 
@@ -38,3 +51,19 @@ python3 -u tests/poc4/fdb_probe.py /path/to/fdb-release
 ```
 
 加 `--races-only` 可仅运行竞态及版本边界试验。完整运行输出按测试环境保留，仓库正文只存放摘要。
+
+## POC-3 · 单机多进程预验证
+
+[FDB 进程故障探针](../tests/poc3/fdb_ha_probe.py)使用与 POC-4 相同版本的依赖，在回环地址上启动临时 Coordinator 和数据库进程。各进程用不同的逻辑 zone。试验只杀停本次创建的本地进程，退出时清理其余试验进程。
+
+| 配置及故障 | 结果 |
+| --- | --- |
+| 3 进程、3 Coordinator、triple memory；杀停第 1 个进程 | 健康基线报告可用性容忍 0 zone。20 秒内未恢复成功读写；重启进程后确认故障前 16 条记录仍存在。未达到候选 5 秒目标。 |
+| 5 进程、3 Coordinator、triple memory；杀停第 1 个进程 | 健康基线报告可用性容忍 1 zone。首次恢复确认读写 4.529 秒，故障前 16 条记录仍存在。 |
+
+这是单机进程故障采样，不能证明物理节点、网络分区、角色布置、副本重建或生产 RTO。三节点部署是否可用仍须在计划中的真实拓扑逐角色验证。
+
+## 删除与灾备的辅助验证
+
+- [版本引用探针](../tests/poc_versions/fdb_reference_probe.py)在真实单节点 FDB 分别使用 Staging 和 Tape 两个数据源的模型，验证覆盖与 Delete Marker 保留历史、共享引用阻止回收、legal hold 拒绝永久淘汰，以及 pin/GC 两种提交顺序各 20 次。实际 S3 协议与物理回收尚未执行。
+- [恢复探针](../tests/poc_recovery/replay_probe.py)的 5 个模型用例通过，覆盖缺页、断链、未证实后缀隔离和归档事件不创建逻辑版本。跨站持久化与真实恢复尚未执行。
