@@ -1,0 +1,30 @@
+{
+  "acceptance": [
+    "C07",
+    "AT-022",
+    "AT-040"
+  ],
+  "environment": "node94, disposable loopback etcd 3.6.17 and FoundationDB 7.4.8, signed S3, durable local Go Staging budget",
+  "source_commit": "de751bd356e4294d41bdf82b56f54f9ba1013f98",
+  "probe_sha256": "1bc2c9fb91e2389ce9d50366302cef01363632c8a6561cb35977246dca4a5139",
+  "run_directory": "/var/tmp/cv-drain-upload-outages.KW2IUN7i",
+  "started_at_utc": "2026-12-12T22:34:16Z",
+  "finished_at_utc": "2026-12-12T22:34:28Z",
+  "command": "python3.11 -u -m tests.poc_s3.drain_upload_probe \"$release\" /var/tmp/cv-drain-upload.wHzwC0Z1/budget-bridge \"$etcd\"",
+  "log_sha256": "0bb0d0bb24c995e49df79e0119db37d80da4d811ec38d70894481f6fb2a7d5eb",
+  "exit_code": 0,
+  "outages": {
+    "etcd": {
+      "http": 503,
+      "body_read": false,
+      "budget_unchanged": true
+    },
+    "fdb": {
+      "http": 503,
+      "body_read": false,
+      "budget_unchanged": true,
+      "native_timeout": 1031
+    }
+  },
+  "native_publication_conflict": 1020
+}
