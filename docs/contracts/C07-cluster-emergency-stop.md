@@ -38,3 +38,7 @@ CRYOVAULT_TEST_ETCD=/path/to/etcd go test -race ./internal/safety -run TestEtcdW
 `DRAIN_SCHEDULING` 的签名 S3 隔离探针默认拒绝新 PUT。显式许可绑定当前 Stop Epoch。网关先核对 etcd 的停止状态和配置与 FDB 镜像，再从 Upload 分区取得本次请求的持久预约。请求体读取前复核许可。许可撤销时归还尚未写入的预约。完成 Staging 写入后，逻辑发布再次核对权威状态，并在发布事务中读取 FDB 镜像。镜像变更会阻止在途事务提交。已落盘但无法发布的对象保持不可见，保留计费供后续对账。接受的对象归档状态为 PENDING，召回入口保持关闭。
 
 试验复用实际停止和镜像键值格式，配置发布及切换由隔离夹具驱动。设备派工与排空保持独立，生产策略发布、共享 Staging、在途请求确认及故障窗口按 C07 集成验收。[node94 证据](../development/evidence/node94-drain-staging-upload-ab27ae3-20261213.json)
+
+## 运维命令
+
+`cryovaultctl safety drain` 使用操作者指定的稳定命令 ID、当前 incarnation 和 Stop Epoch 请求 `DRAIN_SCHEDULING`。凭证受 etcd 对本集群状态键和命令回执键的读写权限约束，`--actor` 记录调用方填写的操作者标识。服务端原子持久化新模式及回执。提交响应丢失时沿用完整原命令重试，核对原回执。设备排空、镜像追平及执行面收敛以各自的安全证据确认。[命令与恢复操作](../development/HANDOVER.md#发起调度排空)

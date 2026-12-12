@@ -69,3 +69,16 @@ node94 的 `/var/tmp/cv-post-trim-rebuild.loiClbCy` 保存 `checkpoint-rebuild.l
 node94 的 `/var/tmp/cv-tenant-versions.NlJl9FHw` 保存 `tenant.log` 和 `versions.log`。在新的隔离 FDB 复跑 `tests.poc_s3.tenant_probe` 与 `tests.poc_versions.s3_version_probe`，先核对两个同名对象的桶隔离、版本枚举权限及审计，再核对 1,044 条记录的两页边界。回环用时作为选定语料的对照观测。[运行证据](evidence/node94-tenant-version-list-b0417a8-20261213.json)
 
 当前五档实尺寸链路在 `/home/.cv-at007-current.PRrXaxL6` 结束，隔离集群与临时介质数据随运行清理，完整回读日志保留为 `full.log`。[运行证据](evidence/node94-at007-current-477fcdc-20261213.json)
+
+## 发起调度排空
+
+先用 `cryovaultctl safety status` 核对已授权目标的集群标识和当前 fence。以下命令使用分配给本集群的写权限凭据，操作说明填写工单或维护原因。
+
+```sh
+cryovaultctl safety drain --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
+  --id "$stop_id" --actor "$operator" --reason "$reason" \
+  --incarnation "$incarnation" --epoch "$stop_epoch" \
+  --ca "$etcd_ca" --token-file "$etcd_operator_token_file"
+```
+
+保留命令 ID、原因和预期 fence 供重试使用。响应未知时，重发原命令以核对回执，再用 `safety status` 查询当前状态。跟踪镜像和 Worker 证据以确认执行面是否收敛。node94 复验的日志为 `cli.log`、`rbac.log` 和 `s3.log`。[运行证据](evidence/node94-c07-drain-cli-35761b1-20261213.json)

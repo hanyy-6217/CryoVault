@@ -1,0 +1,39 @@
+{
+  "acceptance": [
+    "CV-020",
+    "C07",
+    "AT-028",
+    "AT-040",
+    "AT-042"
+  ],
+  "environment": "node94, private etcd 3.6.17 loopback and HTTPS gateway, FoundationDB 7.4.8 for signed S3 integration",
+  "source_commit": "35761b10498d4125cfb94bf4631d2949d93ba733",
+  "binary_sha256": "de49eefe4f46df8af9260dcea2660f663de0d76c5eb26027538306d99f648c6c",
+  "run_directory": "/var/tmp/cv-c07-drain-rbac.aaSfSdk3",
+  "started_at_utc": "2026-12-12T23:05:20Z",
+  "finished_at_utc": "2026-12-12T23:05:35Z",
+  "commands": [
+    "python3.11 -u -m tests.poc_safety.observe_rbac ./cryovaultctl \"$etcd\"",
+    "python3.11 -u -m tests.poc_safety.drain_cli_probe \"$etcd\" ./cryovaultctl",
+    "python3.11 -u -m tests.poc_s3.drain_upload_probe \"$release\" \"$budget_bridge\" \"$etcd\" --cli ./cryovaultctl"
+  ],
+  "log_sha256": {
+    "rbac.log": "89af4d0b2d9b7c1ba0e61f8abf965c5895cecee7f2380486a2c4a86eae45848d",
+    "cli.log": "2a0b17d2dce3caff0a7dffeef2c7875a67d65f37be92f4155ef0e2952116247c",
+    "s3.log": "51ea05c63c577a7dcb785574227f8fcab83e0ffea685b350d62de8b5c7f9859a"
+  },
+  "exit_codes": [
+    0,
+    0,
+    0
+  ],
+  "observed": {
+    "lost_reply_epoch": 22,
+    "stable_replayed_receipt": true,
+    "read_only_write_http": 403,
+    "cross_cluster_write_http": 403,
+    "scoped_drain_s3_fixture_epoch": 8,
+    "native_conflict": 1020
+  },
+  "physical_media_used": false
+}
