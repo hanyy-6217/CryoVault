@@ -75,12 +75,27 @@ def check_permissions(binary, directory, request, credential, endpoint, cert):
         "range_end": b64((prefix + "tenant-a0").encode()),
     }})
 
+    def put(cluster, path, value):
+        record = {"key": b64((prefix + cluster + "/" + path).encode()),
+                  "value": b64(json.dumps(value).encode())}
+        request("/v3/kv/put", record)
+        return record
+
     records = {}
-    for cluster in ("tenant-a", "tenant-ab"):
-        record = {"Fence": {"Incarnation": "test-" + cluster, "Epoch": 8}, "Mode": "RUNNING"}
-        records[cluster] = {"key": b64((prefix + cluster + "/state").encode()),
-                            "value": b64(json.dumps(record).encode())}
-        request("/v3/kv/put", records[cluster])
+    old_fence = {"Incarnation": "test-tenant-a", "Epoch": 7}
+    fence = {**old_fence, "Epoch": 8}
+    state = {"Fence": fence, "Mode": "HALT_IMMEDIATE"}
+    stop = "probe-stop"
+    worker = {"Node": "probe-node", "Worker": "tape", "Session": "probe-session"}
+    records["tenant-a"] = put("tenant-a", "state", state)
+    put("tenant-a", f"commands/{stop}", {"State": state, "Command": {
+        "ID": stop, "Actor": "operator", "Reason": "probe", "Fence": old_fence, "Target": "HALT_IMMEDIATE",
+    }})
+    put("tenant-a", f"halts/{stop}/roster", {"CommandID": stop, "Fence": fence, "Workers": [worker]})
+    put("tenant-a", f"halts/{stop}/ack/probe-node/tape/probe-session", {
+        "Worker": worker, "Fence": fence, "QueueDrained": True,
+    })
+    put("tenant-ab", "state", {"Fence": {"Incarnation": "test-tenant-ab", "Epoch": 8}, "Mode": "RUNNING"})
     request("/v3/auth/enable", {})
     token = request("/v3/auth/authenticate", {"name": "inspector", "password": credential["inspector"]})["token"]
     token_path = directory / "token"
@@ -94,18 +109,22 @@ def check_permissions(binary, directory, request, credential, endpoint, cert):
         return result
 
     flags = ("--token-file", str(token_path))
-    allowed = read("tenant-a", *flags)
+    allowed = read("tenant-a", *flags, "--stop-id", stop)
     assert allowed.returncode == 0, allowed.stderr
-    assert json.loads(allowed.stdout)["state"]["Fence"]["Incarnation"] == "test-tenant-a"
+    report = json.loads(allowed.stdout)
+    assert report["state"] == state and report["sessions_source"] == "frozen_stop"
+    assert report["sessions"][0]["acknowledgment"]["QueueDrained"]
     for rejected in (read("tenant-ab", *flags), read("tenant-a")):
         assert rejected.returncode == 1 and rejected.stdout == "", rejected.stderr
-    try:
-        request("/v3/kv/put", {**records["tenant-a"], "value": b64(b"changed")}, token=token)
-    except HTTPError as error:
-        assert error.code == 403, error.code
-    else:
-        raise AssertionError("an observer could modify its own cluster")
-    assert read("tenant-a", *flags).stdout == allowed.stdout
+    put_request = {**records["tenant-a"], "value": b64(b"changed")}
+    for path, payload in (("/v3/kv/put", put_request), ("/v3/kv/txn", {"success": [{"requestPut": put_request}]})):
+        try:
+            request(path, payload, token=token)
+        except HTTPError as error:
+            assert error.code == 403, error.code
+        else:
+            raise AssertionError("an observer could modify its own cluster")
+    assert read("tenant-a", *flags, "--stop-id", stop).stdout == allowed.stdout
     root = request("/v3/auth/authenticate", {"name": "root", "password": credential["root"]})["token"]
     request("/v3/auth/user/revoke", {"name": "inspector", "role": roles["inspector"]}, token=root)
     revoked = read("tenant-a", *flags)
