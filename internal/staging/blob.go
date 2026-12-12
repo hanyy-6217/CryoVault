@@ -1,7 +1,7 @@
 // Package staging stores immutable byte blobs in a Linux staging directory.
-// The caller provides a trusted directory and owns admission, metadata
-// registration and reclamation. Shared-storage semantics require a separate
-// durability and failure test.
+// The caller provides a trusted directory and owns metadata registration and
+// reclamation. Admission may use a local Budget. Shared-storage semantics
+// require a separate durability and failure test.
 package staging
 
 import (
@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 )
@@ -32,15 +31,16 @@ func Store(dir string, source io.Reader) (Blob, error) {
 // StoreVerified stages a recalled stream only if its size and SHA-256 match the
 // expected receipt. Additional input is detected without copying it in full.
 func StoreVerified(dir string, source io.Reader, expected Blob) (Blob, error) {
-	digest, err := hex.DecodeString(expected.SHA256)
-	if err != nil || len(digest) != sha256.Size || hex.EncodeToString(digest) != expected.SHA256 ||
-		expected.Size < 0 {
+	if !validReceipt(expected) {
 		return Blob{}, fmt.Errorf("%w: invalid expected receipt", ErrBlobMismatch)
 	}
-	if expected.Size < math.MaxInt64 {
-		source = io.LimitReader(source, expected.Size+1)
-	}
 	return store(dir, source, &expected)
+}
+
+func validReceipt(expected Blob) bool {
+	digest, err := hex.DecodeString(expected.SHA256)
+	return err == nil && len(digest) == sha256.Size && hex.EncodeToString(digest) == expected.SHA256 &&
+		expected.Size >= 0
 }
 
 func store(dir string, source io.Reader, expected *Blob) (Blob, error) {
@@ -58,13 +58,26 @@ func store(dir string, source io.Reader, expected *Blob) (Blob, error) {
 	defer temp.Close()
 
 	digest := sha256.New()
-	size, err := io.Copy(io.MultiWriter(temp, digest), source)
+	input := source
+	if expected != nil {
+		input = io.LimitReader(source, expected.Size)
+	}
+	size, err := io.Copy(io.MultiWriter(temp, digest), input)
 	if err != nil {
 		return Blob{}, err
 	}
 	blob := Blob{SHA256: hex.EncodeToString(digest.Sum(nil)), Size: size}
-	if expected != nil && blob != *expected {
-		return Blob{}, ErrBlobMismatch
+	if expected != nil {
+		if blob != *expected {
+			return Blob{}, ErrBlobMismatch
+		}
+		// Check for extra bytes without writing beyond the reserved size.
+		var extra [1]byte
+		if n, err := io.ReadFull(source, extra[:]); n != 0 {
+			return Blob{}, ErrBlobMismatch
+		} else if err != io.EOF {
+			return Blob{}, err
+		}
 	}
 	if err := temp.Sync(); err != nil {
 		return Blob{}, err

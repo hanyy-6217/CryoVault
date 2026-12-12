@@ -1,0 +1,13 @@
+# CV-008 local Staging admission
+
+For the isolated single-owner path, initialize one Budget for the directory and reserve space for a stable operation ID before reading the payload. A tenant limit counts both live byte charges and active reservations. Upload, recall, and replica reservations can borrow headroom above each class's guaranteed allocation, up to the class's hard limit. Borrowing respects the remaining guarantees of other classes. Ordinary admission caps at the high watermark and resumes after usage falls to the low watermark. A separate recovery principal can continue within its recovery reserve.
+
+A caller with an expected SHA-256 and length can call StageVerified. The tentative file stays within the reservation, including when input is oversized. A failure retains the byte charge and binds a retry to the original receipt. A successful local file sync converts the reservation to a charge for the actual bytes and releases its concurrent slot. Cancel handles reservations that have never started writing. Once a write has started, ConfirmReleased requires the caller's independent evidence that capacity can be released. This package does not delete published data.
+
+The local ledger starts with the capacity available to its owner. Preexisting files, disk accounting, restart recovery and fencing across processes need a durable authority before deployment. Shared Staging, multipart response mapping and physical GC remain at their respective review gates.
+
+```sh
+go test -race ./internal/staging
+```
+
+This test covers the local admission cases of AT-013, AT-015 and AT-054. Multipart, shared backend durability, S3 backpressure mapping and hardware portions use the full acceptance plan.
