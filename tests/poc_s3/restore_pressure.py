@@ -224,6 +224,52 @@ def run_unknown_admission(flow, data, outcome):
             "retained_recall_bytes": charges(flow)[0]}
 
 
+def run_unknown_result(flow, data, outcome):
+    request, obj, _ = prepare(flow, data)
+    auth = (f"restore-result-{outcome}", secrets.token_hex(32))
+    key = flow.key("restore", obj["id"])
+    transactions = []
+    native_commit = flow.commit_restore_result
+    successor = {"id": "successor", "state": "RUNNING"}
+
+    def lose_result_reply(tr):
+        transactions.append((tr, tr[key].value))
+        if len(transactions) != 1 or outcome == "committed":
+            native_commit(tr)
+        if len(transactions) == 1:
+            if outcome == "superseded":
+                flow.database[key] = json.dumps(successor).encode()
+            raise fdb.FDBError(1021)
+
+    with gateway(flow, auth) as endpoint, closing(sdk(endpoint, auth)) as client:
+        assert restored(client, request) == 202
+        job = flow.state(request["Key"])[2]
+        with patch.object(flow, "commit_restore_result", side_effect=lose_result_reply):
+            flow.restore_gate.set()
+            await_restore(flow)
+
+        assert len(transactions) == (2 if outcome == "pending" else 1)
+        assert all(result == transactions[0][1] for _, result in transactions)
+        assert flow.media_reads == [job["id"]] and charges(flow)[0] == len(data)
+        if outcome == "pending":
+            try:
+                native_commit(transactions[0][0])
+            except fdb.FDBError as error:
+                assert error.code == 1020
+            else:
+                raise AssertionError("the delayed original result also committed")
+        final = flow.state(request["Key"])[2]
+        if outcome == "superseded":
+            assert final == successor
+            expect_error("InvalidObjectState", lambda: client.get_object(**request))
+        else:
+            assert final == json.loads(transactions[0][1]) and final["state"] == "READY"
+            with client.get_object(**request)["Body"] as stream:
+                assert stream.read() == data
+    return {"unknown_result": outcome, "result_commit_attempts": len(transactions),
+            "media_reads": len(flow.media_reads), "final_state": final["state"]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
@@ -238,6 +284,8 @@ def main():
             exercises = [("pressure", run_pressure, ()), ("corruption", run_corruption, ())]
             exercises.extend((outcome, run_unknown_admission, (outcome,))
                              for outcome in ("committed", "pending", "timed-out", "unavailable", "unresolved"))
+            exercises.extend((f"result-{outcome}", run_unknown_result, (outcome,))
+                             for outcome in ("committed", "pending", "superseded"))
             for name, exercise, parameters in exercises:
                 work = Path(root) / name
                 work.mkdir()

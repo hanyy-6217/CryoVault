@@ -31,7 +31,7 @@ BUCKET = "cryovault-acceptance"
 REGION = "us-east-1"
 MAX_DATA = 32 * 1024 * 1024
 COPY_BLOCK = 1024 * 1024
-RESTORE_ADMISSION_RECHECKS = 4
+RESTORE_COMMIT_RECHECKS = 4
 UPLOAD_CHECKSUMS = {
     "crc32": lambda data: zlib.crc32(data).to_bytes(4, "big"),
     "md5": lambda data: hashlib.md5(data, usedforsecurity=False).digest(),
@@ -295,7 +295,7 @@ class Flow:
         tr.commit().wait()
 
     def recheck_restore_admission(self, name, source, key, previous, intent):
-        for attempt in range(RESTORE_ADMISSION_RECHECKS):
+        for attempt in range(RESTORE_COMMIT_RECHECKS):
             tr = self.transaction()
             try:
                 binding = self.read_version(tr, name)
@@ -306,7 +306,7 @@ class Flow:
             observed = tr[key].value
             if observed == intent:
                 return
-            if observed != previous or attempt == RESTORE_ADMISSION_RECHECKS - 1:
+            if observed != previous or attempt == RESTORE_COMMIT_RECHECKS - 1:
                 raise S3Error(503, "ServiceUnavailable")
             # Reading the original slot in this write transaction fences the
             # earlier attempt. The reservation and job identity are reused.
@@ -338,10 +338,30 @@ class Flow:
             result = {**job, "state": "READY", "expires": self.clock() + days * 86400}
         except (OSError, RuntimeError, S3Error) as error:
             print(f"Restore failed: {error}", flush=True)
-        tr = self.transaction()
-        if tr[self.key("restore", obj["id"])].value == encoded(job):
-            tr[self.key("restore", obj["id"])] = encoded(result)
-            tr.commit().wait()
+        try:
+            self.publish_restore_result(self.key("restore", obj["id"]), encoded(job), encoded(result))
+        except fdb.FDBError as error:
+            print(f"Restore result unavailable: FDBError {error.code}", flush=True)
+
+    def publish_restore_result(self, key, intent, result):
+        for attempt in range(RESTORE_COMMIT_RECHECKS):
+            tr = self.transaction()
+            # A completed or replaced slot ends this worker's write authority.
+            if tr[key].value != intent:
+                return
+            if attempt == RESTORE_COMMIT_RECHECKS - 1:
+                raise fdb.FDBError(1021)
+            tr[key] = result
+            try:
+                self.commit_restore_result(tr)
+            except fdb.FDBError as error:
+                if error.code not in (1020, 1021, 1031):
+                    raise
+            else:
+                return
+
+    def commit_restore_result(self, tr):
+        tr.commit().wait()
 
     def archive_events(self):
         keys = tuples.range(self.prefix + ("archive_event",))
