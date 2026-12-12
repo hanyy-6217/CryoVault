@@ -1,0 +1,27 @@
+{
+  "environment": "development host sender and node94 receiver; distinct hosts over a private SSH forward",
+  "final": {
+    "checkpoint": [
+      3,
+      72745
+    ],
+    "sha256": "0ab70a77763214ad7d9c1186caa6b46041619e991e7b7acd8428b51763d51abf"
+  },
+  "first_attempt": "certificate_not_yet_valid",
+  "remote_result_sha256": "f2baa27453cdef30f1c9f1dfb2d10af38121642eba83cf55ec17bf6e2977b339",
+  "resume": {
+    "checkpoint": [
+      1,
+      4096
+    ],
+    "denied": [
+      "PEER_DID_NOT_RETURN_A_CERTIFICATE",
+      "TLSV1_ALERT_UNKNOWN_CA"
+    ],
+    "sender": "sender.cryo.test",
+    "sha256": "f62f30ea631f19a7c59ef167dbe7714b289e61b066d7c6cbf70dccccf2d2b394",
+    "tls": "TLSv1.3"
+  },
+  "retry": "after the same temporary certificate reached notBefore on node94",
+  "source_commit": "fd738a7"
+}
