@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	ledgerName = ".budget.json"
-	lockName   = ".budget.lock"
+	ledgerName    = ".budget.json"
+	lockName      = ".budget.lock"
+	ledgerVersion = 1
 )
 
 var (
@@ -35,6 +36,12 @@ type ledgerRecord struct {
 	Staged    bool
 	Closed    bool
 	Uncertain bool
+}
+
+func (r *reservation) ledgerRecord() ledgerRecord {
+	return ledgerRecord{Request: r.request, Receipt: r.receipt,
+		Started: r.started, Staged: r.staged, Closed: r.closed,
+		Uncertain: r.uncertain || (r.writing && !r.staged)}
 }
 
 type budgetSnapshot struct {
@@ -171,12 +178,10 @@ func (b *Budget) persist() error {
 	if err := b.checkOwner(); err != nil {
 		return err
 	}
-	snapshot := budgetSnapshot{Version: 1, Config: b.config, Throttled: b.usage.Throttled,
+	snapshot := budgetSnapshot{Version: ledgerVersion, Config: b.config, Throttled: b.usage.Throttled,
 		Reservations: make(map[string]ledgerRecord, len(b.reservations))}
 	for id, r := range b.reservations {
-		snapshot.Reservations[id] = ledgerRecord{Request: r.request, Receipt: r.receipt,
-			Started: r.started, Staged: r.staged, Closed: r.closed,
-			Uncertain: r.uncertain || (r.writing && !r.staged)}
+		snapshot.Reservations[id] = r.ledgerRecord()
 	}
 	if err := b.ledger.writeSnapshot(snapshot); err != nil {
 		b.ledgerErr = fmt.Errorf("%w: save state: %w", ErrBudgetLedger, err)
@@ -208,31 +213,48 @@ func (l *budgetLedger) writeSnapshot(snapshot budgetSnapshot) error {
 	return l.syncDirectory(l.dir)
 }
 
-func (b *Budget) restore() error {
-	fd, err := unix.Openat(int(b.ledger.dir.Fd()), ledgerName,
+func (l *budgetLedger) readSnapshot() (budgetSnapshot, error) {
+	dirFD := int(l.dir.Fd())
+	fd, err := unix.Openat(dirFD, ledgerName,
 		unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return err
+		return budgetSnapshot{}, err
 	}
 	file := os.NewFile(uintptr(fd), ledgerName)
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return err
+	var opened unix.Stat_t
+	if err := unix.Fstat(fd, &opened); err != nil {
+		return budgetSnapshot{}, err
 	}
-	if !info.Mode().IsRegular() {
-		return errors.New("ledger is not a regular file")
+	if opened.Mode&unix.S_IFMT != unix.S_IFREG {
+		return budgetSnapshot{}, errors.New("ledger is not a regular file")
 	}
 	var snapshot budgetSnapshot
 	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&snapshot); err != nil {
-		return err
+		return budgetSnapshot{}, err
 	}
 	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		return errors.New("ledger has trailing data")
+		return budgetSnapshot{}, errors.New("ledger has trailing data")
 	}
-	if snapshot.Version != 1 || snapshot.Reservations == nil || !reflect.DeepEqual(snapshot.Config, b.config) {
+	var current unix.Stat_t
+	if err := unix.Fstatat(dirFD, ledgerName, &current, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return budgetSnapshot{}, err
+	}
+	if opened.Dev != current.Dev || opened.Ino != current.Ino || opened.Mode != current.Mode ||
+		opened.Size != current.Size || opened.Mtim != current.Mtim || opened.Ctim != current.Ctim {
+		return budgetSnapshot{}, errors.New("ledger changed while reading its snapshot")
+	}
+	return snapshot, nil
+}
+
+func (b *Budget) restore() error {
+	snapshot, err := b.ledger.readSnapshot()
+	if err != nil {
+		return err
+	}
+	if snapshot.Version != ledgerVersion || snapshot.Reservations == nil || !reflect.DeepEqual(snapshot.Config, b.config) {
 		return errors.New("ledger version or configured limits differ")
 	}
 	for id, record := range snapshot.Reservations {

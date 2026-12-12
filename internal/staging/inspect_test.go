@@ -113,3 +113,67 @@ func TestDurableBudgetInspectionRequiresQuiescenceAndChecksDigest(t *testing.T) 
 		t.Fatalf("inspection treated corrupt bytes as verified or updated the charge: %+v", report)
 	}
 }
+
+func TestDurableBudgetInspectionRequiresCurrentOnDiskSnapshot(t *testing.T) {
+	for _, fault := range []string{"missing", "symlink", "stale valid replacement", "corrupt in place"} {
+		t.Run(fault, func(t *testing.T) {
+			dir := t.TempDir()
+			b, err := staging.CreateDurableBudget(dir, durableConfig())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			path := filepath.Join(dir, ".budget.json")
+			reserve(t, b, "settled", "pending", staging.Recall, 30, nil)
+			prior, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt := receiptFor("abc")
+			if _, err := b.StageVerified("settled", strings.NewReader("abc"), receipt); err != nil {
+				t.Fatal(err)
+			}
+			if report, err := b.InspectDirectory(); err != nil || len(report.Reservations) != 1 ||
+				report.Reservations[0].Published != staging.PublishedVerified {
+				t.Fatalf("unexpected settled report before fault: %+v, %v", report, err)
+			}
+
+			aside := filepath.Join(dir, "saved-ledger")
+			switch fault {
+			case "missing", "symlink":
+				if err := os.Rename(path, aside); err != nil {
+					t.Fatal(err)
+				}
+				if fault == "symlink" {
+					if err := os.Symlink(aside, path); err != nil {
+						t.Fatal(err)
+					}
+				}
+			case "stale valid replacement":
+				if err := os.WriteFile(aside, prior, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(aside, path); err != nil {
+					t.Fatal(err)
+				}
+			case "corrupt in place":
+				if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := directoryContents(t, dir)
+			if report, err := b.InspectDirectory(); report.Usage != (staging.Usage{}) ||
+				len(report.Reservations) != 0 || len(report.Files) != 0 || !errors.Is(err, staging.ErrBudgetLedger) {
+				t.Fatalf("audit returned a healthy report from memory despite the on-disk fault: %+v, %v", report, err)
+			}
+			if got := b.Usage().OrdinaryBytes; got != 3 || !reflect.DeepEqual(directoryContents(t, dir), before) {
+				t.Fatalf("failed inspection changed charges or files: %d", got)
+			}
+			if fault == "symlink" {
+				if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+					t.Fatalf("inspection changed the symlink: %v, %v", info, err)
+				}
+			}
+		})
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -59,7 +60,8 @@ type DirectoryReport struct {
 }
 
 // InspectDirectory compares the live ledger of a quiescent durable owner with
-// its directory. It reads referenced contents to verify the recorded receipt.
+// its directory. It verifies the on-disk snapshot agrees with owner state and
+// reads referenced contents to verify the recorded receipt.
 // Candidates have anonymous names and are never assigned to an operation by
 // inspection. Observations do not authorize adoption, release, or deletion.
 func (b *Budget) InspectDirectory() (DirectoryReport, error) {
@@ -126,10 +128,32 @@ func (b *Budget) InspectDirectory() (DirectoryReport, error) {
 		}
 		report.Reservations = append(report.Reservations, observation)
 	}
+	if err := b.verifyInspectionSnapshot(); err != nil {
+		return DirectoryReport{}, err
+	}
 	if err := b.checkOwner(); err != nil {
 		return DirectoryReport{}, err
 	}
 	return report, nil
+}
+
+func (b *Budget) verifyInspectionSnapshot() error {
+	snapshot, err := b.ledger.readSnapshot()
+	if err != nil {
+		return fmt.Errorf("%w: inspect durable snapshot: %w", ErrBudgetLedger, err)
+	}
+	if snapshot.Version != ledgerVersion || snapshot.Reservations == nil ||
+		len(snapshot.Reservations) != len(b.reservations) || snapshot.Throttled != b.usage.Throttled ||
+		!reflect.DeepEqual(snapshot.Config, b.config) {
+		return fmt.Errorf("%w: durable snapshot differs from the live budget", ErrBudgetLedger)
+	}
+	for id, r := range b.reservations {
+		actual, found := snapshot.Reservations[id]
+		if !found || actual != r.ledgerRecord() {
+			return fmt.Errorf("%w: durable snapshot disagrees on reservation %q", ErrBudgetLedger, id)
+		}
+	}
+	return nil
 }
 
 func listStagingFiles(dirFD int, claimed map[string]struct{}) (map[string]FileObservation, error) {
