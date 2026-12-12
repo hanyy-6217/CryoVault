@@ -8,7 +8,7 @@
 | --- | --- |
 | PutObject | 受理前校验权限与对象摘要，写入已验证耐久的 Staging，再以 FDB 事务建立逻辑版本。成功时可读 Staging。 |
 | HeadObject | 从权威逻辑版本查询长度、ETag、存储类别和召回状态，无需访问磁带内容。 |
-| GetObject | 热状态读取有效 Staging。归档且未召回时返回 `403 InvalidObjectState`。召回完成后按有效期读取已校验的临时副本。 |
+| GetObject | 热状态读取有效 Staging。归档且未召回或已过期时返回 `403 InvalidObjectState`。召回有效时对已校验临时副本提供完整下载或单 Range 下载。 |
 | RestoreObject | 校验版本及已提交磁带位置，事务登记或确认召回任务。首次返回 `202`，处理中同请求返回 `409 RestoreAlreadyInProgress`，已召回且未过期返回 `200`。失败时保持冷态，可通过明确的新任务重试。 |
 
 协议依据为 [AWS GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html)、[HeadObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) 和 [RestoreObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_RestoreObject.html)。
@@ -34,4 +34,4 @@ python3.11 -m tests.poc_s3.faults /path/to/fdb
 
 真机运行由 `--hardware` 启用，须传入设备路径、预期 WWID、设备句柄集合以及授权卷条码和槽位，详见 `--help`。装带前读取 IBM LTO TapeAlert Response 以检查 Drive temperature 告警，装带后再次检查 LTFS 写入状态。[node94 联调结果](acceptance-progress.md#s3-上传到召回--单对象联调)
 
-故障探针使用目录模拟介质，分别覆盖索引同步失败、清单损坏与内容损坏。单次 PUT 限于 32 MiB，命名空间是预置的独立桶，测试密钥每次重新生成。Multipart、生产鉴权、版本化、范围 GET、共享 Staging 故障及网关跨节点接管在后续验收范围。
+故障探针使用目录模拟介质，分别覆盖索引同步失败、清单损坏与内容损坏。单次 PUT 限于 32 MiB，命名空间是预置的独立桶，测试密钥每次重新生成。签名 SDK 流程测试单 Range、无效 Range、冷态拒读和模拟时钟推进后的权限收回。Multipart、条件请求、生产鉴权、共享 Staging 故障及网关跨节点接管属于后续验收；版本行为由独立专项探针验证。

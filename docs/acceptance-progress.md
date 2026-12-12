@@ -30,6 +30,20 @@
 - [CV-004 C++ Worker](../worker/README.md)的 CMake 构建、进程隔离和 Go 到 C++ 的 Unix socket 测试通过。Tape Worker 停止后 Changer Worker 继续可查询。用 Rocky Linux 9 构建的独立 Worker 已在 node94 真机经 Go CLI 读出 LTO-9 两条路径及机械手两条路径，测试后进程和 socket 均已释放。两者当前只导出盘点和健康接口。
 - node94 的 `NTPSynchronized` 为 `no`，测得其墙钟比开发执行机约慢 40 秒。单主机试验以单调时钟为准，多节点验收前须核验时钟同步，避免混用两台机器的日志时间。
 
+## v1.1 核心引擎 · 基础实现复验
+
+2026-12-12 按 [v1.1 实施台账](v1.1-implementation-tracker.md) 验证以下范围。
+
+| 任务 | 证据 | 仍待验证 |
+| --- | --- | --- |
+| CV-006 配置发布 | 开发机的隔离 PostgreSQL 17.12、FDB 7.4.8、etcd 3.6.17。真实约束冲突使期望代次、配置及 Outbox 原子回滚。FDB 重试复用稳定发布凭证，旧版本不能回退生效策略。etcd 以 ModRevision CAS 拒绝旧 owner。 | Patroni 严格同步、三物理节点、真实隔离和生产容量。[复现](../tests/poc_control/README.md) |
+| CV-007 双语言 Manifest | Go 和 C++ 共用候选页黄金样本。C++ 在 Rocky 9、ASan/UBSan 和 node94 验证正常解析、截断、长度溢出、版本及编码异常拒绝。 | 正式容器格式、跨页根与离线救援，待 ADR-005 联审。[复现](../format/manifest/README.md) |
+| CV-008 Staging 预约 | node94 复跑 20 轮。进程内预约覆盖类别和租户额度、恢复预留、高低水位、并发与校验写。 | 持久账本、重启对账、共享后端与实际删除。 |
+| CV-011 可重复故障 | node94 复现真实本地 Staging 持久化前后中断，同内容重试只留下一个字节一致的内容文件。 | FDB/GC 与实际 Worker 级故障接入。[复现](../internal/faulttest/README.md) |
+| CV-012 库存对账 | 用 node94 的只读 WWID 和机械手状态核对，`RC0018L9` 匹配验收池与 7 号槽；`RC0017L9` 报告为未绑定。单测覆盖跨库漂移和冲突快照。 | 池配置持久化、实际库间迁移及权限。 |
+| CV-014 Range 与到期 | node94 以真实 FDB 和模拟介质验证 8 MiB 对象的闭区间、后缀和单端字节请求，响应为 `206` 且内容一致。越界 Range 拒绝，冷态及召回到期后仍拒读。 | 生产协议、共享缓存及实际介质下的到期和 Range 复验。 |
+| CV-020 安全准入 | node94 复跑 20 轮。覆盖权威存储或镜像失联、旧 epoch、读取镜像时发生停止、重复 roster、旧 Worker session 和延迟确认。确认必须绑定节点、Worker、会话及 Stop Epoch。 | 接入真实持久停止事务和命令队列，验证授权、物理隔离和受控恢复。 |
+
 ## POC-4 · node94 FoundationDB 事务与故障注入
 
 2026-12-12 在 node94 执行 P4-01～P4-14 的 PoC 场景。三组探针使用独立键域、FoundationDB 7.4.8 服务端及客户端、API 740、Python 3.11.13。单进程内存集群仅绑定回环地址，异地确认模型使用第二个独立本机 FDB 实例。测试读事务与写事务分离，硬件凭据和读队列证明由夹具提供。
