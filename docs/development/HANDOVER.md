@@ -1,0 +1,9 @@
+# 中断恢复与工程交接
+
+1. 首先读取 [PROGRESS](PROGRESS.md)、[TASKS](TASKS.md)、[BLOCKERS](BLOCKERS.md) 与 [ACCEPTANCE](ACCEPTANCE.md)。对照 `git status --short --branch`、`git log -8 --oneline` 和远端提交。已有本地更改单独保留。
+2. 读取工作区的 AGENTS.MD 或 AGENTS.md 和 [贡献规则](../../CONTRIBUTING.md)。开始正式生产实现前复核 [v1.1 §13.1](../../CryoVault-Core-Engine-Implementation-Acceptance-v1.1.html#section-51) 的对应准入。每条开发线用独立分支/工作树，交付时关联代码、节点或 CI 证据。
+3. 安装、运行与重启权限限于授权研发环境。node94 上先核对主机身份和独占条件。需操作磁带时再次核对设备、槽、条码和授权范围；如上次命令结果未知，按原操作身份查证。
+4. 关联每轮具体的进程、SSH/CI 运行句柄。恢复后先核对这次运行是否仍在进行，以及 FDB、卷、挂载、进程的权威结果。环境临时目录和运行日志仅作为观测，仓库记录安全摘要与复现方法。
+5. 每个检查点更新开发记录并保存代码。门禁已具备证据但未联审时保留原状态。总体 Goal 仅在项目级 audit 完成后关闭。
+
+代码和验收记录在已授权的远端仓库同步。未纳入仓库的凭据及真实媒体数据由环境单独管理。

@@ -1,0 +1,17 @@
+# CryoVault 持续研发计划
+
+规范以 [核心引擎 v1.1](../../CryoVault-Core-Engine-Implementation-Acceptance-v1.1.html) 和 [v6.2.1 架构终审](../architecture-review-v6.2.1.md) 为准。前一研发批次代码检查点为 `c428a27`。基础实现、隔离 PoC 与设计评审可以并行。数据提交、永久淘汰、格式化、Reclaim、灾难恢复按 v1.1 §13.1 工作准入。所有里程碑依赖已通过的前置门禁。
+
+| 里程碑 | 交付路径 | 退出证据 |
+| --- | --- | --- |
+| M0 / G0 | CV-001～008、CV-011；ADR 和契约拆分，设备 WWID/元素身份，LTFS、故障注入、真实数据库、介质格式与 Staging。 | 已评审 ADR、双语言黄金样本、真实介质与 Fencing 故障记录、容量基准。 |
+| M1 / G1 | 对应 G0 后接 CV-009/010/012；介质首份归档、检索、召回、池与 CLI，对账与节点恢复。 | 按 AT-006～009、AT-031～034 的适用条款运行完整系统；含已承诺的 1 TB 校验与进程/断电回读。 |
+| M2 / G2 | G1 后接 CV-014，完成签名与版本、LIST、Multipart、Range、Restore、协议兼容、授权和容量。 | 实际 SDK 兼容、共享 Staging 与 GC 故障测试，保留及持有约束无违反。 |
+| M3 / G3 | G1 后接 CV-013/015/019，S3 联调依赖 G2；多驱动、1:N、亲和性、分段复制与自动修复。 | 真机分段、多个保护域、背压、公平性、调度死锁及修复结果。 |
+| M4 / G4 | G3 与 G0 Fencing 后接 CV-016/020，严格同步、协调、共享 Staging、接管与 Stop Epoch。 | 三物理节点故障、RTO、客户端重试、无双写与停止/隔离的真实命令级证据。 |
+| M5 / G5 | G4 后接 CV-017/018/021，Volume Guard、Reclaim、格式化边界、异地 DR 与独立救援。 | 通过 P0 联审和实际异地全损/恢复演练，验证可恢复字节、零误格式化和按范围解禁。 |
+| M6 / G6 | G5 后交付管理 UI、审计权限、运维、安装、升级/回滚和稳定性。 | 完整用例、性能和 168 小时负载报告，安装/升级/灾备包、无未解决的 P0/P1 缺陷。 |
+
+调度按前置已满足、失败损失最大及可获得环境的顺序选任务。用 [TASKS](TASKS.md) 固定实施依赖，以 [ACCEPTANCE](ACCEPTANCE.md) 按 AT 登记证据，阻塞条件见 [BLOCKERS](BLOCKERS.md)。
+
+八项契约的联合审查入口为 [目录可见性](../contracts/C01-namespace-visibility.md)、[Staging 耐久](../contracts/C02-staging-durability.md)、[Bundle 发布](../contracts/C03-bundle-atomic-publish.md)、[Volume Guard](../contracts/C04-volume-guard.md)、[设备 Fencing](../contracts/C05-device-fencing.md)、[跨节点数据面](../contracts/C06-cross-node-streaming.md)、[紧急停止](../contracts/C07-cluster-emergency-stop.md) 与 [灾备四维对账](../contracts/C08-disaster-reconciliation.md)。
