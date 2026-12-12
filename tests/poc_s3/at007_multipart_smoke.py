@@ -132,14 +132,14 @@ def main():
             flow.restore_gate.set()
             with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=120)) as client:
                 result = recall_corpus(flow, client, corpus, archived)
-        # Linux resets VmHWM on exec. getrusage can retain the maximum from
+    # Linux resets VmHWM on exec. getrusage can retain the maximum from
     # the launcher before this Python process started.
     peak_rss = next(int(line.split()[1]) for line in Path("/proc/self/status").read_text().splitlines()
                     if line.startswith("VmHWM:"))
-        assert peak_rss <= RSS_LIMIT_KIB, (peak_rss, RSS_LIMIT_KIB)
-        print(json.dumps({**result, "object_sizes": sizes, "archive_events": len(archived),
-                          "multipart_objects": sum(length > MAX_DATA for length in sizes),
-                          "peak_rss_kib": peak_rss, "rss_limit_kib": RSS_LIMIT_KIB}, sort_keys=True))
+    assert peak_rss <= RSS_LIMIT_KIB, (peak_rss, RSS_LIMIT_KIB)
+    print(json.dumps({**result, "object_sizes": sizes, "archive_events": len(archived),
+                      "multipart_objects": sum(length > MAX_DATA for length in sizes),
+                      "peak_rss_kib": peak_rss, "rss_limit_kib": RSS_LIMIT_KIB}, sort_keys=True))
 
 
 if __name__ == "__main__":
