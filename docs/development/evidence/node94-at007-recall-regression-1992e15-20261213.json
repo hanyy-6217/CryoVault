@@ -1,0 +1,63 @@
+{
+  "acceptance": [
+    "CV-010",
+    "AT-007"
+  ],
+  "environment": "node94, signed loopback S3, FoundationDB 7.4.8 and directory-backed simulated media",
+  "exit_code": 0,
+  "full_mixed_readback": {
+    "archive_events": 5,
+    "corpus_id": "3fcf9ff52ab89cd602c375c4ffa3869e0f318ad0a517a5f229b40b8c4adc41b9",
+    "io_timeout_seconds": 720,
+    "multipart_objects": 3,
+    "object_sizes": [
+      4096,
+      1048576,
+      67108864,
+      1073741824,
+      2147483648
+    ],
+    "ordered_readback_sha256": "9072356651cecec62afc6d49393cd73e090390fb56ed93b3f4cae9a10b1d02b9",
+    "peak_rss_kib": 143668,
+    "rss_limit_kib": 262144,
+    "status": "synthetic_corpus_bytes_verified",
+    "verified_bytes": 3289387008,
+    "verified_objects": 5
+  },
+  "log_lines": [
+    "Database created",
+    "Archived object 1/5: 4096 bytes",
+    "Archived object 2/5: 1048576 bytes",
+    "Archived object 3/5: 67108864 bytes",
+    "Archived object 4/5: 1073741824 bytes",
+    "Retrying multipart part commit after FDB 1007",
+    "Retrying multipart part commit after FDB 1007",
+    "Retrying multipart part commit after FDB 1007",
+    "Retrying multipart part commit after FDB 1007",
+    "Retrying multipart part commit after FDB 1007",
+    "Retrying multipart part commit after FDB 1007",
+    "Retrying multipart part commit after FDB 1007",
+    "Archived object 5/5: 2147483648 bytes",
+    "Verified recalled object: 4096 bytes",
+    "Verified recalled object: 1048576 bytes",
+    "Verified recalled object: 67108864 bytes",
+    "Verified recalled object: 1073741824 bytes",
+    "Verified recalled object: 2147483648 bytes",
+    "{\"archive_events\": 5, \"corpus_id\": \"3fcf9ff52ab89cd602c375c4ffa3869e0f318ad0a517a5f229b40b8c4adc41b9\", \"io_timeout_seconds\": 720, \"multipart_objects\": 3, \"object_sizes\": [4096, 1048576, 67108864, 1073741824, 2147483648], \"ordered_readback_sha256\": \"9072356651cecec62afc6d49393cd73e090390fb56ed93b3f4cae9a10b1d02b9\", \"peak_rss_kib\": 143668, \"rss_limit_kib\": 262144, \"status\": \"synthetic_corpus_bytes_verified\", \"verified_bytes\": 3289387008, \"verified_objects\": 5}"
+  ],
+  "log_sha256": "41dcf6e9371ae7686bfc913efcefcee1831cfe7d9e915f8a6866514c2a1def77",
+  "matches_previous_full_mixed_readback": true,
+  "part_commit_fdb_1007_retries": 7,
+  "previous_full_mixed_readback_source": "efc17c6cb88c42e9029cb6552e11e6ee7237a0ea",
+  "run_directory": "/home/.cv-at007-recall-regression.jdrG8hit",
+  "source_commit": "1992e158ace1c2096b29c84c57656929045b6aec",
+  "source_sha256": {
+    "tests/poc_s3/at007_corpus.py": "407a0862a0e717846dbf68e5d6c855b9bada21e0978dd0d8f79542d49e7430e8",
+    "tests/poc_s3/at007_multipart_smoke.py": "8f3ee5d798354b2072598f7fe60c99e1120fc69b1d5cfb022c8a0bc313ea3651",
+    "tests/poc_s3/multipart.py": "c37d0a04d7a89356e37745d7ed93d1eeeb9a9e16bb19d2a691ffbf5c8d7deaef",
+    "tests/poc_s3/s3_flow.py": "b5f3a760b358102ab0b0f7b4601411aa8cd95b28eee5995ba912c6c3264b55ee",
+    "tests/poc_s3/tape.py": "330ec701dcbc64134dd1bb414e12f3c6d0627788b839409b227e72802d35ea5a"
+  },
+  "started_at_utc": "2026-12-12T19:22:29Z",
+  "test_command": "python3.11 -u -m tests.poc_s3.at007_multipart_smoke /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb --full-mixed"
+}
