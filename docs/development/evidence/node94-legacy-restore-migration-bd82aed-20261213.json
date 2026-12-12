@@ -1,0 +1,50 @@
+{
+  "acceptance": [
+    "CV-010",
+    "AT-014",
+    "AT-021",
+    "AT-029",
+    "AT-054"
+  ],
+  "environment": "node94, FoundationDB 7.4.8 on loopback, signed isolated gateway, native local durable budget, directory-backed media",
+  "source_commit": "bd82aed2391c36172ae8afc6acb72798ed7518c6",
+  "source_sha256": {
+    "tests/poc_s3/s3_flow.py": "96c9af247516c32083092ba311bda362b69333aa0b7bdf33bfed39859106ad9b",
+    "tests/poc_s3/restore_legacy_migration.py": "c5a9ab29698c090ad65a0778d6744c55a149fa5bbb2b5f9fae28bd7c6054cb43"
+  },
+  "bridge_sha256": "916eda699246ed0e054701d232c50b7dbb1145aebe3a3d437a7b1e4f3eacf215",
+  "run_directory": "/var/tmp/cv-restore-legacy-migration.m7Sdi6he",
+  "started_at_utc": "2026-12-12T20:07:32Z",
+  "finished_at_utc": "2026-12-12T20:08:06Z",
+  "commands": [
+    "python3.11 -u -m tests.poc_s3.restore_legacy_migration /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb ./bridge",
+    "python3.11 -u -m tests.poc_s3.restore_budget_recovery /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb ./bridge --background"
+  ],
+  "successful_migration_rounds": 5,
+  "exit_codes": {
+    "migration": 0,
+    "background": 0
+  },
+  "migration_round_result": {
+    "draining_volume_dispatched": false,
+    "injected_unknown_commit_outcomes": [
+      "not_confirmed",
+      "committed"
+    ],
+    "media_reads": 0,
+    "native_write_conflict": 1020,
+    "pages": 2,
+    "resumed_jobs": 3,
+    "retained_recall_bytes": 30,
+    "scan": {
+      "busy": 1,
+      "enqueued": 1,
+      "ignored": 18,
+      "indexed": 2,
+      "unverified": 3
+    }
+  },
+  "new_restore_requests_for_resumed_jobs": 0,
+  "sha256_of_each_migration_log": "4e7910b23f91c43b6163e522ad0ed93bae3be2b474a1000c6cae1814c5fffedd",
+  "background_log_sha256": "81dd0a488c663d9453539eb6c0d80f198c8e579cdbca42cb1ee22d74cbd4a75a"
+}
