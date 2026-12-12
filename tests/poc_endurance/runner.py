@@ -23,6 +23,7 @@ import time
 import fdb
 
 from tests.poc4 import fdb_probe
+from tests.poc_endurance import parent_exec
 from tests.poc_s3 import acceptance, faults, s3_flow
 from tests.poc_s3.s3_flow import BUCKET, Flow, gateway
 
@@ -67,7 +68,7 @@ def read_json(path):
 
 
 def inputs(args):
-    sources = [Path(module.__file__) for module in (acceptance, faults, s3_flow, fdb_probe)]
+    sources = [Path(module.__file__) for module in (acceptance, faults, s3_flow, fdb_probe, parent_exec)]
     sources.append(Path(__file__))
     for item in ("fdbserver.x86_64", "fdbcli.x86_64"):
         sources.append(args.release / item)
@@ -426,7 +427,8 @@ def run(args):
         write_json(session, {"started_utc": started, "status": "running", "first_cycle": count,
                              "source_commit": commit_id})
         try:
-            with fdb_probe.local_cluster(args.release, with_process=True) as (db, server):
+            with fdb_probe.local_cluster(args.release, with_process=True,
+                                         wrap_command=parent_exec.parent_bound_command) as (db, server):
                 deadline = time.monotonic() + args.run_seconds if args.run_seconds else None
                 while args.cycles is None or count < args.cycles:
                     if deadline is not None and time.monotonic() >= deadline:

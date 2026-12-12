@@ -1,0 +1,20 @@
+[
+  {
+    "durable_before_resume": 1,
+    "end_time_basis": "observed_after_lock_reacquisition",
+    "fdb_exited_after_killing_only_runner": true,
+    "last_verified_cycle_count": 3,
+    "phase": "before",
+    "retained_attempt_bytes": 2229006,
+    "verified_objects": 6
+  },
+  {
+    "durable_before_resume": 2,
+    "end_time_basis": "observed_after_lock_reacquisition",
+    "fdb_exited_after_killing_only_runner": true,
+    "last_verified_cycle_count": 3,
+    "phase": "after",
+    "retained_attempt_bytes": 2229006,
+    "verified_objects": 6
+  }
+]

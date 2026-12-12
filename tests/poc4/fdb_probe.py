@@ -26,7 +26,10 @@ PREWRITE_BATCH = 50
 
 
 @contextmanager
-def local_cluster(release, *, with_process=False, storage_engine="memory"):
+def local_cluster(release, *, with_process=False, storage_engine="memory", wrap_command=None):
+    def command(args):
+        return wrap_command(args) if wrap_command is not None else args
+
     with tempfile.TemporaryDirectory(prefix="cryovault-fdb-") as run:
         path = Path(run)
         with socket.socket() as reservation:
@@ -37,17 +40,17 @@ def local_cluster(release, *, with_process=False, storage_engine="memory"):
         for directory in ("data", "logs"):
             (path / directory).mkdir()
         server = subprocess.Popen(
-            [
+            command([
                 str(release / "fdbserver.x86_64"),
                 "-p", address, "-l", address, "-C", str(config),
                 "-d", str(path / "data"), "-L", str(path / "logs"),
-            ],
+            ]),
             stdout=subprocess.DEVNULL,
         )
         try:
             subprocess.run(
-                [str(release / "fdbcli.x86_64"), "-C", str(config),
-                 "--exec", f"configure new single {storage_engine}"],
+                command([str(release / "fdbcli.x86_64"), "-C", str(config),
+                         "--exec", f"configure new single {storage_engine}"]),
                 check=True, timeout=25,
             )
             db = fdb.open(str(config))

@@ -16,19 +16,26 @@ from tests.poc_endurance import runner, summarize
 
 def crash_point(release, report, phase, ready):
     write_json = runner.write_json
+    exercise_cycle = runner.exercise_cycle
+    server_pid = None
+
+    def capture_server(db, server, *args):
+        nonlocal server_pid
+        server_pid = server.pid
+        return exercise_cycle(db, server, *args)
 
     def stop_at_second_checkpoint(path, content):
         if path.parent.name == "cycles" and path.name == "00000001.json":
             if phase == "after":
                 write_json(path, content)
-            os.write(ready, b"ready\n")
-            # Only the parent that created this private process group can
-            # advance the fault fixture. It always kills the child group.
+            os.write(ready, f"ready {server_pid}\n".encode())
+            # Hold at a known checkpoint until the probe kills the runner.
             while True:
                 signal.pause()
         write_json(path, content)
 
     runner.write_json = stop_at_second_checkpoint
+    runner.exercise_cycle = capture_server
     sys.argv = [sys.argv[0], str(release), str(report), "--workers", "2", "--cycles", "2"]
     runner.main()
 
@@ -53,6 +60,8 @@ def exercise(release, work, phase):
     env = dict(os.environ, TMPDIR=str(temporary))
     read_fd, write_fd = os.pipe()
     child = None
+    daemon_fd = None
+    observed_daemon_exit = False
     try:
         with (work / "killed-run.log").open("w+") as logs:
             child = subprocess.Popen(
@@ -62,18 +71,35 @@ def exercise(release, work, phase):
             )
             os.close(write_fd)
             write_fd = None
-            if not select.select([read_fd], [], [], 45)[0] or os.read(read_fd, 6) != b"ready\n":
+            ready_message = os.read(read_fd, 64) if select.select([read_fd], [], [], 45)[0] else b""
+            identity = ready_message.split()
+            if len(identity) != 2 or identity[0] != b"ready" or not identity[1].isdigit():
                 logs.seek(0)
                 raise AssertionError(f"{phase} checkpoint was not reached: {logs.read()}")
             expect_locked(report)
             assert child.poll() is None
+            daemon_pid = int(identity[1])
+            assert os.getpgid(daemon_pid) == child.pid
+            daemon_fd = os.pidfd_open(daemon_pid)
+            assert not select.select([daemon_fd], [], [], 0)[0]
+            # Signal only the runner. The actual FDB PID must exit on its
+            # own before any cleanup signal is sent to the test group.
+            child.kill()
+            assert child.wait(timeout=10) == -signal.SIGKILL
+            observed_daemon_exit = bool(select.select([daemon_fd], [], [], 10)[0])
+            assert observed_daemon_exit, "private FDB survived its runner"
     finally:
         os.close(read_fd)
         if write_fd is not None:
             os.close(write_fd)
-        if child is not None:
-            # Kill only the disposable group created above, including its
-            # private FDB daemon. No service is selected by name or by port.
+        if daemon_fd is not None:
+            if not observed_daemon_exit:
+                try:
+                    signal.pidfd_send_signal(daemon_fd, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            os.close(daemon_fd)
+        if child is not None and child.returncode is None:
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:
@@ -117,6 +143,7 @@ def exercise(release, work, phase):
     assert old["verified_objects"] + new["verified_objects"] == 6
     return {"phase": phase, "durable_before_resume": durable, "last_verified_cycle_count": 3,
             "verified_objects": 6, "retained_attempt_bytes": retained["bytes"],
+            "fdb_exited_after_killing_only_runner": observed_daemon_exit,
             "end_time_basis": old["end_time_basis"]}
 
 
