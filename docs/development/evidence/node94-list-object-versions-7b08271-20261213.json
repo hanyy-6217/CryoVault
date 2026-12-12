@@ -1,0 +1,35 @@
+{
+  "acceptance": [
+    "CV-014",
+    "v1.1 section 8"
+  ],
+  "environment": "node94, isolated FoundationDB 7.4.8, signed boto3 requests and mock collectors",
+  "source_commit": "7b0827166e0dbe1a8c8c4ba6e0e972cf253d66d9",
+  "source_sha256": {
+    "tests/poc_versions/s3_version_probe.py": "2e6db7d974dbb8092a5d42060cfb0dd315d0409e14c85ccbb1d4a915cb1942ed",
+    "tests/poc_s3/multipart.py": "f6dd3fd0785e30cd439e2a11035c5b4a2d852b1123d5d9748160b6e0e9907bb0",
+    "tests/poc_s3/s3_flow.py": "a0f0dfa279c5b8cf15fd2d22175fe26c24c769c4f332015c57cbc489fd67cb77"
+  },
+  "run_directory": "/var/tmp/cv-list-object-versions.Rxbe0ZzP",
+  "started_at_utc": "2026-12-12T21:57:13Z",
+  "finished_at_utc": "2026-12-12T21:58:53Z",
+  "command_template": "python3.11 -u -m \"tests.$module\" \"$release\"",
+  "results": {
+    "poc_versions.s3_version_probe": {
+      "exit_code": 0,
+      "log_sha256": "2c4f7f15d71f4d5ad4f74a3995182725daaff5c26c9431180495a65f284b4ba0"
+    },
+    "poc_s3.multipart": {
+      "exit_code": 0,
+      "log_sha256": "7006f465b77a5435fdcbfc920fb874be7af20e80df999f4ee9e759df8ee901ce"
+    },
+    "poc_versions.lifecycle_retry_probe": {
+      "exit_code": 0,
+      "log_sha256": "d8a26c301768b2bd30c486a4871c066abbbc0b2641fa28e5664a882aedc942df"
+    },
+    "poc_versions.live_eviction_probe": {
+      "exit_code": 0,
+      "log_sha256": "b339001f178e725b5bd53e7bf894b4bcfa257255f98dfa0992f5f6fed50196b5"
+    }
+  }
+}
