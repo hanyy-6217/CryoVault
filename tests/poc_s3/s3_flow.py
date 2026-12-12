@@ -309,8 +309,11 @@ class Handler(BaseHTTPRequestHandler):
             authenticate(self, body)
             url = urlsplit(self.path)
             parts = url.path.split("/", 2)
-            if len(parts) != 3 or parts[1] != BUCKET:
+            if len(parts) < 2 or parts[1] != BUCKET:
                 raise S3Error(404, "NoSuchBucket")
+            if len(parts) == 2 or not parts[2]:
+                self.dispatch_bucket(url.query, body)
+                return
             name = unquote(parts[2], errors="strict")
             if not name or len(name.encode()) > 1024:
                 raise S3Error(400, "InvalidArgument")
@@ -322,6 +325,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, b"<Error><Code>InvalidRequest</Code></Error>")
         except (OSError, fdb.FDBError):
             self.reply(503, b"<Error><Code>ServiceUnavailable</Code></Error>")
+
+    def dispatch_bucket(self, query, body):
+        raise S3Error(405, "MethodNotAllowed")
 
     def dispatch(self, name, query, body):
         flow = self.server.flow
