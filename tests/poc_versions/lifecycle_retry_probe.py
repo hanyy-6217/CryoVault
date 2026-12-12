@@ -16,6 +16,7 @@ from tests.poc4.fault_probe import UNKNOWN
 from tests.poc4.fdb_probe import commit, expect_conflict, local_cluster
 from tests.poc_s3.s3_flow import S3Error
 from tests.poc_versions.s3_version_probe import DATA, MARKER, RETIRED, SOURCES, VersionFlow
+from tests.poc_versions.stage_claim_probe import exercise as exercise_stage_claim
 
 NATIVE_TRIALS = 160
 MAX_NATIVE_BATCHES = 4
@@ -275,6 +276,7 @@ def main():
             ref_and_lock_cases(db, path)
             publish_claim_races(db, path)
             native_test(db, path, server)
+            exercise_stage_claim(db, path, server)
 
 
 if __name__ == "__main__":
