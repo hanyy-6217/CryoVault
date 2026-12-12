@@ -9,9 +9,10 @@ import (
 // Inspection reports authority state and the observed receipt of each
 // frozen session. A nil acknowledgment indicates evidence has not arrived.
 type Inspection struct {
-	State    State              `json:"state"`
-	StopID   string             `json:"stop_id,omitempty"`
-	Sessions []InspectedSession `json:"sessions"`
+	State          State              `json:"state"`
+	StopID         string             `json:"stop_id,omitempty"`
+	SessionsSource string             `json:"sessions_source"`
+	Sessions       []InspectedSession `json:"sessions"`
 }
 
 type InspectedSession struct {
@@ -31,12 +32,13 @@ func (s *EtcdStops) Inspect(ctx context.Context, stopID string) (Inspection, err
 		if err != nil {
 			return Inspection{}, err
 		}
-		report := Inspection{State: state, Sessions: []InspectedSession{}}
+		report := Inspection{State: state, SessionsSource: "uninitialized_registry", Sessions: []InspectedSession{}}
 		if records[1].Mod != "" {
 			registry, err := readWorkerRegistration(records[1], state.Fence.Incarnation)
 			if err != nil {
 				return Inspection{}, err
 			}
+			report.SessionsSource = "registry"
 			for _, worker := range registry.Sessions {
 				report.Sessions = append(report.Sessions, InspectedSession{Worker: worker})
 			}
@@ -65,7 +67,7 @@ func (s *EtcdStops) Inspect(ctx context.Context, stopID string) (Inspection, err
 	if !slices.Equal(first.roster.Workers, final.roster.Workers) {
 		return Inspection{}, ErrConflict
 	}
-	report := Inspection{State: final.state, StopID: stopID, Sessions: make([]InspectedSession, len(keys))}
+	report := Inspection{State: final.state, StopID: stopID, SessionsSource: "frozen_stop", Sessions: make([]InspectedSession, len(keys))}
 	for i, worker := range final.roster.Workers {
 		item := InspectedSession{Worker: worker}
 		record := final.records[3+i]

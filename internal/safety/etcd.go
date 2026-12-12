@@ -285,7 +285,7 @@ func (s *EtcdStops) applyStop(ctx context.Context, cmd StopCommand, roster []Wor
 		comparisons := []gatewayCompare{revisionOf(stateKey, kvs[0]), revisionOf(receiptKey, gatewayKV{})}
 		if cmd.Target == HaltImmediate {
 			registry := kvs[registeredIndex]
-			if registry.Mod != "" {
+			if registry.Mod != "" || roster != nil {
 				registered, err := readWorkerRegistration(registry, current.Fence.Incarnation)
 				if err != nil {
 					return StopResult{}, err

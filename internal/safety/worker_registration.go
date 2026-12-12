@@ -103,3 +103,33 @@ func (s *EtcdStops) ReadRegisteredWorkers(ctx context.Context) ([]WorkerIdentity
 	}
 	return registered.Sessions, nil
 }
+
+// CheckRegisteredWorker checks the running state and session membership at
+// one linearizable read point just before dispatch.
+func (s *EtcdStops) CheckRegisteredWorker(ctx context.Context, fence Fence, session WorkerIdentity) error {
+	if !validWorker(session) {
+		return ErrDenied
+	}
+	records, err := s.view(ctx, s.prefix+"state", s.workerRegistryKey())
+	if err != nil {
+		return err
+	}
+	current, err := stateFromKV(records[0])
+	if err != nil {
+		return err
+	}
+	if current.Fence != fence {
+		return ErrMismatch
+	}
+	if current.Mode != Running {
+		return ErrDenied
+	}
+	registry, err := readWorkerRegistration(records[1], fence.Incarnation)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(registry.Sessions, session) {
+		return ErrDenied
+	}
+	return nil
+}

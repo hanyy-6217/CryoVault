@@ -117,18 +117,41 @@ func (s *SimulationSession) status(health *workerpb.HealthResponse) (SimulationS
 	return SimulationStatus{Fence: fence, InFlight: health.GetInFlight(), EntranceClosed: health.GetEntranceClosed()}, nil
 }
 
+type registeredAdmission interface {
+	safety.Reader
+	CheckRegisteredWorker(context.Context, safety.Fence, safety.WorkerIdentity) error
+}
+
+func (s *SimulationSession) checkAdmission(ctx context.Context, control registeredAdmission, mirror safety.Reader,
+	admission safety.Admission) error {
+	if err := safety.Check(ctx, control, mirror, admission, time.Now); err != nil {
+		return err
+	}
+	if err := control.CheckRegisteredWorker(ctx, admission.Fence, s.id); err != nil {
+		return err
+	}
+	if !time.Now().Before(admission.Deadline) {
+		return safety.ErrExpired
+	}
+	return nil
+}
+
 // Invoke checks both authorities before sending the simulated command. The
 // worker validates the same fence and session again at its queue entrance.
-func (s *SimulationSession) Invoke(ctx context.Context, control, mirror safety.Reader,
+func (s *SimulationSession) Invoke(ctx context.Context, control registeredAdmission, mirror safety.Reader,
 	admission safety.Admission, duration time.Duration) error {
 	ms := duration.Milliseconds()
 	if ms <= 0 || ms > int64(^uint32(0)) || control == nil || mirror == nil {
 		return safety.ErrDenied
 	}
-	if err := safety.Check(ctx, control, mirror, admission, time.Now); err != nil {
+	if err := s.checkAdmission(ctx, control, mirror, admission); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	deadline := time.Now().Add(10 * time.Second)
+	if admission.Deadline.Before(deadline) {
+		deadline = admission.Deadline
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	_, err := s.rpc.SimulateCommand(ctx, &workerpb.SimulateCommandRequest{
 		Identity: encodeIdentity(s.id), Fence: encodeFence(admission.Fence),

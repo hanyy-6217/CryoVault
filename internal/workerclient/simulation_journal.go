@@ -19,7 +19,7 @@ var ErrSimulationOutcomeUnknown = errors.New("simulated command needs outcome re
 // simulated command. A lost RPC result keeps the operation unknown across
 // process replacement. The same journal must be retained for the operation's
 // lifetime. A saved receipt only reports the outcome of the prior RPC.
-func (s *SimulationSession) InvokeJournaled(ctx context.Context, journal operation.Journal, control, mirror safety.Reader,
+func (s *SimulationSession) InvokeJournaled(ctx context.Context, journal operation.Journal, control registeredAdmission, mirror safety.Reader,
 	admission safety.Admission, duration time.Duration) (operation.Outcome, error) {
 	ms := duration.Milliseconds()
 	if ms <= 0 || ms > int64(^uint32(0)) || control == nil || mirror == nil {
@@ -43,7 +43,7 @@ func (s *SimulationSession) InvokeJournaled(ctx context.Context, journal operati
 	if !errors.Is(err, operation.ErrAbsent) {
 		return priorSimulationOutcome(outcome, err)
 	}
-	if err := safety.Check(ctx, control, mirror, admission, time.Now); err != nil {
+	if err := s.checkAdmission(ctx, control, mirror, admission); err != nil {
 		return operation.Outcome{}, err
 	}
 	outcome, first, err := journal.Begin(intent)

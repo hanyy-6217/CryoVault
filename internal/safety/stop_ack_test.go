@@ -33,6 +33,11 @@ func TestEtcdScopedHalt(t *testing.T) {
 	fence := Fence{Incarnation: "inc-alfa", Epoch: 20}
 	running := State{Fence: fence, Mode: Running}
 	seedEtcdSafety(t, ctx, store, running)
+	a := WorkerIdentity{Node: "node-a", Worker: "tape", Session: "test-session"}
+	b := WorkerIdentity{Node: "node-b", Worker: "tape", Session: "test-session"}
+	if err := store.RegisterWorkerSessions(ctx, fence, []WorkerIdentity{a, b}); err != nil {
+		t.Fatal(err)
+	}
 	drain, err := store.ApplyStop(ctx, StopCommand{
 		ID: "stop-scheduling", Actor: "operator", Reason: "lease transition",
 		Fence: fence, Target: DrainScheduling,
@@ -41,8 +46,6 @@ func TestEtcdScopedHalt(t *testing.T) {
 		t.Fatal(err)
 	}
 	halt := StopCommand{ID: "halt-21", Actor: "operator", Reason: "test enclosure", Fence: drain.State.Fence, Target: HaltImmediate}
-	a := WorkerIdentity{Node: "node-a", Worker: "tape", Session: "test-session"}
-	b := WorkerIdentity{Node: "node-b", Worker: "tape", Session: "test-session"}
 	for _, invalid := range [][]WorkerIdentity{nil, {a, a}, {{Node: "node/a", Worker: "tape", Session: "1"}}} {
 		if _, err := store.ApplyScopedHalt(ctx, halt, invalid); !errors.Is(err, ErrDenied) {
 			t.Fatalf("accepted invalid roster %v: %v", invalid, err)
@@ -178,6 +181,12 @@ func TestEtcdScopedHaltFullRoster(t *testing.T) {
 		t.Fatalf("accepted an oversized roster: %v", err)
 	}
 	roster = roster[:maxStopWorkers]
+	if _, err := store.ApplyScopedHalt(ctx, command, roster); !errors.Is(err, ErrDenied) {
+		t.Fatalf("accepted a scoped stop before registry initialization: %v", err)
+	}
+	if err := store.RegisterWorkerSessions(ctx, fence, roster); err != nil {
+		t.Fatal(err)
+	}
 	result, err := store.ApplyScopedHalt(ctx, command, roster)
 	if err != nil {
 		t.Fatal(err)

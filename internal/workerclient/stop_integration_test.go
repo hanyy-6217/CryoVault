@@ -159,7 +159,6 @@ func TestRealWorkerScopedStop(t *testing.T) {
 		workerpb.DeviceKind_DEVICE_KIND_TAPE, "node-a", "tape-worker", running.Fence)
 	changer := startSimulation(t, ctx, filepath.Join(bins, "cryo-changer-worker"),
 		workerpb.DeviceKind_DEVICE_KIND_CHANGER, "node-b", "changer-worker", running.Fence)
-	exerciseJournaledInvocation(t, ctx, bins, control, mirror, tape, running.Fence)
 	registry, err := workerregistry.New([]workerregistry.Member{
 		{Role: workerpb.DeviceKind_DEVICE_KIND_TAPE, Identity: tape.Identity(), Socket: tape.socket},
 		{Role: workerpb.DeviceKind_DEVICE_KIND_CHANGER, Identity: changer.Identity(), Socket: changer.socket},
@@ -188,6 +187,7 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	if _, err := control.ApplyScopedHalt(ctx, partial, roster[:1]); !errors.Is(err, safety.ErrDenied) {
 		t.Fatalf("authority accepted a partial Worker registry: %v", err)
 	}
+	exerciseJournaledInvocation(t, ctx, bins, control, mirror, tape, running.Fence)
 	endpoints := snapshot.Endpoints()
 	coordinator := workerclient.Coordinator{Control: control, Mirror: mirror}
 	admitted := safety.Admission{OperationID: "test-in-flight", Action: safety.Write,
@@ -266,7 +266,7 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	exerciseAuthorizedRecovery(t, ctx, bins, cluster, control, mirror, tape, halt.ID, observedMirror)
 }
 
-func exerciseJournaledInvocation(t *testing.T, ctx context.Context, bins string, control, mirror safety.Reader,
+func exerciseJournaledInvocation(t *testing.T, ctx context.Context, bins string, control *safety.EtcdStops, mirror safety.Reader,
 	worker *simulatorFixture, fence safety.Fence) {
 	t.Helper()
 	log := operation.Journal{Directory: t.TempDir()}
@@ -389,6 +389,12 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, cluster
 	old.Fence = halted.Fence
 	if err := newWorker.Invoke(ctx, control, mirror, old, 12*time.Millisecond); !errors.Is(err, safety.ErrMismatch) {
 		t.Fatalf("replacement accepted an old dispatch fence: %v", err)
+	}
+	if err := newWorker.Invoke(ctx, control, mirror, fresh, 12*time.Millisecond); !errors.Is(err, safety.ErrDenied) {
+		t.Fatalf("unregistered replacement was admitted: %v", err)
+	}
+	if err := control.RegisterWorkerSessions(ctx, fresh.Fence, []safety.WorkerIdentity{newWorker.Identity()}); err != nil {
+		t.Fatalf("register replacement at the current epoch: %v", err)
 	}
 	if err := newWorker.Invoke(ctx, control, mirror, fresh, 12*time.Millisecond); err != nil {
 		t.Fatalf("replacement command at the synchronized recovery fence: %v", err)

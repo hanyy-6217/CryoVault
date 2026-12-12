@@ -19,6 +19,9 @@ func prepareRecoveryStop(t *testing.T, ctx context.Context, store *EtcdStops) (S
 		{Node: "node-a", Worker: "tape", Session: "session-a"},
 		{Node: "node-b", Worker: "tape", Session: "session-b"},
 	}
+	if err := store.RegisterWorkerSessions(ctx, seed.Fence, workers); err != nil {
+		t.Fatal(err)
+	}
 	accepted, err := store.ApplyScopedHalt(ctx, command, workers)
 	if err != nil {
 		t.Fatal(err)

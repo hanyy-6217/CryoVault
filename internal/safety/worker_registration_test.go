@@ -25,6 +25,13 @@ func TestEtcdWorkerRegistrationFencesScopedHalt(t *testing.T) {
 	if _, err := store.ReadRegisteredWorkers(ctx); !errors.Is(err, ErrDenied) {
 		t.Fatalf("uninitialized registry returned usable sessions: %v", err)
 	}
+	uninitialized, err := store.Inspect(ctx, "")
+	if err != nil || uninitialized.SessionsSource != "uninitialized_registry" {
+		t.Fatalf("inspection represented an unknown registry as initialized: %+v, %v", uninitialized, err)
+	}
+	if err := store.CheckRegisteredWorker(ctx, state.Fence, old); !errors.Is(err, ErrDenied) {
+		t.Fatalf("uninitialized registry admitted a session: %v", err)
+	}
 	if err := store.RegisterWorkerSessions(ctx, state.Fence, []WorkerIdentity{old}); err != nil {
 		t.Fatal(err)
 	}

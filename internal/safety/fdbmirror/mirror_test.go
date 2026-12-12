@@ -110,6 +110,13 @@ func TestRealSafetyMirror(t *testing.T) {
 	if err := safety.Check(ctx, control, mirror, ticket, time.Now); err != nil {
 		t.Fatalf("running admission: %v", err)
 	}
+	roster := []safety.WorkerIdentity{
+		{Node: "node-a", Worker: "tape", Session: "session-a"},
+		{Node: "node-b", Worker: "tape", Session: "session-b"},
+	}
+	if err := control.RegisterWorkerSessions(ctx, running.Fence, roster); err != nil {
+		t.Fatal(err)
+	}
 	drain, err := control.ApplyStop(ctx, safety.StopCommand{ID: "request-drain", Actor: "test",
 		Reason: "verify stale mirror", Fence: running.Fence, Target: safety.DrainScheduling})
 	if err != nil {
@@ -133,10 +140,6 @@ func TestRealSafetyMirror(t *testing.T) {
 	olderWriter.Set(mirror.key, encode(drain.State))
 	command := safety.StopCommand{ID: "request-halt", Actor: "test",
 		Reason: "verify escalation", Fence: drain.State.Fence, Target: safety.HaltImmediate}
-	roster := []safety.WorkerIdentity{
-		{Node: "node-a", Worker: "tape", Session: "session-a"},
-		{Node: "node-b", Worker: "tape", Session: "session-b"},
-	}
 	halt, err := control.ApplyScopedHalt(ctx, command, roster)
 	if err != nil {
 		t.Fatal(err)

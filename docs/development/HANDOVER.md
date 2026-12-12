@@ -11,7 +11,7 @@
 
 ## 核对停止凭证
 
-在已授权的回环测试或已配置的 HTTPS etcd 网关上，使用已知集群 ID 和原停止 ID 查询权威状态。不带停止 ID 时输出已登记的会话。带 ID 时，输出停止事务冻结的会话和原子读取的逐会话回执。没有回执的条目需要继续对账。物理设备状态另用 HAL 的独立证据核对。
+在已授权的回环测试或已配置的 HTTPS etcd 网关上，使用已知集群 ID 和原停止 ID 查询权威状态。不带停止 ID 时输出已登记的会话。带 ID 时，输出停止事务冻结的会话和原子读取的逐会话回执。用 `sessions_source` 区分当前登记名册、尚未初始化名册及已冻结停止名册。没有回执的条目需要继续对账。物理设备状态另用 HAL 的独立证据核对。
 
 ```sh
 cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" --stop-id "$stop_id"
