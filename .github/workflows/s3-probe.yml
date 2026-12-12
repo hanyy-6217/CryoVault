@@ -15,6 +15,7 @@ on:
       - 'tests/poc_endurance/**'
       - 'tests/poc_safety/**'
       - 'internal/safety/**'
+      - 'internal/scheduler/**'
       - 'internal/staging/**'
       - 'go.mod'
       - 'go.sum'
@@ -33,6 +34,7 @@ on:
       - 'tests/poc_endurance/**'
       - 'tests/poc_safety/**'
       - 'internal/safety/**'
+      - 'internal/scheduler/**'
       - 'internal/staging/**'
       - 'go.mod'
       - 'go.sum'
@@ -89,6 +91,13 @@ jobs:
           python -m unittest -v tests.poc3.test_zone_trace
           python -u -m tests.poc3.capacity_calibration "$dir" --objects 48 128 --profile 3x4 \
             --sample-seconds 0.5 --settle-seconds 45 --full-readback
+      - name: Verify cartridge catalog on scheduler restart
+        if: matrix.suite == 'infrastructure'
+        run: |
+          dir="$RUNNER_TEMP/cryovault-fdb"
+          export LD_LIBRARY_PATH="$dir"
+          go test -c -o "$RUNNER_TEMP/scheduler.test" ./internal/scheduler
+          python -u -m tests.poc4.cartridge_catalog_probe "$dir" "$RUNNER_TEMP/scheduler.test"
       - name: Signed S3 workflow and fault assertions
         if: matrix.suite == 's3'
         run: |

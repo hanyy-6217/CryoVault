@@ -6,6 +6,7 @@ package scheduler
 import (
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -118,6 +119,7 @@ type Allocator struct {
 	reobserve   map[Resource]*Claim
 	managedTape map[Resource]bool
 	cleaning    map[Resource]bool
+	catalogOnly bool
 	observation uint64
 	applied     uint64
 }
@@ -129,6 +131,36 @@ func New(policy Policy) (*Allocator, error) {
 	return &Allocator{policy: policy, claimed: make(map[Resource]*Claim),
 		active: make(map[string]*Claim), reobserve: make(map[Resource]*Claim),
 		managedTape: make(map[Resource]bool), cleaning: make(map[Resource]bool)}, nil
+}
+
+type CartridgeType string
+
+const (
+	DataCartridge     CartridgeType = "data"
+	CleaningCartridge CartridgeType = "cleaning"
+)
+
+// NewWithCartridgeCatalog bootstraps an allocator with the authoritative
+// cartridge types keyed by verified volume identity. A nil catalog means
+// authority is unavailable. Unlisted identities cannot be admitted from
+// inventory alone. The allocator owns a copy of the supplied bindings.
+func NewWithCartridgeCatalog(policy Policy, catalog map[string]CartridgeType) (*Allocator, error) {
+	if catalog == nil {
+		return nil, errors.New("authoritative cartridge catalog is unavailable")
+	}
+	a, err := New(policy)
+	if err != nil {
+		return nil, err
+	}
+	a.catalogOnly = true
+	for id, mediaType := range catalog {
+		if id == "" || strings.TrimSpace(id) != id ||
+			(mediaType != DataCartridge && mediaType != CleaningCartridge) {
+			return nil, errors.New("invalid authoritative cartridge binding")
+		}
+		a.cleaning[Resource{Kind: Volume, ID: id}] = mediaType == CleaningCartridge
+	}
+	return a, nil
 }
 
 // InventoryObservation marks the beginning of one local inventory collection.
@@ -171,7 +203,9 @@ func (a *Allocator) UpdateInventory(observation InventoryObservation, revision u
 			}
 		case Volume:
 			prior, known := a.cleaning[resource]
-			if !known && state.Available {
+			if !known && a.catalogOnly {
+				state.Available = false
+			} else if !known && state.Available {
 				a.cleaning[resource] = state.CleaningCartridge
 			} else if known && prior != state.CleaningCartridge {
 				// A later snapshot cannot reclassify this media identity.
