@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -29,7 +30,7 @@ def stop(worker):
     assert worker.returncode == 0
 
 
-def main(tape, changer, client):
+def main(tape, changer, client, go_cli=None):
     with tempfile.TemporaryDirectory(prefix="cryo-workers-") as tmp, ExitStack() as workers:
         root = Path(tmp)
         fixture(root, "scsi_tape", "st2", "3:0:2:0", "1", "naa.tape")
@@ -45,9 +46,21 @@ def main(tape, changer, client):
 
         subprocess.run([client, tape_socket, "tape", "naa.tape"], check=True, timeout=6)
         subprocess.run([client, changer_socket, "changer", "naa.changer"], check=True, timeout=6)
+        if go_cli:
+            inventory_command = [
+                go_cli, "inventory", "--tape-socket", tape_socket, "--changer-socket", changer_socket
+            ]
+            data = json.loads(subprocess.check_output(inventory_command, timeout=6))
+            assert [drive["wwid"] for drive in data["tape_drives"]] == ["naa.tape"]
+            assert [device["wwid"] for device in data["changers"]] == ["naa.changer"]
+
         stop(tape_process)
         assert not Path(tape_socket).exists()
         subprocess.run([client, changer_socket, "changer", "naa.changer"], check=True, timeout=6)
+        if go_cli:
+            missing_role = subprocess.run(inventory_command, capture_output=True, timeout=6)
+            assert missing_role.returncode == 1 and b"tape worker" in missing_role.stderr
+            assert not missing_role.stdout
 
 
 if __name__ == "__main__":

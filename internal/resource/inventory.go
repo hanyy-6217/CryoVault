@@ -23,7 +23,12 @@ func DiscoverInventory(sysfsRoot string) (Inventory, error) {
 	if err != nil {
 		return Inventory{}, err
 	}
-	return Inventory{TapeDrives: groupByWWID(drives), Changers: groupByWWID(changers)}, nil
+	return GroupInventory(drives, changers), nil
+}
+
+// GroupInventory consolidates paths by reported identity within each role.
+func GroupInventory(drives, changers []SCSIPath) Inventory {
+	return Inventory{TapeDrives: groupByWWID(drives), Changers: groupByWWID(changers)}
 }
 
 func groupByWWID(paths []SCSIPath) []SCSIDevice {

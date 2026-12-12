@@ -14,13 +14,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Install worker build dependencies
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends cmake g++ libgrpc++-dev libprotobuf-dev pkg-config protobuf-compiler protobuf-compiler-grpc
       - name: Configure and build
         run: |
-          cmake -S worker -B /tmp/cryovault-workers
+          go build -o /tmp/cryovaultctl ./cmd/cryovaultctl
+          cmake -S worker -B /tmp/cryovault-workers -DCRYOVAULT_GO_CTL=/tmp/cryovaultctl
           cmake --build /tmp/cryovault-workers --parallel 2
       - name: Verify worker process isolation
         run: ctest --test-dir /tmp/cryovault-workers --output-on-failure

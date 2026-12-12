@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package cryovault.worker.v1;
 
+option go_package = "cryovault/api/workerpb";
+
 enum DeviceKind {
   DEVICE_KIND_UNSPECIFIED = 0;
   DEVICE_KIND_TAPE = 1;

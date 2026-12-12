@@ -43,6 +43,7 @@ add_executable(cryo-changer-worker agent/server.cc)
 target_link_libraries(cryo-changer-worker PRIVATE worker_inventory)
 
 include(CTest)
+set(CRYOVAULT_GO_CTL "" CACHE FILEPATH "Optional Go CLI binary for cross-language worker verification")
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(worker-inventory-client tests/client.cc)
@@ -52,7 +53,7 @@ if(BUILD_TESTING)
         NAME worker_process_isolation
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/worker_smoke.py"
                 $<TARGET_FILE:cryo-tape-worker> $<TARGET_FILE:cryo-changer-worker>
-                $<TARGET_FILE:worker-inventory-client>
+                $<TARGET_FILE:worker-inventory-client> ${CRYOVAULT_GO_CTL}
     )
     set_tests_properties(worker_process_isolation PROPERTIES TIMEOUT 20)
 endif()
