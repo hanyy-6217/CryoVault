@@ -1,0 +1,28 @@
+{
+  "acceptance": [
+    "C05",
+    "CR4-006",
+    "AT-054"
+  ],
+  "source_commit": "58a80d677206a291e76600ced7c9c70091bdc8c4",
+  "environment": "node94, Go 1.24.6 race-enabled Linux test binary, synthetic FC inventory and evidence readers",
+  "run_directory": "/var/tmp/cv-no-pr-owner.pGxOiL3d",
+  "command": "./resource.test -test.v -test.count=30 -test.run 'Test(NoPRStaticAssignment|ManualNoPRHandoff)'",
+  "started_at_utc": "2026-12-12T21:49:18Z",
+  "verified_at_utc": "2026-12-12T21:49:51Z",
+  "binary_sha256": "91801945799ec9ee1b8af3f9ad1f3760a905cbb5b392ec3073c40e71ca4d16ab",
+  "log_sha256": "d431c70bc8fb5edebe540864773725a74c7a314466de91ebe60addd6f8f139f8",
+  "cases": {
+    "NoPRStaticAssignmentIsExclusive": 30,
+    "ManualNoPRHandoffBindsBothEndpointsAndAdvancesEpoch": 30,
+    "ManualNoPRHandoffRejectsUnsafeIdentityAndUnknownEvidence": 30,
+    "ManualNoPRHandoffRejectsProofThatExpiresDuringVerification": 30,
+    "ManualNoPRHandoffKeepsComparedOwnerWhileReadingProofs": 30
+  },
+  "baseline": {
+    "source_commit": "a339f4d",
+    "exit_code": 1,
+    "log_sha256": "dc1564d509775b9555b0a9eb47b8caa40c052b959d3b67c2ab263975c489e911",
+    "outcome": "A changed FC initiator entered Previous despite the evidence covering the original initiator set."
+  }
+}
