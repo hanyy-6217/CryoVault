@@ -38,15 +38,21 @@ func safetyRecovery(args []string, action string, input io.Reader) (any, error) 
 	if flags.NArg() != 0 || options.endpoint == "" || options.cluster == "" || *clusterFile == "" {
 		return nil, fmt.Errorf("safety %s requires --endpoint, --cluster and --fdb-cluster-file", action)
 	}
-	var signed signedRecoveryInput
 	if action == "reconcile-recovery" {
 		if *recoveryID == "" {
 			return nil, fmt.Errorf("reconcile-recovery requires --recovery-id")
 		}
-	} else {
-		if *recoveryID != "" {
-			return nil, fmt.Errorf("recovery ID comes from the signed request")
-		}
+	} else if *recoveryID != "" {
+		return nil, fmt.Errorf("recovery ID comes from the signed request")
+	}
+	mirror, closeMirror, err := openRecoveryMirror(*clusterFile, options.cluster)
+	if err != nil {
+		return nil, err
+	}
+	defer closeMirror()
+
+	var signed signedRecoveryInput
+	if action != "reconcile-recovery" {
 		const maxInput = 64 * 1024
 		raw, err := io.ReadAll(io.LimitReader(input, maxInput+1))
 		if err != nil {
@@ -64,11 +70,6 @@ func safetyRecovery(args []string, action string, input io.Reader) (any, error) 
 		}
 	}
 
-	mirror, closeMirror, err := openRecoveryMirror(*clusterFile, options.cluster)
-	if err != nil {
-		return nil, err
-	}
-	defer closeMirror()
 	authority, closeClient, err := options.open()
 	if err != nil {
 		return nil, err
