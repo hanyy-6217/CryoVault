@@ -127,3 +127,7 @@ jobs:
           CGO_CFLAGS="-I$dir/client-sdk/usr/include" CGO_LDFLAGS="-L$dir" \
             go test -race -tags foundationdb -c -o "$dir/mirror.test" ./internal/safety/fdbmirror
           python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/mirror.test"
+      - name: Verify native FoundationDB backup and restore
+        run: |
+          dir="$RUNNER_TEMP/cryovault-fdb"
+          LD_LIBRARY_PATH="$dir" python -u -m tests.poc_recovery.backup_restore_probe "$dir" "$dir/client-sdk"
