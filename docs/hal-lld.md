@@ -20,6 +20,21 @@ python3 -m unittest -v tests.hardware.test_drive_element
 
 当前解析器覆盖 IBM 3573 本轮验证的无卷标签 ASCII 描述符。将两路的机械手身份、驱动身份及地址逐项比较，再将结果纳入人工审核的绑定。 [IBM TS3100/TS3200 SCSI 参考](https://www.ibm.com/support/pages/system/files/support/ssg/ssgdocs.nsf/0/8fbcc06556e509b28525718d0060ed17/%24FILE/a77sr1ct.pdf#page=76)
 
+### IBM 3573 卷位只读盘点
+
+用已审核的机械手 WWID 采集卷位。工具在同一次 READ ELEMENT STATUS 响应中核对运输、存储、进出库和驱动元素，采集前后校验路径、设备号、WWID 和 VPD 序列号。输出使用物理元素地址。对账程序使用 `observed` 中可访问、条码可读且无异常的卷位。`elements` 保留全部占用与异常证据。关键条码未出现在 `observed` 时，还需核对原始元素和设备异常再解释原因。[IBM 3573 SCSI 参考](https://www.ibm.com/support/pages/system/files/support/ssg/ssgdocs.nsf/0/8fbcc06556e509b28525718d0060ed17/%24FILE/a77sr1ct.pdf#page=68)
+
+```sh
+python3.11 -m tests.hardware.volume_inventory /dev/sg6 "$changer_wwid" > volume-evidence.json
+cryovaultctl inventory > device-inventory.json
+jq -n --slurpfile device device-inventory.json --slurpfile volumes volume-evidence.json \
+  --slurpfile bindings reviewed-volume-bindings.json \
+  '{inventory: $device[0], observed: $volumes[0].observed, bindings: $bindings[0]}' |
+  cryovaultctl topology reconcile
+```
+
+`reviewed-volume-bindings.json` 是经审核的 `VolumeBinding` 数组。盘点和对账均为只读。IBM 3573 探针要求一次响应完整返回，发现截断、异常页结构、重复物理地址或重复条码时拒绝出具卷位报告。
+
 ## 所有权与命令结果
 
 1. 取得逻辑租约后核对设备、卷 UUID、代次、拥有权 epoch 和 Stop Epoch。支持 PR 的设备先通过目标硬件对 type 03h 及在途命令行为的验证。前任命令未被可靠隔离、保留状态未知或设备身份失配时禁止授予写会话。

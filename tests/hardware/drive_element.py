@@ -23,6 +23,12 @@ def ascii_field(raw):
     return value
 
 
+def drive_identifier(raw):
+    if len(raw) != 38 or raw[:4] != b"\x02\x01\x00\x22" or ascii_field(raw[4:12]) != "IBM":
+        raise ValueError("unsupported drive identifier descriptor")
+    return ascii_field(raw[12:28]), ascii_field(raw[28:38])
+
+
 def parse_elements(raw):
     header_size, descriptor_size = 16, 50
     if not header_size <= len(raw) <= MAX_PAGE_BYTES:
@@ -41,13 +47,11 @@ def parse_elements(raw):
     for offset in range(header_size, len(raw), descriptor_size):
         descriptor = raw[offset:offset + descriptor_size]
         address = int.from_bytes(descriptor[:2], "big")
-        if descriptor[2] & 0x04 or descriptor[12:16] != b"\x02\x01\x00\x22":
-            raise ValueError("drive exception or unsupported identifier descriptor")
-        vendor = ascii_field(descriptor[16:24])
-        product = ascii_field(descriptor[24:40])
-        serial = ascii_field(descriptor[40:50])
-        if vendor != "IBM" or address in elements or serial in serials:
-            raise ValueError("unexpected vendor or ambiguous drive elements")
+        if descriptor[2] & 0x04:
+            raise ValueError("drive element exception")
+        product, serial = drive_identifier(descriptor[12:])
+        if address in elements or serial in serials:
+            raise ValueError("ambiguous drive elements")
         elements[address] = {"product": product, "drive_serial": serial, "full": bool(descriptor[2] & 1)}
         serials.add(serial)
     if min(elements) != first:
