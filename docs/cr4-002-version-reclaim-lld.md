@@ -44,3 +44,5 @@ S3 事务登记逻辑状态，Staging GC 和 Reclaim 由 DB 层读取同一权�
 | 受保留或 legal hold 保护的指定版本永久删除 | `403 AccessDenied`，原版本与数据引用保留。 |
 
 以上为版本启用时的 PoC 验收范围。[S3 Delete Marker 协议](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeleteMarker.html)。生命周期策略规则、生产事务编码及 DR 重放事件字段随模块联审冻结。[实测记录](acceptance-progress.md#删除与灾备的专项验证)
+
+LIVE 历史版本的缓存迁出已补充独立 PoC。实测覆盖已提交的不同故障域副本、热缓存读占用、共享引用、后到保留标记和损坏的替代副本。真实共享后端条件删除及权限在授权到执行间的变化仍须联审。[复现](../tests/poc_versions/README-lifecycle-retry.md#live-历史版本的热缓存迁出)

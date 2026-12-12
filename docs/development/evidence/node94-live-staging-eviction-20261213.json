@@ -1,0 +1,19 @@
+{
+  "fdb_version": "7.4.8",
+  "media": "directory simulator",
+  "node": "node94",
+  "result": {
+    "damaged_fallback_blocked": true,
+    "distinct_domains_required": 2,
+    "history_bytes_verified": 45,
+    "post_admission_hold_blocked": true,
+    "runs_per_race": 20,
+    "shared_cache_preserved": true,
+    "signed_states_verified": 3
+  },
+  "source_sha256": {
+    "tests/poc_versions/live_eviction_probe.py": "714eed492f8519d1deadf03ae3daa2653c9690f2b911c24e0fabb001bb388297",
+    "tests/poc_versions/s3_version_probe.py": "a4bf7cc12c184e2446efac7460c034a1e623f4c64d54c8c3b968c85552a532a3"
+  },
+  "staging": "private local test directory"
+}

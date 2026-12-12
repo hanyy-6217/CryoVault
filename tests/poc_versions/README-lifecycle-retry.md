@@ -14,3 +14,13 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc_versions.lifecycle_retry
 ```
 
 运行需 FDB 7.4.8 同版原生工具及 Python 绑定，以及项目已有 S3 探针 Python 依赖。只验证 FDB 事务和模拟物理来源；生产生命周期配置、介质销毁与格式化作用、真实后端删除未知结果仍按 AT-023/050 专项验收。 [FoundationDB 7.4.8](https://github.com/apple/foundationdb/releases/tag/7.4.8)
+
+## LIVE 历史版本的热缓存迁出
+
+```sh
+LD_LIBRARY_PATH="$release" python3.11 -u -m tests.poc_versions.live_eviction_probe "$release"
+```
+
+此用例使用真实 FDB、单独的测试缓存目录、两个模拟媒体故障域与签名 S3 请求。热缓存迁出要求两个已提交、字节可校验且不同域的替代副本。冷态仍为 LIVE，保留版本与磁带引用。迁出前后的依赖使受管的替代副本失效事务发生冲突。某个副本损坏时保留原文件；共享引用和新增 hold 也阻止删除测试缓存。已有读占用先提交会阻止迁出；迁出先提交会阻止新增热缓存读占用，新请求可从经过保护的模拟位置读取。
+
+删除与目录同步在事务外操作的是专用测试文件。用例覆盖授权前和执行前的决策与结果读回。生产共享后端的条件删除、授权至执行之间的策略变更、断点恢复及真实介质证据继续按 CR4‑002 联审验收。

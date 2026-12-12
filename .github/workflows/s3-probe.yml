@@ -112,6 +112,7 @@ jobs:
           python -u -m tests.poc_versions.s3_version_probe "$dir"
           python -u -m tests.poc_versions.fdb_reference_probe "$dir"
           python -u -m tests.poc_versions.lifecycle_retry_probe "$dir"
+          python -u -m tests.poc_versions.live_eviction_probe "$dir"
           python -u -m tests.poc_recovery.replay_probe
           python -u -m tests.poc_recovery.fdb_watermark_probe "$dir"
           python -u -m tests.poc_recovery.disaster_probe "$dir"
