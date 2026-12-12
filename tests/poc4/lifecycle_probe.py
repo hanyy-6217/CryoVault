@@ -9,6 +9,7 @@ import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import ACTIVE, HELD, RUNNING, Probe, commit, expect_conflict, local_cluster
 from tests.poc4.member_progress_probe import exercise_manifest_recovery, exercise_unknown
+from tests.poc4.read_handoff_probe import exercise as exercise_read_handoff
 from tests.poc_recovery.fdb_watermark_probe import exercise as exercise_remote
 
 
@@ -224,6 +225,7 @@ def main():
     with local_cluster(release, with_process=True) as (db, server):
         exercise_retirement(db)
         exercise_drain(db)
+        exercise_read_handoff(db, server)
         exercise_consumption(db)
         exercise_manifest_recovery(db)
         exercise_unknown(db, server)
