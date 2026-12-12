@@ -479,8 +479,8 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 		"key": []byte("/cryovault/safety/" + cluster + "/recovery-signers"), "value": registry,
 	}, &published)
 	recoveryCLI := os.Getenv("CRYOVAULT_TEST_RECOVERY_CLI")
-	run := func(action string, proof [2]safety.SignedRecoveryVote, output any) error {
-		args := []string{"safety", action, "--endpoint", endpoint, "--cluster", cluster,
+	run := func(target, action string, proof [2]safety.SignedRecoveryVote, output any) error {
+		args := []string{"safety", action, "--endpoint", target, "--cluster", cluster,
 			"--fdb-cluster-file", os.Getenv("CRYOVAULT_TEST_FDB_CLUSTER")}
 		command := exec.CommandContext(ctx, recoveryCLI, args...)
 		if action == "reconcile-recovery" {
@@ -507,7 +507,7 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 			return err
 		}
 		var permit safety.RecoveryPermit
-		if err := run("authorize-recovery", proof, &permit); err != nil {
+		if err := run(endpoint, "authorize-recovery", proof, &permit); err != nil {
 			return err
 		}
 		if permit.Request != request {
@@ -520,7 +520,7 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 			return control.ApplyRegisteredRecovery(ctx, request, votes, mirror)
 		}
 		var result safety.RecoveryResult
-		err := run("apply-recovery", votes, &result)
+		err := run(endpoint, "apply-recovery", votes, &result)
 		return result, err
 	}
 	reconcile := func() (safety.State, error) {
@@ -528,7 +528,7 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 			return mirror.ReconcileRecovery(ctx, control, request.ID)
 		}
 		var state safety.State
-		err := run("reconcile-recovery", votes, &state)
+		err := run(endpoint, "reconcile-recovery", votes, &state)
 		return state, err
 	}
 	if recoveryCLI != "" {
@@ -562,6 +562,21 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 	inspect("pending", halted)
 	if _, err := reconcile(); err == nil {
 		t.Fatal("a pending permit was sufficient to recover the FDB mirror")
+	}
+	if fault := os.Getenv("CRYOVAULT_TEST_ETCD_LOST_RESPONSE_URL"); recoveryCLI != "" && fault != "" {
+		var result safety.RecoveryResult
+		err := run(fault, "apply-recovery", votes, &result)
+		if err == nil || !strings.Contains(err.Error(), "inspect or retry the same signed request") {
+			t.Fatalf("operator CLI did not report the ambiguous commit: %+v, %v", result, err)
+		}
+		persisted, err := control.ReadRecovery(ctx, request.ID)
+		if err != nil || persisted.Request != request || persisted.State.Fence.Epoch != halted.Fence.Epoch+1 {
+			t.Fatalf("recovery was not committed before the reply was dropped: %+v, %v", persisted, err)
+		}
+		if current, err := mirror.ReadSafety(ctx); err != nil || current != halted {
+			t.Fatalf("an ambiguous recovery commit also reopened FDB: %+v, %v", current, err)
+		}
+		t.Log("CLI recovery commit reply dropped after native etcd commit; FDB remained HALTED")
 	}
 	result, err := apply()
 	if err != nil || result.Request != request || result.State.Mode != safety.Running ||

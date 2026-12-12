@@ -12,6 +12,8 @@ import subprocess
 
 import fdb
 
+from tests.poc_safety.drain_cli_probe import lose_write_reply
+
 from tests.poc4.fdb_probe import local_cluster
 from tests.poc_control.fixtures import b64, etcd, wait_for
 
@@ -81,9 +83,11 @@ def main():
         else:
             env["CRYOVAULT_TEST_WORKER_BIN"] = str(args.worker_bin.resolve())
             with (etcd_process_control(coordinator) as fd, etcd(args.etcd_binary.resolve()) as restored,
+                  lose_write_reply(service) as lost_response,
                   local_cluster(args.fdb_release.resolve(), with_process=True) as (_, restored_fdb)):
                 env["CRYOVAULT_TEST_ETCD_FAULT_FD"] = str(fd)
                 env["CRYOVAULT_TEST_RESTORED_ETCD_URL"] = restored.url
+                env["CRYOVAULT_TEST_ETCD_LOST_RESPONSE_URL"] = lost_response.url
                 env["CRYOVAULT_TEST_RESTORED_FDB_CLUSTER"] = restored_fdb.args[
                     restored_fdb.args.index("-C") + 1]
                 subprocess.run(go_test, env=env, pass_fds=(fd,), check=True, timeout=30)
