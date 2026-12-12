@@ -1,0 +1,40 @@
+{
+  "acceptance": [
+    "CV-010",
+    "AT-007"
+  ],
+  "environment": "node94, signed loopback S3, isolated FoundationDB 7.4.8 and directory-backed simulated media",
+  "source_commit": "477fcdc6e1e9fa2875de79d5610b4f168ee1d786",
+  "source_sha256": {
+    "tests/poc_s3/at007_multipart_smoke.py": "8f3ee5d798354b2072598f7fe60c99e1120fc69b1d5cfb022c8a0bc313ea3651",
+    "tests/poc_s3/s3_flow.py": "8614adb5c671049d902e7ce189052bc70694c702b4054e265c462fd8293023dc",
+    "tests/poc_s3/multipart.py": "f6dd3fd0785e30cd439e2a11035c5b4a2d852b1123d5d9748160b6e0e9907bb0"
+  },
+  "run_directory": "/home/.cv-at007-current.PRrXaxL6",
+  "started_at_utc": "2026-12-12T22:11:19Z",
+  "finished_at_utc": "2026-12-12T22:23:32Z",
+  "command": "python3.11 -u -m tests.poc_s3.at007_multipart_smoke \"$release\" --full-mixed",
+  "exit_code": 0,
+  "log_sha256": "52b419dffbdb25cdc6123b732c5754e72cfc972edeafd2d55ef4abdb63a9dc0c",
+  "full_mixed_readback": {
+    "archive_events": 5,
+    "corpus_id": "3fcf9ff52ab89cd602c375c4ffa3869e0f318ad0a517a5f229b40b8c4adc41b9",
+    "io_timeout_seconds": 720,
+    "multipart_objects": 3,
+    "object_sizes": [
+      4096,
+      1048576,
+      67108864,
+      1073741824,
+      2147483648
+    ],
+    "ordered_readback_sha256": "9072356651cecec62afc6d49393cd73e090390fb56ed93b3f4cae9a10b1d02b9",
+    "peak_rss_kib": 143520,
+    "rss_limit_kib": 262144,
+    "status": "synthetic_corpus_bytes_verified",
+    "verified_bytes": 3289387008,
+    "verified_objects": 5
+  },
+  "matches_previous_full_mixed_readback": true,
+  "physical_media_used": false
+}

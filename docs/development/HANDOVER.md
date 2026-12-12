@@ -67,3 +67,5 @@ node94 的 `/var/tmp/cv-post-trim-rebuild.loiClbCy` 保存 `checkpoint-rebuild.l
 ## 版本列表及权限复验
 
 node94 的 `/var/tmp/cv-tenant-versions.NlJl9FHw` 保存 `tenant.log` 和 `versions.log`。在新的隔离 FDB 复跑 `tests.poc_s3.tenant_probe` 与 `tests.poc_versions.s3_version_probe`，先核对两个同名对象的桶隔离、版本枚举权限及审计，再核对 1,044 条记录的两页边界。回环用时作为选定语料的对照观测。[运行证据](evidence/node94-tenant-version-list-b0417a8-20261213.json)
+
+当前五档实尺寸链路在 `/home/.cv-at007-current.PRrXaxL6` 结束，隔离集群与临时介质数据随运行清理，完整回读日志保留为 `full.log`。[运行证据](evidence/node94-at007-current-477fcdc-20261213.json)
