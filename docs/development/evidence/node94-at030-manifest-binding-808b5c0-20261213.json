@@ -1,0 +1,31 @@
+{
+  "scope": [
+    "AT-030",
+    "endurance evidence verification"
+  ],
+  "source_commit": "808b5c0f61339ae91a59284ebc29f920990a906b",
+  "source_sha256": {
+    "tests/poc_endurance/runner.py": "b39951f6945338fd55a1b8a09a3dc0440dadd267c7cde000cdebfe54938154f4",
+    "tests/poc_endurance/summarize.py": "13abdb0c6f4ea970a08d50a13a1cce45dde35060bea8df2d1675f3a348c694af",
+    "tests/poc_endurance/crash_probe.py": "ba02d2d11f115949393f842289603972af9e32e095a6be6f6c6a634db5b9ab94"
+  },
+  "baseline": {
+    "commit": "3e025b9",
+    "control": "replacement of the mock volume with another value of equal length and recomputation of the catalogued digest",
+    "summary_accepted_altered_manifest": true
+  },
+  "node94": {
+    "start_utc": "2026-12-12T19:01:54Z",
+    "workdir": "/home/.cv-endurance-bindings.HnlQMTQo",
+    "crash_log_sha256": "07b3b1decb00f4a014e0b6e3cebb5c7c489f13f9a352f2910605c8a54cf3f5e7",
+    "wrong_volume_rejected_by_resume_and_summary": true,
+    "completed_after_both_crash_positions": 3,
+    "verified_objects_per_scenario": 6,
+    "legacy_verified_cycles": 298,
+    "legacy_fields_reproduced": true,
+    "early_window_cycles": 29,
+    "late_window_cycles": 29,
+    "enhanced_legacy_summary_sha256": "abec34a6fafa14a50f36c9de14442286322c6b7f8e52f983bac458a2705c3b45"
+  },
+  "environment": "disposable local FoundationDB 7.4.8 and directory media"
+}
