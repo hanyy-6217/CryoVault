@@ -142,6 +142,24 @@ def preflight(bundle):
     return release_id
 
 
+def dependencies(bundle):
+    release_id = load_manifest(bundle)
+    reader = shutil.which("readelf")
+    require(reader is not None, "dependency reporting requires readelf")
+    environment = dict(os.environ, LC_ALL="C")
+    binaries = {}
+    for name in BINARIES:
+        headers = output([reader, "--wide", "--program-headers", "--dynamic", str(bundle / "bin" / name)],
+                         env=environment, timeout=10)
+        interpreter = re.search(r"\[Requesting program interpreter: ([^\]]+)\]", headers)
+        libraries = re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", headers)
+        binaries[name] = {
+            "interpreter": interpreter.group(1) if interpreter else None,
+            "needed": sorted(set(libraries)),
+        }
+    return {"release_id": release_id, "binaries": binaries}
+
+
 def compile_snapshot(source, build_dir, bundle, commit, epoch, builder):
     require(platform.system() == "Linux", "worker builds require Linux")
     environment = dict(os.environ, CC="cc", CXX="c++", LC_ALL="C", TZ="UTC", SOURCE_DATE_EPOCH=epoch,
@@ -308,6 +326,8 @@ def main():
     build.add_argument("--image", help="preinstalled Linux build image; runs offline with Podman")
     check = commands.add_parser("preflight", help="verify checksums and run the private mock-sysfs smoke")
     check.add_argument("bundle", type=Path)
+    inspect = commands.add_parser("dependencies", help="verify checksums and report direct ELF dependencies")
+    inspect.add_argument("bundle", type=Path)
     init = commands.add_parser("init", help="create a new private development installation")
     init.add_argument("root", type=Path)
     install = commands.add_parser("stage", help="verify and install a version without changing current")
@@ -331,6 +351,8 @@ def main():
         build_bundle(args.bundle, args.ref, args.image)
     elif args.command == "preflight":
         print(preflight(args.bundle))
+    elif args.command == "dependencies":
+        print(json.dumps(dependencies(args.bundle), sort_keys=True))
     elif args.command == "init":
         initialize(args.root)
     elif args.command == "stage":

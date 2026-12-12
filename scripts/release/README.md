@@ -14,6 +14,14 @@ python3 "$release_tool" build "$work/bundle-a" --ref HEAD
 
 已有目标兼容工具链镜像时，可在构建命令上加 `--image "$local_builder_image"`。该路径使用本地 Podman 镜像 ID，在禁网容器中只读挂载 Go 工具链和模块缓存。先确保需要的依赖已进入 Go 模块缓存。构建从指定 Git 提交的归档开始，使用固定提交时间和路径归一化，再执行 CTest、Go 到 C++ Worker 的 RPC 冒烟测试，以及进程停止和缺失角色检查。校验和用于字节完整性，安装包的来源和传输渠道须可信。
 
+## 导出直接 ABI 依赖
+
+在具备 GNU `readelf` 的 Linux 主机上，从已建包导出每个 ELF 的解释器、直接动态库 SONAME 和绑定的包清单摘要。命令先验证三个二进制的内容摘要，再读 ELF 元数据。目标机的动态库解析及运行兼容性由随后预检核对。
+
+```sh
+python3 "$release_tool" dependencies "$work/bundle-a" > "$work/bundle-a-dependencies.json"
+```
+
 ## 预检、分批安装和回滚
 
 ```sh
