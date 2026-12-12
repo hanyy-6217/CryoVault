@@ -9,34 +9,12 @@ from pathlib import Path
 import stat
 from types import SimpleNamespace
 
-from tests.poc_endurance.runner import FORMAT, LATENCY_OPERATIONS, SIZES, artifact_usage, read_json, record_path, verify_cycle
+from tests.poc_endurance.runner import (
+    FORMAT, LATENCY_OPERATIONS, SIZES, artifact_usage, read_json, record_path, session_ranges, verify_cycle,
+)
 
 PROCESSES = ("driver", "fdb")
 RESOURCES = ("rss_kib", "threads", "fd")
-FINISHED = {"cycle_limit", "duration_complete", "artifact_cap", "interrupted", "failed"}
-
-
-def session_ranges(files, cycle_count):
-    sessions = []
-    for path in files:
-        record = read_json(path)
-        start, end = record["first_cycle"], record.get("completed_cycles")
-        if (record["status"] not in FINISHED or type(start) is not int or type(end) is not int or
-                not 0 <= start <= end <= cycle_count or not record.get("ended_utc")):
-            raise ValueError(f"unfinished or invalid session: {path.name}")
-        sessions.append((start, end, path.name, record))
-    sessions.sort(key=lambda item: item[:3])
-    last = 0
-    for start, end, name, _ in sessions:
-        if start != end:
-            if start != last:
-                raise ValueError(f"overlapping or missing cycle coverage at {name}")
-            last = end
-    if last != cycle_count or not sessions or not cycle_count:
-        raise ValueError("retained cycles require complete session coverage")
-    return sessions
-
-
 def number(value, *, integer=False):
     if integer:
         return type(value) is int and value >= 0
@@ -46,6 +24,7 @@ def number(value, *, integer=False):
 def summarize_session(root, rows, start, end, name, session, args):
     result = {"report": name, "status": session["status"], "started_utc": session["started_utc"],
               "ended_utc": session["ended_utc"], "first_cycle": start, "completed_cycles": end - start,
+              "end_time_basis": session.get("end_time_basis", "recorded_by_owner"),
               "source_commit": session.get("source_commit"), "wall_cycle_seconds": 0.0,
               "verified_objects": 0, "verified_payload_bytes": 0, "fault_signals": 0,
               "archive_events": 0, "duplicate_archive_denials": 0, "cold_read_denials": 0,
@@ -123,7 +102,10 @@ def summarize(root):
             raise ValueError("unsupported campaign format or workload")
         args = SimpleNamespace(**{field: params[field] for field in ("workers", "seed", "fault_every")})
         rows = sorted((root / "cycles").glob("*.json"))
-        sessions = session_ranges((root / "sessions").glob("session-*.json"), len(rows))
+        if not rows:
+            raise ValueError("summary requires at least one verified cycle")
+        records = [(path.name, read_json(path)) for path in (root / "sessions").glob("session-*.json")]
+        sessions = session_ranges(records, len(rows))
         return {"format": FORMAT, "campaign_source_commit": campaign.get("source_commit"),
                 "verified_cycles": len(rows), "retained": artifact_usage(root / "attempts"),
                 "sessions": [summarize_session(root, rows, *session, args) for session in sessions]}

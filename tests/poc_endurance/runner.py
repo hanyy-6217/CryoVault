@@ -32,6 +32,7 @@ SIZES = (4096, 64 * 1024, 1024 * 1024)
 DEFAULT_CAP = 256 * 1024 * 1024
 FAULT_SIGNALS = ["failed_media_sync", "corrupt_media_manifest", "corrupt_media_payload"]
 LATENCY_OPERATIONS = ["PUT", "HEAD", "GET", "RANGE", "ARCHIVE", "RESTORE_REQUEST", "GET_RESTORED"]
+FINISHED_SESSIONS = {"cycle_limit", "duration_complete", "artifact_cap", "interrupted", "failed", "owner_lost"}
 
 
 def utc():
@@ -181,6 +182,53 @@ def prior_cycles(root, args):
             verify_cycle(root, index, report, args)
         count += 1
     return count
+
+
+def session_ranges(records, cycle_count):
+    sessions = []
+    for name, record in records:
+        start, end = record["first_cycle"], record.get("completed_cycles")
+        if (record["status"] not in FINISHED_SESSIONS or type(start) is not int or type(end) is not int or
+                not 0 <= start <= end <= cycle_count or not record.get("started_utc") or not record.get("ended_utc")):
+            raise ValueError(f"unfinished or invalid session: {name}")
+        if record["status"] == "owner_lost" and record.get("end_time_basis") != "observed_after_lock_reacquisition":
+            raise ValueError(f"missing owner-loss observation status: {name}")
+        sessions.append((start, end, name, record))
+    sessions.sort(key=lambda item: item[:3])
+    last = 0
+    for start, end, name, _ in sessions:
+        if start != end:
+            if start != last:
+                raise ValueError(f"overlapping or missing cycle coverage at {name}")
+            last = end
+    if last != cycle_count:
+        raise ValueError("retained cycles require complete session coverage")
+    return sessions
+
+
+def reconcile_abandoned_session(root, verified_count):
+    # The caller owns the exclusive report lock and has already validated
+    # every durable cycle. A dead owner may leave exactly one open range.
+    closed, pending = [], []
+    for path in (root / "sessions").glob("session-*.json"):
+        record = read_json(path)
+        if record["status"] == "running":
+            pending.append((path, record))
+        else:
+            closed.append((path.name, record))
+    if not pending:
+        session_ranges(closed, verified_count)
+        return
+    if len(pending) != 1:
+        raise ValueError("ambiguous abandoned sessions")
+    path, record = pending[0]
+    start = record["first_cycle"]
+    if (type(start) is not int or not 0 <= start <= verified_count or
+            not record.get("started_utc") or "ended_utc" in record or "completed_cycles" in record):
+        raise ValueError(f"invalid abandoned session: {path.name}")
+    session_ranges(closed, start)
+    write_json(path, {**record, "status": "owner_lost", "completed_cycles": verified_count,
+                      "ended_utc": utc(), "end_time_basis": "observed_after_lock_reacquisition"})
 
 
 def artifact_usage(root):
@@ -365,14 +413,18 @@ def exercise_cycle(db, server, root, attempt, index, args):
 def run(args):
     with report_root(args) as root:
         count = prior_cycles(root, args)
+        if args.resume:
+            reconcile_abandoned_session(root, count)
         usage = artifact_usage(root / "attempts")
         session = root / "sessions" / f"session-{secrets.token_hex(8)}.json"
         started = utc()
+        commit_id = source_commit()
         start_cycle = count
         status = "cycle_limit"
         last_error = None
         last_attempt = None
-        write_json(session, {"started_utc": started, "status": "running", "first_cycle": count})
+        write_json(session, {"started_utc": started, "status": "running", "first_cycle": count,
+                             "source_commit": commit_id})
         try:
             with fdb_probe.local_cluster(args.release, with_process=True) as (db, server):
                 deadline = time.monotonic() + args.run_seconds if args.run_seconds else None
@@ -405,7 +457,7 @@ def run(args):
         finally:
             write_json(session, {
                 "started_utc": started, "ended_utc": utc(), "first_cycle": start_cycle, "completed_cycles": count,
-                "status": status, "error": last_error, "last_attempt": last_attempt, "source_commit": source_commit(),
+                "status": status, "error": last_error, "last_attempt": last_attempt, "source_commit": commit_id,
                 "platform": platform.platform(), "fdb_topology": "single process, memory engine, loopback",
                 "artifact_usage": artifact_usage(root / "attempts"),
             })

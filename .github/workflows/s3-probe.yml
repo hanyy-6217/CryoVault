@@ -129,6 +129,7 @@ jobs:
           python -u -m tests.poc_endurance.runner "$dir" "$report" --workers 3 --cycles 1
           python -u -m tests.poc_endurance.runner "$dir" "$report" --resume --workers 3 --cycles 2
           python -m tests.poc_endurance.summarize "$report" > "$RUNNER_TEMP/endurance-summary.json"
+          python -u -m tests.poc_endurance.crash_probe "$dir"
           python - "$report" <<'PYTEST'
           import json
           from pathlib import Path
