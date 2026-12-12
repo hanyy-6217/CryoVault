@@ -5,7 +5,17 @@
 - 页首绑定格式、版本、Bundle、Attempt、卷身份和代次。成员序号从页首的 `first_member` 连续递增。
 - 成员包含不可变版本、复制槽、Chunk、段 ID、物理区间与 SHA-256。对象键以原始字节的标准 Base64 表示，保留字节并与介质路径分离。
 - Canonical V1 按 Go 类型和仓库黄金样本中的字段顺序编码紧凑 JSON，整数为十进制，不带终止换行。解析拒绝重复或多余字段、不支持的版本、截断输入、无效标签、校验格式及区间溢出。
-- 单页最多 50,000 个成员，编码最多 64 MiB。测试覆盖零长度对象及非 UTF-8 的对象键字节。黄金样本由 Python 标准库生成，并由 Go 解码、回编码逐字节比对。
+- 单页最多 50,000 个成员，编码最多 64 MiB。黄金样本由 Python 标准库生成，Go 解码后回编码逐字节比对。独立 C++17 解码器核对同一份样本的全部字段，覆盖零长度对象、原始键字节及损坏输入。C++ 检查工具从指定文件或标准输入只读解析单页，输出已核对的身份和成员数。
 - 跨页编号和摘要根、段布局、跨卷副本完整性、介质身份核验与实际字节校验由后续封存和救援协议定义。成功解析页不会为对象或副本发布授权。
 
-复现：`go test ./format/manifest`。
+从仓库根目录运行 AT-005 候选页检查。
+
+```sh
+go test ./format/manifest
+cmake -S format/manifest -B /tmp/cryovault-manifest
+cmake --build /tmp/cryovault-manifest
+ctest --test-dir /tmp/cryovault-manifest --output-on-failure
+/tmp/cryovault-manifest/cryovault-manifest-inspect format/manifest/testdata/v1-page.json
+```
+
+验收证据适用于 V1 JSON 页候选。ADR-005 仍需确认正式容器布局、跨页完整性、与既有介质的兼容路径和独立救援。

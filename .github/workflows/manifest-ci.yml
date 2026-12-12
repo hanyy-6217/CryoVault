@@ -1,0 +1,35 @@
+name: Manifest compatibility
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'format/manifest/**'
+      - '.github/workflows/manifest-ci.yml'
+  pull_request:
+    paths:
+      - 'format/manifest/**'
+      - '.github/workflows/manifest-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  shared-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify Go manifest
+        run: go test -race ./format/manifest
+      - name: Verify C++ manifest with sanitizers
+        run: |
+          dir="$RUNNER_TEMP/cryovault-manifest"
+          cmake -S format/manifest -B "$dir" \
+            -DCMAKE_CXX_FLAGS="-O1 -g -Wall -Wextra -Wpedantic -Werror -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all"
+          cmake --build "$dir" --parallel 2
+          ctest --test-dir "$dir" --output-on-failure
