@@ -46,5 +46,47 @@
   },
   "new_restore_requests_for_resumed_jobs": 0,
   "sha256_of_each_migration_log": "4e7910b23f91c43b6163e522ad0ed93bae3be2b474a1000c6cae1814c5fffedd",
-  "background_log_sha256": "81dd0a488c663d9453539eb6c0d80f198c8e579cdbca42cb1ee22d74cbd4a75a"
+  "background_log_sha256": "81dd0a488c663d9453539eb6c0d80f198c8e579cdbca42cb1ee22d74cbd4a75a",
+  "head_race_repeat": {
+    "source_commit": "bb5c54b3f82d2f85314c36ad7872b45c352838d3",
+    "source_sha256": {
+      "tests/poc_s3/s3_flow.py": "7f8c43fa14ac376e3fb0360c414971be25a1b0084c4d0a5f32f650892dd96052",
+      "tests/poc_s3/restore_legacy_migration.py": "a5cd93ec21ab8abe602bfb4a5195df2697ae5dd2e5cc4c143533d27f634063c3"
+    },
+    "run_directory": "/var/tmp/cv-restore-legacy-head-race.lFUFVnUj",
+    "started_at_utc": "2026-12-12T20:12:01Z",
+    "finished_at_utc": "2026-12-12T20:12:35Z",
+    "successful_rounds": 5,
+    "round_log_sha256": "91aa7907955295a6bb36598d7b5f264b3dbb89376af2f079500ec69e1daba36e",
+    "background_log_sha256": "81dd0a488c663d9453539eb6c0d80f198c8e579cdbca42cb1ee22d74cbd4a75a",
+    "exit_codes": {
+      "migration": 0,
+      "background": 0
+    },
+    "result": {
+      "draining_volume_dispatched": false,
+      "injected_unknown_commit_outcomes": [
+        "not_confirmed",
+        "committed"
+      ],
+      "lost_head_dispatched": false,
+      "media_reads": 0,
+      "native_write_conflict": 1020,
+      "pages": 2,
+      "resumed_jobs": 3,
+      "retained_recall_bytes": 30,
+      "scan": {
+        "busy": 1,
+        "enqueued": 1,
+        "ignored": 18,
+        "indexed": 2,
+        "unverified": 3
+      }
+    },
+    "baseline": {
+      "source_commit": "bd82aed2391c36172ae8afc6acb72798ed7518c6",
+      "directory": "/var/tmp/cv-legacy-head-race-baseline.88UMu2vI",
+      "outcome": "migration propagated NoSuchKey when the observed logical head disappeared before its locked recheck"
+    }
+  }
 }
