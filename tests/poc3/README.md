@@ -60,7 +60,7 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_role_probe /path/to
 
 ## 故障域整组中断
 
-探针将每组八个 FDB 进程绑定到同一个逻辑机器及逻辑区，三组 Coordinator 位于不同的逻辑区。停止目标组全部进程后才开始计量新请求。TCP 端口可达、FDB 客户端仲裁状态、真实读写确认和数据核对分别记录。试验结束用原目录重启整组，回读全部已确认记录。另计整个缺席期内确认的故障后请求数及最大确认空档，包括注入后第一条确认之前和停止采样前的空档。空档超过 5 秒、无新确认或客户端终态失败时退出非零。
+探针将每组八个 FDB 进程绑定到同一个逻辑机器及逻辑区，三组 Coordinator 位于不同的逻辑区。组内进程全部收到终止信号后再统一等待退出。新请求须在全组已停止后发起，RTO 与缺席空档从注入开始计量。TCP 端口可达、FDB 客户端仲裁状态、真实读写确认和数据核对分别记录。试验结束用原目录重启整组，回读全部已确认记录。关闭测试进程后读取故障窗口内的原生恢复事件，按同机墙钟关联到注入时刻；时钟偏移超过 50 ms 时标记诊断不可用。通过判据使用单调时钟与真实读写。早期表中数据沿用对应试验的旧计时起点。另计整个缺席期内确认的故障后请求数及最大确认空档，包括注入后第一条确认之前和停止采样前的空档。空档超过 5 秒、无新确认或客户端终态失败时退出非零。
 
 ```sh
 LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to/fdb --zones 3
@@ -89,6 +89,33 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to
 | 3 | 5.256 s | 5.456 s | 34.364 s | 377 | 超过 5 s |
 
 第 3 区不承载 Coordinator，缺席窗内采样仍见三个 Coordinator 和仲裁。其余三轮采样有两个 Coordinator 和仲裁。开发机两次对第 3 区分别测得 5.553 和 5.498 秒首次确认。第二轮在注入前观察到目标区承担 Data Distributor、TLog、Ratekeeper、Resolver 和两个 Storage，重入后 404 条已确认记录一致。四逻辑区证据未达到任一故障域均在 5 秒内确认的门槛，生产候选拓扑须继续调校并做物理故障域复验。[node94 原始输出](../../docs/development/evidence/node94-fdb-four-zone-20261212.txt)
+
+### 事务系统恢复分段诊断
+
+在同一四逻辑区改变期望活动 TLog 数，源数据副本模式保留 `triple`。先核对实际活动 TLog 数与放置区，然后逐区停止进程，记录首个恢复状态、可接收提交、恢复重试及客户端首次确认。TLog 目标数是原生 `configure logs` 配置，试验针对独立回环数据库。[FDB 7.4.8 角色配置](https://github.com/apple/foundationdb/blob/7.4.8/documentation/sphinx/source/configuration.rst#L698-L711) · [FDB 恢复阶段](https://github.com/apple/foundationdb/blob/7.4.8/design/recovery-internals.md)
+
+```sh
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to/fdb --zones 4 --target 1 --logs 3
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to/fdb --zones 4 --target 1 --logs 4
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to/fdb --zones 4 --target 3 --failure-detection-seconds 2
+```
+
+FDB 7.4.8 的传输层在连接持续失败超过 `FAILURE_DETECTION_DELAY` 后标记公用端点不可用。默认值为 4 秒。本实验只在一次性回环集群将该值调为 2 秒。探针检查进程标准错误；启动参数告警视为试验无效。试跑中的小数参数被 FDB 拒绝，对应结果未纳入比较。[传输层失败检测](https://github.com/apple/foundationdb/blob/7.4.8/fdbrpc/FlowTransport.actor.cpp#L892-L902) · [7.4.8 默认值](https://github.com/apple/foundationdb/blob/7.4.8/flow/Knobs.cpp#L288-L292)
+
+| 位置 | 逻辑区 | 活动 TLog 目标 / 检测秒数 | 首个新请求确认 | 最大确认空档 |
+| --- | ---: | --- | ---: | ---: |
+| node94 | 1 | 3 / 4 s | 5.444 s | 5.444 s |
+| node94 | 3 | 3 / 4 s | 5.540 s | 5.540 s |
+| 开发机 | 3 | 3 / 4 s | 10.849 s | 10.849 s |
+| 开发机 | 1 | 3 / 4 s | 5.546 s | 5.546 s |
+| 开发机 | 1 | 4 / 4 s | 4.705 s | 4.705 s |
+| node94 | 3 | 4 / 4 s | 5.569 s | 5.569 s |
+| 开发机 | 3 | 3 / 2 s | 0.041 s | 1.990 s |
+| 开发机 | 3 | 4 / 2 s | 6.063 s | 6.063 s |
+| node94 | 1 | 3 / 2 s | 3.588 s | 3.588 s |
+| node94 | 3 | 3 / 2 s | 3.561 s | 3.561 s |
+
+4 秒默认检测的 node94 四 TLog 样本在 4.466 秒记录 `tlog_failed`，5.551 秒开始接收提交。2 秒样本中，node94 第 1 区在 2.356 秒记录代理失效后，3.504 秒开始接收提交。开发机四 TLog 样本在 2.393 秒记录 `tlog_failed`，协调状态锁定阶段随后耗时约 3.52 秒。另一个默认三 TLog 样本的恢复事务阶段耗时约 6.30 秒。缩短检测能影响故障发现时间，恢复阶段仍可推高尾延迟。该配置尚需物理故障域及短暂网络故障复验。[原生阶段及确认数据](../../docs/development/evidence/fdb-four-zone-recovery-stages-20261212.jsonl)
 
 ## CR4-005 · SSD 分配与静置校准
 

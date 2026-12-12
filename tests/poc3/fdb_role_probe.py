@@ -29,17 +29,20 @@ class Process:
     node: int
     server: subprocess.Popen | None = None
 
-    def start(self, release, cluster_file):
+    def start(self, release, cluster_file, *, failure_detection_seconds=None):
         (self.home / "data").mkdir(parents=True, exist_ok=True)
         (self.home / "logs").mkdir(exist_ok=True)
-        self.server = subprocess.Popen(
-            [str(release / "fdbserver.x86_64"), "-p", self.address, "-l", self.address,
-             "-C", str(cluster_file), "-d", str(self.home / "data"), "-L", str(self.home / "logs"),
-             "--class", self.process_class, "--locality-zoneid", f"zone-{self.node}",
-             "--locality-machineid", f"machine-{self.node}", "--cache-memory", "64MiB",
-             "--storage-memory", "128MiB"],
-            stdout=subprocess.DEVNULL,
-        )
+        command = [str(release / "fdbserver.x86_64"), "-p", self.address, "-l", self.address,
+                   "-C", str(cluster_file), "-d", str(self.home / "data"), "-L", str(self.home / "logs"),
+                   "--class", self.process_class, "--locality-zoneid", f"zone-{self.node}",
+                   "--locality-machineid", f"machine-{self.node}", "--cache-memory", "64MiB",
+                   "--storage-memory", "128MiB"]
+        if failure_detection_seconds is None:
+            self.server = subprocess.Popen(command, stdout=subprocess.DEVNULL)
+        else:
+            command += ["--knob_failure_detection_delay", str(failure_detection_seconds)]
+            with (self.home / "stderr.log").open("ab") as stderr:
+                self.server = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=stderr)
 
     def close(self):
         stop_server(self.server)

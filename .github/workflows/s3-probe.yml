@@ -6,7 +6,7 @@ on:
     paths:
       - 'tests/__init__.py'
       - 'tests/poc_s3/**'
-      - 'tests/poc3/capacity_probe.py'
+      - 'tests/poc3/**'
       - 'tests/poc4/**'
       - 'tests/poc_recovery/**'
       - 'tests/poc_versions/**'
@@ -23,7 +23,7 @@ on:
     paths:
       - 'tests/__init__.py'
       - 'tests/poc_s3/**'
-      - 'tests/poc3/capacity_probe.py'
+      - 'tests/poc3/**'
       - 'tests/poc4/**'
       - 'tests/poc_recovery/**'
       - 'tests/poc_versions/**'
@@ -70,10 +70,12 @@ jobs:
           done
           chmod +x fdbserver.x86_64 fdbcli.x86_64
           ln -s libfdb_c.x86_64.so libfdb_c.so
-      - name: Check metadata capacity sampling
+      - name: Check metadata capacity sampling and recovery trace parsing
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
-          LD_LIBRARY_PATH="$dir" python -u -m tests.poc3.capacity_probe "$dir" --objects 1000
+          export LD_LIBRARY_PATH="$dir"
+          python -u -m tests.poc3.capacity_probe "$dir" --objects 1000
+          python -m unittest -v tests.poc3.test_zone_trace
       - name: Signed S3 workflow and fault assertions
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
