@@ -11,7 +11,8 @@ import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import Probe, commit, expect_conflict, local_cluster
 from tests.poc_recovery.reconciliation_report import (
-    encode_report, has_reviewed_report, prepare_report, prepare_report_approval, report_key, stamp_evidence,
+    encode_report, has_reviewed_report, prepare_report, prepare_report_approval, receipt_prefix_digest,
+    report_key, stamp_evidence,
 )
 from tests.poc_recovery.replay_probe import Batch, Event, batch_digest, confirmed_prefix, digest
 
@@ -99,12 +100,16 @@ def confirm_events(fixture, events, end):
     """Record a prefix already authenticated by confirmed_prefix."""
     tr = fixture.transaction()
     marker = fixture.key("confirmed")
+    fingerprint = fixture.key("confirmed-receipt-digest")
     prior = tr[marker].value
+    prior_digest = tr[fingerprint].value
     last = tuples.unpack(prior or tuples.pack((CHECKPOINT,)))[0]
     previous = CHECKPOINT
     known_boundary = last == CHECKPOINT
+    receipts = []
     for event in events:
         expected = replay_identity(event, previous)
+        receipts.append(expected)
         key = fixture.key("confirmed-event", event.sequence)
         if event.sequence <= previous or (event.sequence <= last and tr[key].value != expected):
             raise ReplayRejected("changed confirmed event or non-monotonic sequence")
@@ -116,8 +121,10 @@ def confirm_events(fixture, events, end):
     if previous != end or not known_boundary:
         raise ReplayRejected("invalid confirmed prefix boundary")
     confirmed = tuples.pack((end,))
+    confirmed_digest = receipt_prefix_digest(CHECKPOINT, end, receipts)
     tr[marker] = confirmed
-    if prior != confirmed:
+    tr[fingerprint] = confirmed_digest
+    if prior != confirmed or prior_digest != confirmed_digest:
         record_authority_change(fixture, tr)
     commit(tr)
 
@@ -429,6 +436,12 @@ def exercise(source_db, restored_db, directory):
     update_evidence(restored, {("applied", 13): b"invalid", ("confirmed-event", 13): b"invalid"})
     report, _ = save_report(restored)
     assert any(row["code"] == "event_receipt_mismatch" for row in report["dimensions"]["D4"])
+    assert prepare_unlock(restored) is None
+    sequence, previous, operation, _, page = tuples.unpack(receipt)
+    altered = tuples.pack((sequence, previous, operation, "different-version", page))
+    update_evidence(restored, {("applied", 13): altered, ("confirmed-event", 13): altered})
+    report, _ = save_report(restored)
+    assert any(row["code"] == "event_receipt_digest_mismatch" for row in report["dimensions"]["D4"])
     assert prepare_unlock(restored) is None
     update_evidence(restored, {("applied", 13): receipt, ("confirmed-event", 13): receipt})
     assert prepare_unlock(restored) is None

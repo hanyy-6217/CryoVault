@@ -36,7 +36,11 @@ def receipt_fields(value):
         return ()
 
 
-def receipt_prefix_findings(checkpoint, expected_end, confirmed, applied):
+def receipt_prefix_digest(checkpoint, end, receipts):
+    return sha256(tuples.pack((checkpoint, end, tuple(receipts)))).digest()
+
+
+def receipt_prefix_findings(checkpoint, expected_end, confirmed, applied, fingerprint):
     """Prove exact, matching replay receipts from the checkpoint to the end."""
     boundary = receipt_fields(checkpoint)
     if (len(boundary) != 1 or type(boundary[0]) is not int or
@@ -47,7 +51,8 @@ def receipt_prefix_findings(checkpoint, expected_end, confirmed, applied):
     previous = boundary[0]
     applied_by_sequence = dict(applied)
     codes = []
-    for key, receipt in sorted(confirmed):
+    ordered = sorted(confirmed)
+    for key, receipt in ordered:
         sequence, = key
         record = receipt_fields(receipt)
         if (len(record) != 5 or type(record[0]) is not int or type(record[1]) is not int or
@@ -60,6 +65,8 @@ def receipt_prefix_findings(checkpoint, expected_end, confirmed, applied):
         previous = sequence
     if previous != expected_end or len(applied) != len(confirmed):
         codes.append("event_receipt_chain_incomplete")
+    if not codes and fingerprint != receipt_prefix_digest(boundary[0], expected_end, (raw for _, raw in ordered)):
+        codes.append("event_receipt_digest_mismatch")
     return tuple(codes)
 
 
@@ -159,7 +166,7 @@ def render_report(fixture, tr, expected_end):
         confirmed_rows = [(key[1:], value) for key, value in facts.items() if key[0] == "confirmed-event"]
         applied_rows = [(key[1:], value) for key, value in facts.items() if key[0] == "applied"]
         for code in receipt_prefix_findings(facts.get(("checkpoint-event",)), expected_end,
-                                            confirmed_rows, applied_rows):
+                                            confirmed_rows, applied_rows, facts.get(("confirmed-receipt-digest",))):
             finding("D4", code)
     if any(key[0] == "format-intent" for key in facts):
         finding("D4", "unresolved_format_operation")

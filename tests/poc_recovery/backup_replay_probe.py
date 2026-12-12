@@ -202,7 +202,8 @@ def complete_receipt_prefix(target, tr, expected_end):
         if len(rows) > RECEIPT_PROBE_LIMIT:
             return False
         receipts.append([(receipt_fields(row.key)[len(target.prefix) + 1:], row.value) for row in rows])
-    return not receipt_prefix_findings(checkpoint, expected_end, *receipts)
+    fingerprint = tr[target.key("confirmed-receipt-digest")].value
+    return not receipt_prefix_findings(checkpoint, expected_end, *receipts, fingerprint)
 
 
 def recovery_visibility(target, tr):
@@ -430,14 +431,17 @@ def verify_visibility_receipts(target, media, boundary_name):
     receipt = target.key("applied", 11)
     missing = target.db[receipt]
     assert missing is not None and target.db[confirmed] == missing
-    sequence, previous, *rest = tuples.unpack(missing)
-    broken_link = tuples.pack((sequence, previous - 1, *rest))
+    sequence, previous, operation, _, page_digest = tuples.unpack(missing)
+    broken_link = tuples.pack((sequence, previous - 1, operation, "old", page_digest))
+    changed_identity = tuples.pack((sequence, previous, operation, "different-version", page_digest))
     for changes in (
         {receipt: None},
         {receipt: None, confirmed: None},
         {receipt: b"invalid"},
         {receipt: b"invalid", confirmed: b"invalid"},
         {receipt: broken_link, confirmed: broken_link},
+        {receipt: changed_identity, confirmed: changed_identity},
+        {target.key("confirmed-receipt-digest"): None},
         {target.key("applied", END + 1): missing},
         {target.key("checkpoint-event"): None},
         {target.key("checkpoint-event"): tuples.pack((END,))},
@@ -465,7 +469,7 @@ def verify_visibility_receipts(target, media, boundary_name):
     finally:
         target.db[receipt] = missing
     assert public_recovery_view(target, media) == expected_view
-    print(f"AT-045 {boundary_name}: eight incomplete receipt or checkpoint variants blocked; "
+    print(f"AT-045 {boundary_name}: ten incomplete or altered receipt and checkpoint variants blocked; "
           "native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads",
           flush=True)
 
