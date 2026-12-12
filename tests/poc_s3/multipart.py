@@ -220,24 +220,75 @@ class Multipart(Flow):
         self.close_part_budget(tr, upload)
         tr.commit().wait()
 
-    def list_page(self, prefix, max_keys, token):
-        begin = self.key("object", prefix)[:-1]
-        end = begin + b"\xff"
-        if token:
-            try:
-                raw = base64.b64decode(token, altchars=b"-_", validate=True)
-                previous = tuples.unpack(raw)
-                if previous[:-1] != self.prefix + ("object",) or not previous[-1].startswith(prefix):
-                    raise ValueError
-            except (TypeError, ValueError, IndexError, AttributeError) as error:
-                raise S3Error(400, "InvalidArgument") from error
-            begin = fdb.KeySelector.first_greater_than(raw)
-        rows = list(self.database.get_range(begin, end, limit=max_keys + 1))
-        next_token = None
-        if len(rows) > max_keys:
-            rows.pop()
-            next_token = base64.urlsafe_b64encode(rows[-1].key).decode()
-        return [(tuples.unpack(row.key)[-1], json.loads(row.value)) for row in rows], next_token
+    @staticmethod
+    def list_group(name, prefix, delimiter):
+        if delimiter:
+            leading, separator, _ = name[len(prefix):].partition(delimiter)
+            if separator:
+                return prefix + leading + separator
+        return None
+
+    def list_bounds(self, prefix):
+        lower = self.key("object", prefix)[:-1]
+        significant = lower.rstrip(b"\xff")
+        upper = significant[:-1] + bytes((significant[-1] + 1,))
+        return lower, upper
+
+    def list_cursor(self, prefix, delimiter, token):
+        if token is None:
+            return self.list_bounds(prefix)[0]
+        try:
+            raw = base64.b64decode(token, altchars=b"-_", validate=True)
+            previous = tuples.unpack(raw)
+            scope = self.prefix + ("list-v2", prefix, delimiter)
+            if previous[:-2] == scope:
+                name, kind = previous[-2:]
+            elif not delimiter and previous[:-1] == self.prefix + ("object",):
+                # The earlier flat-only probe used the last physical object key.
+                name, kind = previous[-1], "object"
+            else:
+                raise ValueError
+            if not isinstance(name, str) or not name or not name.startswith(prefix):
+                raise ValueError
+            group = self.list_group(name, prefix, delimiter)
+            if kind == "prefix" and group == name:
+                return self.list_bounds(name)[1]
+            if kind == "object" and group is None:
+                return self.key("object", name) + b"\x00"
+            raise ValueError
+        except (TypeError, ValueError, IndexError) as error:
+            raise S3Error(400, "InvalidArgument") from error
+
+    def list_page(self, prefix, max_keys, token, delimiter=""):
+        begin = self.list_cursor(prefix, delimiter, token)
+        _, end = self.list_bounds(prefix)
+        # A single read version covers this page. Jump to each rolled-up
+        # group's upper bound instead of walking all of its child keys.
+        tr = self.transaction()
+        entries = []
+        while begin < end and len(entries) <= max_keys:
+            remaining = max_keys + 1 - len(entries)
+            rows = list(tr.get_range(begin, end, limit=min(32, remaining) if delimiter else remaining))
+            if not rows:
+                break
+            for row in rows:
+                if row.key < begin:
+                    continue
+                name = tuples.unpack(row.key)[-1]
+                group = self.list_group(name, prefix, delimiter)
+                if group is None:
+                    entries.append((name, json.loads(row.value)))
+                    begin = row.key + b"\x00"
+                else:
+                    entries.append((group, None))
+                    begin = self.list_bounds(group)[1]
+        if len(entries) <= max_keys:
+            return entries, None
+        entries.pop()
+        name, metadata = entries[-1]
+        kind = "prefix" if metadata is None else "object"
+        raw = self.key("list-v2", prefix, delimiter, name, kind)
+        return entries, base64.urlsafe_b64encode(raw).decode()
 
 
 class MultipartHandler(Handler):
@@ -249,7 +300,7 @@ class MultipartHandler(Handler):
     def dispatch_bucket(self, query, body):
         params = self.params(query)
         if self.command != "GET" or params.get("list-type") != "2" or set(params) - {
-            "list-type", "prefix", "max-keys", "continuation-token", "encoding-type",
+            "list-type", "prefix", "delimiter", "max-keys", "continuation-token", "encoding-type",
         }:
             raise S3Error(400, "InvalidArgument")
         encoding = params.get("encoding-type")
@@ -258,9 +309,17 @@ class MultipartHandler(Handler):
         limit = int(params.get("max-keys", "1000"))
         if not 1 <= limit <= 1000:
             raise S3Error(400, "InvalidArgument")
-        rows, token = self.server.flow.list_page(params.get("prefix", ""), limit, params.get("continuation-token"))
+        prefix, delimiter = params.get("prefix", ""), params.get("delimiter", "")
+        rows, token = self.server.flow.list_page(prefix, limit, params.get("continuation-token"), delimiter)
+
+        def key_output(value):
+            return quote(value, safe="") if encoding else value
+
         root = ET.Element("ListBucketResult")
         ET.SubElement(root, "Name").text = BUCKET
+        ET.SubElement(root, "Prefix").text = key_output(prefix)
+        if delimiter:
+            ET.SubElement(root, "Delimiter").text = key_output(delimiter)
         if encoding:
             ET.SubElement(root, "EncodingType").text = encoding
         ET.SubElement(root, "KeyCount").text = str(len(rows))
@@ -268,8 +327,12 @@ class MultipartHandler(Handler):
         if token:
             ET.SubElement(root, "NextContinuationToken").text = token
         for name, obj in rows:
+            if obj is None:
+                grouped = ET.SubElement(root, "CommonPrefixes")
+                ET.SubElement(grouped, "Prefix").text = key_output(name)
+                continue
             node = ET.SubElement(root, "Contents")
-            ET.SubElement(node, "Key").text = quote(name, safe="") if encoding else name
+            ET.SubElement(node, "Key").text = key_output(name)
             ET.SubElement(node, "ETag").text = '"' + obj["etag"] + '"'
             ET.SubElement(node, "Size").text = str(obj["size"])
         self.xml(root)
@@ -319,6 +382,52 @@ class MultipartHandler(Handler):
             self.xml(response)
         else:
             raise S3Error(405, "MethodNotAllowed")
+
+
+def exercise_grouped_listing(flow, client):
+    owner = {"Bucket": BUCKET}
+    prefix = "grouped/"
+    for name in (prefix, prefix + "a/", prefix + "a1", prefix + "b/leaf", prefix + "目录/leaf"):
+        client.put_object(**owner, Key=name, Body=b"x")
+    for index in range(70):
+        flow.put(f"{prefix}a/{index:03}", b"x")
+
+    query = {**owner, "Prefix": prefix, "Delimiter": "/", "MaxKeys": 2}
+    first = client.list_objects_v2(**query)
+    assert first["KeyCount"] == 2 and first["IsTruncated"]
+    assert [item["Key"] for item in first["Contents"]] == [prefix]
+    assert first["CommonPrefixes"] == [{"Prefix": prefix + "a/"}]
+    token = first["NextContinuationToken"]
+    expect_error("InvalidArgument", lambda: client.list_objects_v2(**{**query, "Delimiter": ":"},
+                                                                   ContinuationToken=token))
+    expect_error("InvalidArgument", lambda: client.list_objects_v2(**{**query, "Prefix": prefix + "a/"},
+                                                                   ContinuationToken=token))
+
+    # A child inserted after the cursor's group stays under that group.
+    # An independently ordered key after it is visible on the next page.
+    client.put_object(**owner, Key=prefix + "a/new", Body=b"late child")
+    client.put_object(**owner, Key=prefix + "a0", Body=b"late peer")
+    second = client.list_objects_v2(**query, ContinuationToken=token)
+    assert second["KeyCount"] == 2 and second["IsTruncated"]
+    assert [item["Key"] for item in second["Contents"]] == [prefix + "a0", prefix + "a1"]
+    assert not second.get("CommonPrefixes")
+    last = client.list_objects_v2(**query, ContinuationToken=second["NextContinuationToken"])
+    assert last["KeyCount"] == 2 and not last["IsTruncated"]
+    assert not last.get("Contents")
+    assert last["CommonPrefixes"] == [{"Prefix": prefix + "b/"}, {"Prefix": prefix + "目录/"}]
+
+    explicit = client.list_objects_v2(**owner, Prefix=prefix + "目", Delimiter="/", EncodingType="url")
+    assert explicit["Delimiter"] == "%2F"
+    assert explicit["CommonPrefixes"] == [{"Prefix": quote(prefix + "目录/", safe="")}]
+    flow.put(prefix + "multi::first::tail", b"x")
+    multichar = client.list_objects_v2(**owner, Prefix=prefix + "multi", Delimiter="::")
+    assert multichar["CommonPrefixes"] == [{"Prefix": prefix + "multi::"}]
+
+    old_token = base64.urlsafe_b64encode(flow.key("object", prefix + "a0")).decode()
+    legacy = client.list_objects_v2(**owner, Prefix=prefix, MaxKeys=1, ContinuationToken=old_token)
+    assert [item["Key"] for item in legacy["Contents"]] == [prefix + "a1"]
+    print("CV-014 signed LIST: ordered delimiter pages, skipped children, scoped cursors, "
+          "UTF-8 encoding, and legacy flat resume verified", flush=True)
 
 
 def exercise(db, root):
@@ -458,6 +567,7 @@ def exercise(db, root):
         })
         with closing(s3.get_object(**changing)["Body"]) as body:
             assert body.read() == b"replacement"
+        exercise_grouped_listing(flow, s3)
     print("Signed LIST and multipart: pagination, invalid parts, interrupted completion, "
           "lost commit reply, racing abort and part replacement, over-quota and late-part denial passed")
 
