@@ -1,0 +1,257 @@
+{
+  "campaign_source_commit": null,
+  "format": 2,
+  "retained": {
+    "bytes": 351361129,
+    "files": 1829
+  },
+  "sessions": [
+    {
+      "archive_events": 472,
+      "cold_read_denials": 472,
+      "completed_cycles": 118,
+      "duplicate_archive_denials": 472,
+      "ended_utc": "2026-12-12T15:00:35.462312+00:00",
+      "fault_signals": 177,
+      "first_cycle": 0,
+      "latency_ms": {
+        "ARCHIVE": {
+          "max": 3426.125,
+          "p50": 137.266,
+          "p95": 241.998,
+          "p99": 370.713,
+          "samples": 472
+        },
+        "GET": {
+          "max": 44.769,
+          "p50": 16.393,
+          "p95": 34.752,
+          "p99": 40.898,
+          "samples": 472
+        },
+        "GET_RESTORED": {
+          "max": 176.74,
+          "p50": 10.701,
+          "p95": 23.199,
+          "p99": 33.288,
+          "samples": 472
+        },
+        "HEAD": {
+          "max": 182.424,
+          "p50": 14.632,
+          "p95": 30.909,
+          "p99": 121.722,
+          "samples": 472
+        },
+        "PUT": {
+          "max": 1528.408,
+          "p50": 1094.189,
+          "p95": 1228.671,
+          "p99": 1356.913,
+          "samples": 472
+        },
+        "RANGE": {
+          "max": 48.366,
+          "p50": 13.14,
+          "p95": 26.452,
+          "p99": 32.473,
+          "samples": 472
+        },
+        "RESTORE_REQUEST": {
+          "max": 3323.47,
+          "p50": 21.643,
+          "p95": 114.062,
+          "p99": 181.498,
+          "samples": 472
+        }
+      },
+      "report": "session-97ed15ff4644056f.json",
+      "resources": {
+        "driver": {
+          "fd": {
+            "after_last": 11,
+            "after_max": 11,
+            "after_min": 11,
+            "before_first": 9,
+            "peak_observed": 27
+          },
+          "rss_kib": {
+            "after_last": 159232,
+            "after_max": 161092,
+            "after_min": 120720,
+            "before_first": 53332,
+            "peak_observed": 183736
+          },
+          "threads": {
+            "after_last": 3,
+            "after_max": 4,
+            "after_min": 2,
+            "before_first": 2,
+            "peak_observed": 16
+          }
+        },
+        "fdb": {
+          "fd": {
+            "after_last": 22,
+            "after_max": 22,
+            "after_min": 22,
+            "before_first": 21,
+            "peak_observed": 23
+          },
+          "rss_kib": {
+            "after_last": 114868,
+            "after_max": 115028,
+            "after_min": 109548,
+            "before_first": 107536,
+            "peak_observed": 115028
+          },
+          "threads": {
+            "after_last": 6,
+            "after_max": 6,
+            "after_min": 6,
+            "before_first": 6,
+            "peak_observed": 6
+          }
+        },
+        "peak_lane_backlog": 4
+      },
+      "source_commit": null,
+      "started_utc": "2026-12-12T14:54:29.613503+00:00",
+      "status": "duration_complete",
+      "verified_objects": 472,
+      "verified_payload_bytes": 175562752,
+      "wall_cycle_seconds": 361.603
+    }
+  ],
+  "verified_cycles": 118,
+  "host": "node94",
+  "evidence_scope": "isolated loopback single FoundationDB and synthetic media",
+  "workload_source_commit": "62234c6e20215d09cfd47d012a92b9bf07b17e9c",
+  "source_archive_sha256": "bc1cb6b14a1ecaf7709c86f1aea3c092bc83de66bc701851e33a70a5afa63a16",
+  "requested_seconds": 360,
+  "workers": 4,
+  "retained_byte_cap": 536870912,
+  "verified_resume": {
+    "total_cycles": 119,
+    "retained": {
+      "bytes": 353731049,
+      "files": 1848
+    },
+    "session": {
+      "archive_events": 4,
+      "cold_read_denials": 4,
+      "completed_cycles": 1,
+      "duplicate_archive_denials": 4,
+      "ended_utc": "2026-12-12T15:01:19.785355+00:00",
+      "fault_signals": 3,
+      "first_cycle": 118,
+      "latency_ms": {
+        "ARCHIVE": {
+          "max": 155.917,
+          "p50": 136.291,
+          "p95": 155.917,
+          "p99": 155.917,
+          "samples": 4
+        },
+        "GET": {
+          "max": 30.04,
+          "p50": 13.277,
+          "p95": 30.04,
+          "p99": 30.04,
+          "samples": 4
+        },
+        "GET_RESTORED": {
+          "max": 11.475,
+          "p50": 9.997,
+          "p95": 11.475,
+          "p99": 11.475,
+          "samples": 4
+        },
+        "HEAD": {
+          "max": 15.306,
+          "p50": 13.037,
+          "p95": 15.306,
+          "p99": 15.306,
+          "samples": 4
+        },
+        "PUT": {
+          "max": 1159.338,
+          "p50": 1033.206,
+          "p95": 1159.338,
+          "p99": 1159.338,
+          "samples": 4
+        },
+        "RANGE": {
+          "max": 38.366,
+          "p50": 16.182,
+          "p95": 38.366,
+          "p99": 38.366,
+          "samples": 4
+        },
+        "RESTORE_REQUEST": {
+          "max": 39.693,
+          "p50": 18.822,
+          "p95": 39.693,
+          "p99": 39.693,
+          "samples": 4
+        }
+      },
+      "report": "session-15832486b1f88781.json",
+      "resources": {
+        "driver": {
+          "fd": {
+            "after_last": 11,
+            "after_max": 11,
+            "after_min": 11,
+            "before_first": 9,
+            "peak_observed": 22
+          },
+          "rss_kib": {
+            "after_last": 122260,
+            "after_max": 122260,
+            "after_min": 122260,
+            "before_first": 53316,
+            "peak_observed": 131324
+          },
+          "threads": {
+            "after_last": 2,
+            "after_max": 2,
+            "after_min": 2,
+            "before_first": 2,
+            "peak_observed": 14
+          }
+        },
+        "fdb": {
+          "fd": {
+            "after_last": 22,
+            "after_max": 22,
+            "after_min": 22,
+            "before_first": 21,
+            "peak_observed": 22
+          },
+          "rss_kib": {
+            "after_last": 121524,
+            "after_max": 121524,
+            "after_min": 121524,
+            "before_first": 119544,
+            "peak_observed": 121524
+          },
+          "threads": {
+            "after_last": 6,
+            "after_max": 6,
+            "after_min": 6,
+            "before_first": 6,
+            "peak_observed": 6
+          }
+        },
+        "peak_lane_backlog": 4
+      },
+      "source_commit": null,
+      "started_utc": "2026-12-12T15:01:13.693811+00:00",
+      "status": "cycle_limit",
+      "verified_objects": 4,
+      "verified_payload_bytes": 1183744,
+      "wall_cycle_seconds": 2.872
+    }
+  }
+}
