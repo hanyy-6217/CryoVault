@@ -108,6 +108,10 @@ jobs:
           python -u -m tests.poc5.repair_probe "$dir"
       - name: Bounded replica data plane
         run: python -m unittest -v tests.poc_dataplane.test_stream
+      - name: Verify replication restart against native FDB checkpoint
+        run: |
+          dir="$RUNNER_TEMP/cryovault-fdb"
+          LD_LIBRARY_PATH="$dir" python -u -m tests.poc_dataplane.fdb_checkpoint "$dir"
       - name: Validate AT-007 synthetic corpus planning and readback
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"

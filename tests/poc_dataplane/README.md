@@ -42,3 +42,13 @@ python3.11 -m tests.poc_dataplane.tcp_restart_ssh "$target" "$remote"
 ```
 
 首次连接的主动断开用真实 TCP 半关闭，接收进程验证退回持久断点后由发端终止。发端再以独立连接读取 node94 spool 并逐字节比较。生产跨节点身份、mTLS/gRPC、FDB 断点及磁带封存仍按 AT-038/039 验收。
+
+## FDB 复制检查点
+
+```sh
+LD_LIBRARY_PATH="$release" python3.11 -u -m tests.poc_dataplane.fdb_checkpoint "$release"
+```
+
+本用例在隔离 FDB 7.4.8 SSD 实例和独立 SQLite spool 上验证 AT‑038。实际核对 spool 的连续段、内容和长度后，FDB 才登记当前 Attempt 的逐帧凭证及逻辑断点。只有本地落盘时，权威断点仍可能落后；越过 FDB 既有断点、仅有内存数据、内容不同的重复回执都拒绝。子进程在同一原生事务提交前或提交后退出，均未发送应答。重新查询核对到相应断点，提交成功后的同一帧重试不会增加记录。更换 Attempt 和 fence 后，既有事务实际返回 `1020`，旧帧凭证不能进入新代次。
+
+这组记录用于确认权威复制检查点，真实磁带封存、最终副本发布、跨物理节点故障恢复及源数据释放继续按各自门禁验收。
