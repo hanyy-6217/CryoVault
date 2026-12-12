@@ -305,6 +305,10 @@ def exercise_gc_handoff(db):
         tr.commit().wait()
         commit(probe.prepared_publish(b"B", 2))
         claim_gc(probe, b"old", 1)
+        interrupted = prepare_gc_batch(probe, b"old", 1)
+        interrupted.cancel()
+        assert probe.db[probe.key("loc", b"A", 0)] == b"A"
+        assert probe.db[probe.key("gc-done", b"A", 0)] is None
         old_batch = prepare_gc_batch(probe, b"old", 1)
         claim_gc(probe, b"new", 2)
         expect_conflict(old_batch)
@@ -320,7 +324,8 @@ def exercise_gc_handoff(db):
         assert probe.db[probe.key("gc-isolated", b"A")] == foreign
         assert probe.db[probe.key("gc-done", b"A", 1)] is None
         assert probe.locations([0]) == [b"B"]
-    print("P4-06: 20 GC handoffs preserved the winner; atomic batch progress and foreign directory quarantine passed", flush=True)
+    print("P4-06: 20 pre-commit interruptions and handoffs preserved the winner; "
+          "atomic batch progress and foreign directory quarantine passed", flush=True)
 
 
 def prepared_read_start(probe):

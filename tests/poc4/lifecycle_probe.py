@@ -177,6 +177,9 @@ def exercise_consumption(db):
     assert consume(events[0]) is None
     db[probe.key("page", digest)] = page
     db[probe.key("authoritative-copy-epoch")] = tuples.pack((1,))
+    interrupted = consume(events[0])
+    interrupted.cancel()
+    assert db[cursor] is None and db[task] is None
     raced = consume(events[0])
     commit(consume(events[0]))
     expect_conflict(raced)
@@ -205,7 +208,8 @@ def exercise_consumption(db):
     del db[cursor]
     assert consume(events[1]) == "reinitialize"
     print("P4-08/13/14: out-of-order/duplicate delivery, missing/corrupt pages, committed "
-          "consumer conflict, two event orders per version, guarded trimming and stale cursor", flush=True)
+          "consumer conflict and pre-commit interruption, two event orders per version, "
+          "guarded trimming and stale cursor", flush=True)
 
 
 def main():

@@ -191,6 +191,11 @@ def exercise_batches_and_receipts(db):
     assert try_batch(probe, b"A", 1, 0, PLAN[0]) == "replayed"
     assert try_batch(probe, b"A", 1, 0, PLAN[1]) is None
     assert seal(probe, b"A", 1, good) is None
+    for field, corrupt in enumerate((b"other-version", 0, 200, 0, 8192, b"wrong-checksum")):
+        actual = list(PLAN[1])
+        actual[field] = corrupt
+        assert try_batch(probe, b"A", 1, 1, tuple(actual)) is None
+        assert db[probe.key("batch", b"A", 1)] is None
     delayed = try_batch(probe, b"A", 1, 1, PLAN[1])
     commit(try_batch(probe, b"A", 1, 1, PLAN[1]))
     assert seal(probe, b"A", 1, {0: good[0]}) is None
@@ -228,7 +233,7 @@ def exercise_batches_and_receipts(db):
     commit(prepared_media_publish(probe, b"B", 2))
     assert prepared_media_publish(probe, b"B", 2) == b"B"
     assert [event.value for event in probe.events()] == [b"B"]
-    print("P4-02/04/12: replay, conflicting batch, missing batch, late write, eight "
+    print("P4-02/04/12: replay, conflicting/missing batch, six invalid manifest fields, late write, eight "
           "bad receipt fields, missing volume and stale device fence; B reused A's coordinates", flush=True)
 
 
