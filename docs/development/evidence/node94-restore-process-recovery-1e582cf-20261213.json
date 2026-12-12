@@ -15,6 +15,14 @@
     "python3.11 -u -m tests.poc_s3.restore_pressure /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb /var/tmp/cv-restore-process-recovery.i5PRQdo3/bridge"
   ],
   "exit_codes": {"restart": 0, "pressure": 0},
+  "repeat": {
+    "run_directory": "/var/tmp/cv-restore-process-recovery.i5PRQdo3/repeat.Nr5I4GsA",
+    "started_at_utc": "2026-12-12T19:44:26Z",
+    "finished_at_utc": "2026-12-12T19:46:08Z",
+    "successful_rounds": 10,
+    "cases_per_round": 4,
+    "sha256_of_each_round_log": "94b907a90edad89c656f033559696c4e732a7b83f4357e13ad4a0b24c07673e8"
+  },
   "log_sha256": {
     "restart.log": "94b907a90edad89c656f033559696c4e732a7b83f4357e13ad4a0b24c07673e8",
     "pressure.log": "e308585a9b856519ad18a0fbbb8f9ffd6868b86ba90206b9187f898ddab52fb0"
