@@ -49,3 +49,11 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_role_probe /path/to
 独立试验在原 19 个数据角色进程前增加三个 `test` 类 Coordinator，注入前从集群及客户端状态核对健康、进程角色和三成员可达。仅停止没有并发数据库角色的 Coordinator。目标仍停止时，验证同一组三成员有两成员可达并保持仲裁。重新启动原进程后观测三成员重新可达，再逐一读取已确认记录。
 
 node94 本轮新请求首次读写确认用时 0.022 秒，距故障前最后一次确认的间隔 0.038 秒。客户端在 3.645 秒观测到两成员维持仲裁，重启原进程后 2.159 秒观测到三成员均可达。295 条确认记录逐一复核，终态失败为零。初次使用三台 stateless 进程兼任 Coordinator 的试跑因全部承担其他角色而拒绝注入。上述结果来自单物理主机，数据角色与整机失效的结论继续使用对应证据。 [FoundationDB 客户端状态字段](https://apple.github.io/foundationdb/mr-status.html#machine-readable-status)
+
+## Resolver 进程故障
+
+```sh
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_role_probe /path/to/fdb --role resolver
+```
+
+探针在原 19 进程的隔离 SSD 拓扑中识别 `resolution` 类、仅任 Resolver 角色的进程。node94 的故障后新请求首次确认用时 4.545 秒，前后确认间隔 4.547 秒，另一个 Resolver 替补用时 4.591 秒。数据状态保持健康。原进程以原目录重入后约 10.507 秒恢复到基线，作为备用。473 条已确认记录逐一核对，两条透明重试，最多四次尝试，无终态失败。物理节点故障与生产负载仍按 AT‑052 验收。

@@ -120,12 +120,13 @@ def data_state(cluster):
 
 def kill_candidate(cluster, processes, role):
     available = {process.address: process for process in processes}
+    process_class = "resolution" if role == "resolver" else role
     choices = []
     for live_process in cluster["processes"].values():
         roles = live_process.get("roles", ())
         address = live_process["address"]
         candidate = available.get(address)
-        if (candidate and candidate.process_class == role and
+        if (candidate and candidate.process_class == process_class and
                 {item["role"] for item in roles} == {role} and candidate.server.poll() is None):
             size = sum(item.get("stored_bytes", 0) for item in roles)
             choices.append((size, address, candidate))
@@ -334,7 +335,7 @@ def exercise(release, selected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
-    parser.add_argument("--role", choices=(*ROLES, "coordinator"), action="append")
+    parser.add_argument("--role", choices=(*ROLES, "coordinator", "resolver"), action="append")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions are required")
