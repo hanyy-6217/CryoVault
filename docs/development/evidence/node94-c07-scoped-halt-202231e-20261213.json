@@ -36,5 +36,15 @@
     "same_epoch_final_halted": true,
     "rbac_halt_operator_ack_write_http": 403
   },
-  "physical_media_used": false
+  "physical_media_used": false,
+  "lost_halt_response_probe": {
+    "source_commit": "bc0e6acddee8b0781e1d857d69618b4259d1dced",
+    "probe_sha256": "e54bbbc0fc5dec3379247a029ed8f9f92693a96f326476025830432cae5319c0",
+    "started_at_utc": "2026-12-12T23:28:35Z",
+    "finished_at_utc": "2026-12-12T23:28:37Z",
+    "log_sha256": "d0496022954ae7cecfcb7dac8de7a53350b918a12d70894411a21fab9813d7b5",
+    "exit_code": 0,
+    "persisted_stop_epoch": 41,
+    "state_receipt_roster_same_revision": true
+  }
 }

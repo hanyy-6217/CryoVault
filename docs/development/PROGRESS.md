@@ -268,3 +268,4 @@
 - CV‑020 / C07 交付 `cryovaultctl safety drain`。node94 复验同 ID 重试、真实 etcd 提交应答丢失、HTTPS 集群权限和 CLI 发起的隔离 S3 排空暂存。
 - CV‑002 / AT‑029 在 node94 完成带调度排空入口的开发包复验。两次构建一致。私有依赖加载后通过预检、安装切换和回滚，回滚前后的 Stop Epoch 和排空回执一致。
 - CV‑020 / C07 交付 `cryovaultctl safety halt`。node94 验证权威登记名册冻结、旧镜像拒绝、etcd 中断时 Worker 入口关闭、恢复后的同纪元 HALTED，以及发起停止与写入 ACK 的权限隔离。
+- C07 / AT‑042 补齐 CLI 紧急停止的已提交应答丢失复验。原命令重放保留停止状态、同修订回执和冻结名册。
