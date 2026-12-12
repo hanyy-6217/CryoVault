@@ -19,3 +19,18 @@ python3.11 -m tests.poc_dataplane.tcp_restart
 发送端确认接收进程读到第二帧的部分载荷后发送 TCP FIN，核对该帧未收到回执、断点停在第一帧且接收额度归零。发送端随后用 SIGKILL 终止仍持有 spool 的进程，以同一 SQLite 文件启动新接收进程。新进程拒绝错误会话和错误 Attempt 的帧头及完整损坏帧，返回原断点，并对第一帧的重发返回相同持久回执。续传完成后，以只读 SQLite 连接逐帧核对内容、顺序、偏移和 SHA-256，并核对源文件字节。
 
 当前验证本地套接字和 SQLite spool，窗口统计覆盖应用持有的帧载荷。跨主机 mTLS / gRPC、真实磁带封存、生产 FDB checkpoint、系统内存压测、网络抖动及双任务反序竞争驱动仍须按 ADR-011、AT-038/039 专项验收。源字节只读，测试不触发介质操作。
+
+
+## 两主机 SSH 转发复验
+
+在发端仓库目录执行。选择身份已验证、可非交互 SSH 登录的授权实验节点。SSH 只转发两端的回环端口。接收进程和 SQLite spool 在节点上新建的专用临时目录，试验后保留 spool 便于取证。
+
+```sh
+target=user@authorized-test-node
+remote=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" 'mktemp -d /var/tmp/cryovault-tcp.XXXXXXXX')
+tar -cf - tests/__init__.py tests/poc_dataplane/tcp_restart.py tests/poc_dataplane/stream.py |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" "cd '$remote' && tar -xmf -"
+python3.11 -m tests.poc_dataplane.tcp_restart_ssh "$target" "$remote"
+```
+
+首次连接的主动断开用真实 TCP 半关闭，接收进程验证退回持久断点后由发端终止。发端再以独立连接读取 node94 spool 并逐字节比较。生产跨节点身份、mTLS/gRPC、FDB 断点及磁带封存仍按 AT-038/039 验收。

@@ -158,8 +158,8 @@ def send_frame(connection, reader, frame):
         require_equal(json.loads(reader.readline()), asdict(Ack(level, frame.seq, end)))
 
 
-def interrupt(path, first, second, prefix):
-    with start_receiver("initial", path) as (process, port):
+def interrupt(path, first, second, prefix, *, launch=start_receiver):
+    with launch("initial", path) as (process, port):
         with connect(port) as (connection, reader):
             send_frame(connection, reader, first)
             connection.sendall(second.encode()[:HEADER.size + PARTIAL_PAYLOAD])
@@ -172,8 +172,8 @@ def interrupt(path, first, second, prefix):
         return process.pid
 
 
-def resume(path, frames, prefix, final):
-    with start_receiver("resumed", path) as (process, port):
+def resume(path, frames, prefix, final, *, launch=start_receiver):
+    with launch("resumed", path) as (process, port):
         second = frames[1]
         for field in (0, 1):
             wrong_binding = list(IDENTITY)
@@ -200,23 +200,26 @@ def resume(path, frames, prefix, final):
         return process.pid
 
 
+def fixture():
+    data = shake_256(b"CryoVault CV-019 TCP resume fixture").digest(sum(FRAME_SIZES))
+    frames = []
+    offset = 0
+    for seq, size in enumerate(FRAME_SIZES):
+        payload = data[offset:offset + size]
+        frames.append(Frame(IDENTITY, seq, offset, payload, sha256(payload).digest()))
+        offset += size
+    prefix = {"checkpoint": [1, len(frames[0].payload)], "sha256": frames[0].digest.hex()}
+    final = {"checkpoint": [len(frames), offset], "sha256": sha256(data).hexdigest()}
+    return data, frames, prefix, final
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix="cryo-tcp-restart-") as root:
         source = Path(root) / "source"
         spool = Path(root) / "spool.db"
-        source.write_bytes(shake_256(b"CryoVault CV-019 TCP resume fixture").digest(sum(FRAME_SIZES)))
-        frames = []
-        whole = sha256()
-        with source.open("rb") as reader:
-            for seq, size in enumerate(FRAME_SIZES):
-                offset = reader.tell()
-                payload = reader.read(size)
-                whole.update(payload)
-                frames.append(Frame(IDENTITY, seq, offset, payload, sha256(payload).digest()))
-
+        data, frames, prefix, final = fixture()
+        source.write_bytes(data)
         first, second, _ = frames
-        prefix = {"checkpoint": [1, len(first.payload)], "sha256": first.digest.hex()}
-        final = {"checkpoint": [len(frames), sum(FRAME_SIZES)], "sha256": whole.hexdigest()}
         old_pid = interrupt(spool, first, second, prefix)
         new_pid = resume(spool, frames, prefix, final)
         if old_pid == new_pid or os.getpid() in (old_pid, new_pid):
