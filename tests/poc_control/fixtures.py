@@ -43,10 +43,10 @@ class Postgres:
 
 
 @contextmanager
-def postgres():
+def postgres(*server_args):
     name = "cryovault-policy-poc-" + secrets.token_hex(8)
     subprocess.run(["podman", "run", "-d", "--rm", "--pull=never", "--network=none",
-                    "--name", name, "--env", "POSTGRES_HOST_AUTH_METHOD=trust", PG_IMAGE],
+                    "--name", name, "--env", "POSTGRES_HOST_AUTH_METHOD=trust", PG_IMAGE, *server_args],
                    check=True, timeout=30, stdout=subprocess.DEVNULL)
     try:
         def ready():

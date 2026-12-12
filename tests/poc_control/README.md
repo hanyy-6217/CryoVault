@@ -59,3 +59,13 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc_control.backup_probe /pa
 ```
 
 测试需要本机缓存的 PostgreSQL 17 镜像与 FDB 7.4.8。结果覆盖基础备份完整性、实际启动、日志范围及生效代次保护。生产 PITR、跨版本迁移、异地恢复和持久只读隔离按其门禁验证。[PostgreSQL 17 备份](https://www.postgresql.org/docs/17/app-pgbasebackup.html) · [PostgreSQL 17 备份核验](https://www.postgresql.org/docs/17/app-pgverifybackup.html)
+
+### 仅正向迁移的时间点恢复
+
+在具备 Podman、缓存 PostgreSQL 17 镜像和 FDB 7.4.8 的开发机执行。
+
+```sh
+LD_LIBRARY_PATH="$release" python3.11 -u -m tests.poc_control.pitr_probe "$release"
+```
+
+探针使用私有、禁外部网络的 PostgreSQL 容器和隔离 FDB。先核验物理基础备份，随后完成新事务并设立命名恢复点，确认该点所需 WAL 不在基础备份中。恢复点后的模拟迁移将带前导零的文本列转为整数并删除另一条记录，生效策略推进到代次 3。缺归档 WAL 的独立副本无法达到目标。提供实际归档 WAL 后，另一个恢复副本在命名点暂停，复验两个原始文本值和代次 2 的配置与 Outbox。恢复副本拒绝普通写入和显式切换读写模式，旧 Outbox 无法覆盖 FDB 上的生效代次。此用例仍需正式环境的发布级迁移、异地 WAL 持久性和恢复审批验证。[PostgreSQL 17 时间点恢复](https://www.postgresql.org/docs/17/continuous-archiving.html)
