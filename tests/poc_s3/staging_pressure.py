@@ -86,13 +86,16 @@ class ChargedFlow(Flow):
         super().__init__(database, work, label, "NO-MEDIA")
         self.budget = budget
 
-    def commit_staged_put(self, reserved, name, data):
+    def stage_put(self, reserved, data):
         self.budget.require("stage", reserved, data=data)
         etag = md5(data, usedforsecurity=False).hexdigest()
         obj = self.object_metadata(reserved, data, etag)
         path = self.work / "budget" / obj["sha256"]
         assert self.checked_bytes(path, obj) == data
-        return self.publish_put(name, obj)
+        return obj
+
+    def commit_staged_put(self, reserved, name, data):
+        return self.publish_put(name, self.stage_put(reserved, data))
 
     def readable_path(self, obj, archive, restore):
         if archive["state"] == "PENDING":
@@ -116,10 +119,12 @@ class PressureHandler(Handler):
         if name is None or query:
             raise S3Error(400, "InvalidRequest")
 
+        self.before_reserve()
         self.reservation = secrets.token_hex(16)
         self.stage_started = False
         self.flow.budget.require("reserve", self.reservation, tenant=signer, size=length)
         try:
+            self.before_upload_body()
             body = self.read_body(length)
             verify_payload(self, body)
             yield signer, body
@@ -127,12 +132,22 @@ class PressureHandler(Handler):
             if not self.stage_started:
                 self.flow.budget.require("cancel", self.reservation)
 
+    def before_reserve(self):
+        pass
+
+    def before_upload_body(self):
+        pass
+
     def dispatch(self, name, query, body):
         if self.command != "PUT":
             return super().dispatch(name, query, body)
-        self.stage_started = True
-        obj = self.flow.commit_staged_put(self.reservation, name, body)
+        obj = self.publish_reserved(name, body)
         self.reply(200, headers={"ETag": '"' + obj["etag"] + '"'})
+
+
+    def publish_reserved(self, name, body):
+        self.stage_started = True
+        return self.flow.commit_staged_put(self.reservation, name, body)
 
 
 def signed_request(endpoint, auth, key, signed_data, transmitted=b""):

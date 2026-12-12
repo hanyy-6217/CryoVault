@@ -159,8 +159,9 @@ class Flow:
         save_exclusive(self.work / "staging" / object_id, data, durable=True)
         return self.publish_put(name, obj)
 
-    def publish_put(self, name, obj):
-        tr = self.transaction()
+    def publish_put(self, name, obj, *, tr=None):
+        if tr is None:
+            tr = self.transaction()
         if tr[self.key("object", name)].value is not None:
             raise S3Error(409, "OperationAborted")
         tr[self.key("object", name)] = encoded(obj)
