@@ -1,0 +1,317 @@
+{
+  "deterministic_cycles": 20,
+  "fdb_version": "7.4.8",
+  "node": "node94",
+  "races": [
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 4655100
+        },
+        "publish": {
+          "commit_version": 4655100
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 0,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "drain",
+        "publish",
+        "takeover"
+      ],
+      "volume": 12
+    },
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 4726381
+        },
+        "publish": {
+          "commit_version": 4726381
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 1,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "takeover",
+        "publish",
+        "drain"
+      ],
+      "volume": 4
+    },
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 4800767
+        },
+        "publish": {
+          "commit_version": 4800767
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 2,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "takeover",
+        "drain",
+        "publish"
+      ],
+      "volume": 1
+    },
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 4872781
+        },
+        "publish": {
+          "commit_version": 4872781
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 3,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "takeover",
+        "publish",
+        "drain"
+      ],
+      "volume": 7
+    },
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 4941760
+        },
+        "publish": {
+          "commit_version": 4941760
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 4,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "drain",
+        "publish",
+        "takeover"
+      ],
+      "volume": 7
+    },
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 5026259
+        },
+        "publish": {
+          "commit_version": 5026259
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 5,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "publish",
+        "takeover",
+        "drain"
+      ],
+      "volume": 8
+    },
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 5098006
+        },
+        "publish": {
+          "commit_version": 5098006
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 6,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "publish",
+        "drain",
+        "takeover"
+      ],
+      "volume": 2
+    },
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 5167000
+        },
+        "publish": {
+          "commit_version": 5167000
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 7,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "drain",
+        "takeover",
+        "publish"
+      ],
+      "volume": 10
+    },
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 5239236
+        },
+        "publish": {
+          "commit_version": 5239236
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 8,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "publish",
+        "drain",
+        "takeover"
+      ],
+      "volume": 7
+    },
+    {
+      "controlled_lead": null,
+      "outcomes": {
+        "drain": {
+          "commit_version": 5315252
+        },
+        "publish": {
+          "commit_version": 5315252
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 9,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "publish",
+        "takeover",
+        "drain"
+      ],
+      "volume": 14
+    },
+    {
+      "controlled_lead": "publish",
+      "outcomes": {
+        "drain": {
+          "commit_version": 5395771
+        },
+        "publish": {
+          "commit_version": 5393151
+        },
+        "takeover": {
+          "error": 1020
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 0,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "drain",
+        "publish",
+        "takeover"
+      ],
+      "volume": 12
+    },
+    {
+      "controlled_lead": "takeover",
+      "outcomes": {
+        "drain": {
+          "commit_version": 5470225
+        },
+        "publish": {
+          "error": 1020
+        },
+        "takeover": {
+          "commit_version": 5467589
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 1,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "takeover",
+        "publish",
+        "drain"
+      ],
+      "volume": 4
+    },
+    {
+      "controlled_lead": "drain",
+      "outcomes": {
+        "drain": {
+          "commit_version": 5717229
+        },
+        "publish": {
+          "error": 1020
+        },
+        "takeover": {
+          "commit_version": 5720168
+        }
+      },
+      "retained_attempt_a_refs": 16,
+      "seed": 2,
+      "simulated_format_intents": 0,
+      "submission_order": [
+        "takeover",
+        "drain",
+        "publish"
+      ],
+      "volume": 1
+    }
+  ],
+  "run_directory": "/var/tmp/cv-p4-seeded.5Zh3MlDU",
+  "simultaneous_commit_counts": {
+    "drain": 10,
+    "publish": 10
+  },
+  "source_sha256": {
+    "tests/poc4/fault_probe.py": "cbd23734c76c708d7ebc0d704c6de783d2308a83b1c731d8bab62a9867eac174",
+    "tests/poc4/fdb_probe.py": "72410130462315d6af242146f595bf933ab6e3075551ff4fe178e02d368a6a9c",
+    "tests/poc4/multivolume_guard_probe.py": "a3049337fb14958f4211b05816d7cf8922e9a0b66393768564ab8dda4e0890bc"
+  },
+  "volume_count": 16
+}

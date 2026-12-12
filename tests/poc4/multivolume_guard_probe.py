@@ -1,18 +1,23 @@
 """P4-07 native publication, drain and device identity races across sixteen volumes."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+from random import Random
+from threading import Barrier, Event
 
 import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fault_probe import PLAN, PREPARING, expected_receipts, prepared_media_publish, seal, try_batch
 from tests.poc4.fdb_probe import (
-    ABANDONED, ACTIVE, DRAINING, PENDING, VOLUMES, Probe, commit, expect_conflict, local_cluster,
+    ABANDONED, ACTIVE, COMMITTED, CONFLICT, DRAINING, PENDING, SEALED, VOLUMES,
+    Probe, commit, expect_conflict, local_cluster,
 )
 
 RUNS = 20
+SEEDED_RUNS = 10
 
 
 def identity(volume):
@@ -158,6 +163,76 @@ def identity_race(probe, target, field):
     return tr.get_committed_version()
 
 
+def seeded_race(db, seed, *, lead=None):
+    randomizer = Random(seed)
+    probe = GuardedBundle(db, f"guard-three-way-{seed:02d}-{lead or 'simultaneous'}")
+    target = randomizer.randrange(VOLUMES)
+    media = identity(target)
+    prepares = {
+        "publish": lambda: prepared_media_publish(probe, b"A", 1),
+        "takeover": probe.prepared_takeover,
+        "drain": lambda: probe.prepare_drain(target, media),
+    }
+    order = list(prepares)
+    randomizer.shuffle(order)
+    ready = Barrier(len(order), timeout=5)
+    lead_finished = Event()
+
+    def contender(name):
+        try:
+            tr = prepares[name]()
+            assert tr is not None
+        except BaseException:
+            ready.abort()
+            raise
+        ready.wait()
+        if lead is not None and name != lead:
+            assert lead_finished.wait(5)
+        try:
+            commit(tr)
+        except fdb.FDBError as error:
+            assert error.code == CONFLICT
+            return {"error": error.code}
+        finally:
+            if name == lead:
+                lead_finished.set()
+        return {"commit_version": tr.get_committed_version()}
+
+    with ThreadPoolExecutor(max_workers=len(order)) as workers:
+        outcomes = dict(zip(order, workers.map(contender, order), strict=True))
+
+    published = "commit_version" in outcomes["publish"]
+    changed_attempt = "commit_version" in outcomes["takeover"]
+    drained = "commit_version" in outcomes["drain"]
+    assert not (published and changed_attempt)
+    if lead is not None:
+        assert "commit_version" in outcomes[lead]
+    if published:
+        expected = COMMITTED, b"A", 1
+        assert probe.db[probe.key("bnd", b"A")] == COMMITTED
+    elif changed_attempt:
+        expected = PENDING, b"B", 2
+        assert probe.db[probe.key("bnd", b"A")] == ABANDONED
+        assert probe.db[probe.key("bnd", b"B")] == SEALED
+    else:
+        assert drained
+        expected = PENDING, b"A", 1
+        assert probe.db[probe.key("bnd", b"A")] == SEALED
+    assert tuples.unpack(probe.db[probe.key("archive")]) == expected
+    assert [event.value for event in probe.events()] == ([b"A"] if published else [])
+    assert probe.references() == [b"media-01"] * VOLUMES
+    for volume in probe.volumes:
+        assert probe.db[probe.key("vol_ref", volume, b"B")] == (b"media-01" if changed_attempt else None)
+        assert probe.db[probe.key("guard", volume)] == (DRAINING if drained and volume == target else ACTIVE)
+    probe.db[probe.key("worker-isolation", target)] = media
+    assert probe.prepare_format_intent(target, media) is None
+    assert not probe.intents()
+    print(json.dumps({"seed": seed, "volume": target, "submission_order": order, "controlled_lead": lead,
+                      "outcomes": outcomes,
+                      "retained_attempt_a_refs": VOLUMES, "simulated_format_intents": 0},
+                     sort_keys=True), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
@@ -177,6 +252,10 @@ def main():
                               "published_version": p, "post_publish_drain_version": pd,
                               "drain_first_version": d, "format_intent_version": intent,
                               "identity_update_version": update}, sort_keys=True), flush=True)
+        for seed in range(SEEDED_RUNS):
+            seeded_race(db, seed)
+        for seed, lead in enumerate(("publish", "takeover", "drain")):
+            seeded_race(db, seed, lead=lead)
 
 
 if __name__ == "__main__":

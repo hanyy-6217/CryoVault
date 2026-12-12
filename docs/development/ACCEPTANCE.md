@@ -361,3 +361,5 @@
 - **P4‑14 / AT‑051 目标重建子场景。** 开发机和 node94 各用三个隔离 FDB 7.4.8 实例复验。`python3.11 -u -m tests.poc_recovery.fdb_watermark_probe "$release"` 同时核对重连、原生未知结果和目标代次切换。node94 的两个旧代次事务均返回原生 `1020`，旧实例仍可读取相同摘要但其回执无法推进源水位。补齐新目标清单后只裁剪两条源事件、三份清单页，后续范围仍完整。落后于源裁剪水位的检查点拒绝准入。试验以夹具提供目标身份与受验证检查点，实际两站点重建及全损 RPO/RTO 待专项验收。[实测证据](evidence/node94-p4-dr-target-rebuild-20261213.json)
 
 - **CV‑002 / AT‑029 安装重试。** 开发机和 node94 使用两份真实 Worker 开发包完成回归。登记重命名与指针重命名之后、父目录同步之前分别终止 Python 进程。重试分别对 `releases` 与安装根调用真实 `fsync`，原包目录和指针的 inode 保持一致。开发机反向复验独立复现旧实现的两处同步遗漏。验证范围为进程中断，主机掉电及生产迁移仍待验收。[node94 证据](evidence/node94-worker-install-retry-20261213.json) · [复现](../../scripts/release/README.md#预检分批安装和回滚)
+
+- **P4‑07 十六卷三方竞争。** 开发机和 node94 各通过十轮种子并发、三轮受控领先与二十轮原发布及排空回归。双方的同时提交样本中，发布与排空均提交，Attempt 接管返回原生 `1020`。受控对照中，接管或排空先提交均使已准备的旧发布返回 `1020`。十三轮三方竞争均保留十六个原 Attempt 卷引用，零模拟格式化意图。仅执行隔离 FDB 事务。[逐轮证据](evidence/node94-p4-seeded-guard-20261213.json) · [复现](../../tests/poc4/README-concurrent-publication.md#p4-07-十六卷发布与排空)
