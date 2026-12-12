@@ -1,0 +1,29 @@
+{
+  "acceptance": [
+    "C07",
+    "CV-020",
+    "AT-040"
+  ],
+  "environment": "node94, disposable loopback etcd 3.6.17 and FoundationDB 7.4.8, signed S3, durable local Go Staging budget",
+  "source_commit": "ab27ae315df7c968e2582ff99b1bfecf3f5dac37",
+  "source_sha256": {
+    "tests/poc_s3/drain_upload_probe.py": "14b181a63bcbcbe5108f0a496242c6d1f144919efb53691f6906649a584729bf",
+    "tests/poc_s3/staging_pressure.py": "b4ba9761923dc2ca43c447724515a55bffb7ce26b705b200b6ea37972aedbcfd",
+    "tests/poc_s3/s3_flow.py": "5ea28503cf9ad68d683b5259fd29c8009589a00953fec11e2a021dbfff6d3c0d"
+  },
+  "run_directory": "/var/tmp/cv-drain-upload-current.dcNLRpWB",
+  "started_at_utc": "2026-12-12T22:32:34Z",
+  "finished_at_utc": "2026-12-12T22:32:43Z",
+  "command": "python3.11 -u -m tests.poc_s3.drain_upload_probe \"$release\" /var/tmp/cv-drain-upload.wHzwC0Z1/budget-bridge \"$etcd\"",
+  "budget_bridge_sha256": "e5aede00dff3b047f4fccba51f1c5d688ab6791900a848945c4151465691d30f",
+  "log_sha256": "9282946c7467dc1d7a2345d10eb7b7cdc81d68b03237d727ac0450a64b093380",
+  "related_regression": {
+    "run_directory": "/var/tmp/cv-drain-upload.wHzwC0Z1",
+    "pressure.log": "5a7cdcd7672c5b8c7e8a0aa44e7411e22715e02c327478e68721670e3858fbad",
+    "restore.log": "e308585a9b856519ad18a0fbbb8f9ffd6868b86ba90206b9187f898ddab52fb0"
+  },
+  "exit_code": 0,
+  "native_mirror_conflict": 1020,
+  "recovery_reserved_bytes": 20,
+  "physical_media_used": false
+}
