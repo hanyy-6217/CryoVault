@@ -1,0 +1,33 @@
+{
+  "acceptance": [
+    "C07",
+    "CV-020",
+    "AT-042",
+    "AT-043"
+  ],
+  "environment": "node94, isolated etcd 3.6.17, FoundationDB 7.4.8 and C++ simulator Workers",
+  "source_commit": "715243b7af03d412f6944151457d05877fc2297e",
+  "run_directory": "/var/tmp/cv-registered-recovery.pqTuPWI0",
+  "started_at_utc": "2026-12-12T23:38:31Z",
+  "finished_at_utc": "2026-12-12T23:38:52Z",
+  "sha256": {
+    "cv-registered-recovery-worker.test": "d002876b405b3a0c2319ba36658ac250eca3b8a1fa4f1dc31508f2defbdd7107",
+    "cv-registered-recovery-safety.test": "7b5977e3df13ee04f98ba8e3530d328b2d9fdf69908f353d0d7a189ac395e9c7",
+    "authority.log": "1ce862b3efcbaca8ec76e11e9cf67a6da9465da0854a0b537429f35026436396",
+    "worker.log": "3d04dd42dec77e42fed935efa202fab9f94aca4fcaece0fd8f6049edf2baf4c5"
+  },
+  "exit_codes": [
+    0,
+    0
+  ],
+  "observed": {
+    "missing_signer_registry_rejected": true,
+    "registry_aba_authorization_rejected": true,
+    "registry_aba_application_rejected": true,
+    "old_permit_stayed_unusable": true,
+    "current_permit_advanced_authority_and_mirror": true,
+    "old_worker_stayed_closed": true,
+    "replacement_requires_registration": true
+  },
+  "physical_media_used": false
+}
