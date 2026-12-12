@@ -3,21 +3,26 @@
 import argparse
 from collections import Counter
 from contextlib import nullcontext
-from hashlib import shake_256
+from hashlib import sha256, shake_256
+from itertools import product
 import json
 from pathlib import Path
 from stat import S_ISREG
 import time
 
 import fdb
+import fdb.tuple as tuples
 
-from tests.poc3.capacity_probe import BATCH_SIZE, metadata
+from tests.poc3.capacity_probe import (
+    BATCH_SIZE, CHUNK_VALUES, CURRENT_VALUE, PREFIX, VERSION_VALUES, metadata,
+)
 from tests.poc3.fdb_ha_probe import get_status
 from tests.poc4.fdb_probe import commit, local_cluster
 
 
 WINDOW_SAMPLES = 3
 PHYSICAL_INTERVAL = 0.25
+VERIFY_PAGE_SIZE = 1000
 CHURN_FAMILIES = frozenset(("event", "idempotency", "q_arc", "q_rep"))
 STORAGE_FILES = ("storage_db", "storage_wal")
 TLOG_FILES = ("tlog_db", "tlog_wal", "tlog_queue")
@@ -160,6 +165,47 @@ def verify_spread(db, count, versions, chunks, churned):
     return checked
 
 
+def expected_rows(count, versions, chunks):
+    schema = (
+        [(family, size, (range(count), range(versions))) for family, size in VERSION_VALUES]
+        + [(family, size, (range(count), range(versions), range(chunks))) for family, size in CHUNK_VALUES]
+        + [(CURRENT_VALUE[0], CURRENT_VALUE[1], (range(count),))]
+    )
+    for family, size, indices in sorted(schema):
+        for suffix in product(*indices):
+            key = tuples.pack(PREFIX + (family,) + suffix)
+            yield key, stored_value(family, key, shake_256(key).digest(size), True)
+
+
+def verify_full(db, count, versions, chunks, seconds):
+    # The isolated fixture has no writers during this pass. Use short read
+    # transactions rather than pinning a version beyond FDB's MVCC lifetime.
+    bounds = tuples.range(PREFIX)
+    cursor = bounds.start
+    expected = expected_rows(count, versions, chunks)
+    checked = encoded = 0
+    digest = sha256()
+    start = time.monotonic()
+    while True:
+        if time.monotonic() - start >= seconds:
+            raise TimeoutError("full metadata readback exceeded its bounded read time")
+        tr = db.create_transaction()
+        tr.options.set_timeout(4000)
+        rows = list(tr.get_range(cursor, bounds.stop, limit=VERIFY_PAGE_SIZE))
+        if not rows:
+            assert next(expected, None) is None, "metadata scan ended before all expected rows"
+            return {"keys": checked, "encoded_bytes": encoded, "seconds": time.monotonic() - start,
+                    "content_sha256": digest.hexdigest()}
+        for row in rows:
+            assert next(expected, None) == (row.key, row.value), f"metadata mismatch at ordered row {checked}"
+            for field in (row.key, row.value):
+                digest.update(len(field).to_bytes(4, "big"))
+                digest.update(field)
+            checked += 1
+            encoded += len(row.key) + len(row.value)
+        cursor = fdb.KeySelector.first_greater_than(rows[-1].key)
+
+
 def record(emit, phase, count, profile, base, live_keys, live_bytes, work, checked, args, samples, settled):
     latest = samples[-1]
     allocations = latest["allocated"]
@@ -213,6 +259,11 @@ def calibrate(release, profile, args, emit):
             phase_complete = record(emit, label, count, profile, baseline, keys, encoded, metrics, checked,
                                     args, samples, steady)
             complete = complete and phase_complete
+        if args.full_readback:
+            verified = verify_full(db, current_count, versions, chunks, args.verify_seconds)
+            assert (verified["keys"], verified["encoded_bytes"]) == (keys.total(), encoded.total())
+            emit({"phase": "full_readback", "objects": current_count, "versions": versions,
+                  "chunks": chunks, **verified})
         return complete
 
 
@@ -230,19 +281,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
     parser.add_argument("--objects", type=int, nargs="+", default=[1024, 4096],
-                        help="increasing cumulative object counts (up to 20,000)")
+                        help="increasing cumulative object counts (up to 100,000)")
     parser.add_argument("--profile", type=parse_profile, action="append", help="repeat for multiple version/Chunk profiles")
     parser.add_argument("--report", type=Path, help="exclusive JSON Lines report path")
     parser.add_argument("--sample-seconds", type=float, default=2)
     parser.add_argument("--settle-seconds", type=int, default=30)
     parser.add_argument("--write-seconds", type=int, default=90)
+    parser.add_argument("--full-readback", action="store_true", help="verify every key and value after the rewrite")
+    parser.add_argument("--verify-seconds", type=int, default=180)
     parser.add_argument("--tolerance-bytes", type=int, default=256 * 1024)
     args = parser.parse_args()
     if (not __debug__ or not 2 <= len(args.objects) <= 5 or args.objects != sorted(set(args.objects))
-            or not 1 <= args.objects[0] <= args.objects[-1] <= 20000
+            or not 1 <= args.objects[0] <= args.objects[-1] <= 100000
             or not 0.5 <= args.sample_seconds <= 10
             or not 2 * args.sample_seconds < args.settle_seconds <= 120
-            or not 1 <= args.write_seconds <= 180 or not 0 <= args.tolerance_bytes <= 1048576):
+            or not 1 <= args.write_seconds <= 600 or not 1 <= args.verify_seconds <= 600
+            or not 0 <= args.tolerance_bytes <= 1048576):
         parser.error("expected assertions and bounded workloads, timing and tolerance")
     profiles = args.profile or [(1, 1), (1, 4), (3, 4)]
     if not 1 <= len(profiles) <= 4 or len(set(profiles)) != len(profiles):
@@ -253,6 +307,11 @@ def main():
             if log:
                 log.write(json.dumps(record, sort_keys=True) + "\n")
                 log.flush()
+            if record["phase"] == "full_readback":
+                print(f"full_readback {record['versions']}x{record['chunks']} objects={record['objects']} "
+                      f"keys={record['keys']} encoded={record['encoded_bytes']} "
+                      f"seconds={record['seconds']:.3f} sha256={record['content_sha256']}", flush=True)
+                return
             print(f"phase={record['phase']} {record['versions']}x{record['chunks']} "
                   f"objects={record['objects']} keys={record['live_keys']} encoded={record['live_encoded_bytes']} "
                   f"storage_steady={record['storage_steady_window']} tlog_steady={record['tlog_steady_window']} "

@@ -17,6 +17,11 @@ PREFIX = ("cryovault-capacity-poc",)
 BATCH_SIZE = 40
 READ_SAMPLES = 200
 LIST_PAGE_SIZE = 100
+VERSION_VALUES = (("ns_ver", 72), ("version", 144), ("rep", 112), ("bnd_obj", 64),
+                  ("placement_ref", 40), ("slot", 40), ("idempotency", 80), ("event", 128),
+                  ("q_arc", 48), ("q_rep", 48))
+CHUNK_VALUES = (("chk", 80), ("t_idx", 48))
+CURRENT_VALUE = ("ns_cur", 32)
 
 
 def allocated_bytes(path):
@@ -34,15 +39,14 @@ def allocated_bytes(path):
 
 def metadata(object_id, versions, chunks):
     for version in range(versions):
-        spaces = [("ns_ver", 72), ("version", 144), ("rep", 112), ("bnd_obj", 64),
-                  ("placement_ref", 40), ("slot", 40), ("idempotency", 80), ("event", 128),
-                  ("q_arc", 48), ("q_rep", 48)]
-        keys = [(kind, tuples.pack(PREFIX + (kind, object_id, version)), size) for kind, size in spaces]
+        keys = [(kind, tuples.pack(PREFIX + (kind, object_id, version)), size)
+                for kind, size in VERSION_VALUES]
         for chunk in range(chunks):
             keys.extend((kind, tuples.pack(PREFIX + (kind, object_id, version, chunk)), size)
-                        for kind, size in (("chk", 80), ("t_idx", 48)))
+                        for kind, size in CHUNK_VALUES)
         if version == versions - 1:
-            keys.append(("ns_cur", tuples.pack(PREFIX + ("ns_cur", object_id)), 32))
+            kind, size = CURRENT_VALUE
+            keys.append((kind, tuples.pack(PREFIX + (kind, object_id)), size))
         for family, key, size in keys:
             yield family, key, shake_256(key).digest(size)
 
