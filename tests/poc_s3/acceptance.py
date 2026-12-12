@@ -3,6 +3,7 @@
 import argparse
 import base64
 from contextlib import closing, nullcontext
+from datetime import timedelta
 import hashlib
 import os
 from pathlib import Path
@@ -40,6 +41,18 @@ def expect_error(code, call):
         raise AssertionError(f"expected S3 error {code}")
 
 
+def expect_status(status, call):
+    try:
+        call()
+    except ClientError as error:
+        metadata = error.response["ResponseMetadata"]
+        assert metadata["HTTPStatusCode"] == status, error
+        if status == 304:
+            assert "content-length" not in metadata["HTTPHeaders"]
+        return metadata["HTTPHeaders"]
+    raise AssertionError(f"expected HTTP status {status}")
+
+
 def check_ranges(client, request, data):
     for value, first, last in (("bytes=0-63", 0, min(63, len(data) - 1)),
                                ("bytes=-16", max(0, len(data) - 16), len(data) - 1),
@@ -51,6 +64,46 @@ def check_ranges(client, request, data):
             assert body.read() == data[first:last + 1]
     for value in (f"bytes={len(data)}-", "bytes=-0", "bytes=3-0", "bytes=0-0,2-2"):
         expect_error("InvalidRange", lambda: client.get_object(**request, Range=value))
+
+
+def check_conditional_reads(client, request, data, metadata, *, cold=False):
+    tag = metadata["ETag"]
+    updated = metadata["LastModified"]
+    earlier = updated - timedelta(seconds=1)
+    different = '"different"'
+    unsatisfied = f"bytes={len(data)}-"
+    head = client.head_object
+    get = client.get_object
+
+    for read in (head,) if cold else (head, get):
+        # Failure/not-modified precedes evaluation of an invalid byte range.
+        headers = expect_status(304, lambda: read(**request, IfNoneMatch=f"W/{tag}", Range=unsatisfied))
+        assert headers["etag"] == tag
+        expect_status(304, lambda: read(**request, IfModifiedSince=updated))
+        expect_status(304, lambda: read(**request, IfNoneMatch=tag, IfModifiedSince=earlier))
+        expect_status(412, lambda: read(**request, IfMatch=f"W/{tag}", Range=unsatisfied))
+        expect_status(412, lambda: read(**request, IfUnmodifiedSince=earlier))
+
+    if cold:
+        expect_error("InvalidObjectState", lambda: get(**request, IfNoneMatch=tag, Range="bytes=0-0"))
+        expect_error("InvalidObjectState", lambda: get(**request, IfMatch=different, Range=unsatisfied))
+        assert head(**request, IfMatch=tag)["StorageClass"] == "GLACIER"
+        return
+
+    response = get(**request, IfMatch=f"{different}, {tag}", IfUnmodifiedSince=earlier, Range="bytes=0-0")
+    assert response["ResponseMetadata"]["HTTPStatusCode"] == 206
+    assert response["ContentRange"] == f"bytes 0-0/{len(data)}"
+    assert response["ETag"] == tag and response["LastModified"] == updated
+    with response["Body"] as body:
+        assert body.read() == data[:1]
+    response = get(**request, IfNoneMatch=different, IfModifiedSince=updated, Range="bytes=-1")
+    assert response["ResponseMetadata"]["HTTPStatusCode"] == 206
+    with response["Body"] as body:
+        assert body.read() == data[-1:]
+    response = head(**request, IfMatch="*", Range="bytes=0-0")
+    assert response["ResponseMetadata"]["HTTPStatusCode"] == 200
+    assert response["ContentLength"] == 1 and "ContentRange" not in response
+    expect_status(416, lambda: head(**request, IfMatch=tag, Range=unsatisfied))
 
 
 def verify(db, work, tape, size):
@@ -73,23 +126,27 @@ def verify(db, work, tape, size):
         ))
         assert s3.put_object(**request, Body=data, ChecksumSHA256=base64.b64encode(digest.digest()).decode())[
             "ResponseMetadata"]["HTTPStatusCode"] == 200
-        assert s3.head_object(**request)["ContentLength"] == len(data)
+        metadata = s3.head_object(**request)
+        assert metadata["ContentLength"] == len(data)
         with s3.get_object(**request)["Body"] as body:
             assert hashlib.sha256(body.read()).digest() == digest.digest()
         check_ranges(s3, request, data)
+        check_conditional_reads(s3, request, data, metadata)
         print("Signed PutObject, HeadObject, staging GetObject and negative checks passed", flush=True)
 
         with tape.mounted(read_only=False) if tape else nullcontext(simulated_media) as target:
             flow.archive(request["Key"], target, tape.sync if tape else lambda: None)
             flow.archive(request["Key"], target, tape.sync if tape else lambda: None)
             assert len(flow.archive_events()) == 1
-        assert s3.head_object(**request)["StorageClass"] == "GLACIER"
+        cold = s3.head_object(**request)
+        assert cold["StorageClass"] == "GLACIER" and cold["LastModified"] == metadata["LastModified"]
         expect_error("InvalidObjectState", lambda: s3.get_object(**request))
         expect_error("InvalidObjectState", lambda: s3.get_object(**request, Range="bytes=0-0"))
         obj, archive, _ = flow.state(request["Key"])
         assert archive["state"] == "COMMITTED"
         (work / "staging" / obj["id"]).unlink()
         assert not list((work / "staging").iterdir())
+        check_conditional_reads(s3, request, data, metadata, cold=True)
 
     # Recreate the gateway with the committed FDB state, without a hot object.
     now = time.time()
@@ -120,10 +177,12 @@ def verify(db, work, tape, size):
             assert downloaded == data
             assert hashlib.sha256(downloaded).digest() == digest.digest()
             check_ranges(s3, request, data)
+            check_conditional_reads(s3, request, data, metadata)
             now += 86400
             assert "Restore" not in s3.head_object(**request)
             expect_error("InvalidObjectState", lambda: s3.get_object(**request, Range="bytes=0-0"))
-            print("Signed Range checks and recall expiry passed", flush=True)
+            expect_error("InvalidObjectState", lambda: s3.get_object(**request, IfNoneMatch=metadata["ETag"]))
+            print("Signed Range, ETag/date conditions, cold HEAD, and recall expiry passed", flush=True)
             print(f"Signed RestoreObject → GetObject: {len(data)} bytes, SHA-256 {digest.hexdigest()}", flush=True)
             print(f"Committed tape object: {archive['name']}", flush=True)
 

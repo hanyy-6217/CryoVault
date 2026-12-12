@@ -104,7 +104,7 @@ class Multipart(Flow):
             piece_digests.extend(bytes.fromhex(actual))
         object_id = secrets.token_hex(16)
         digest = f"{etag(piece_digests)}-{len(selected)}"
-        obj = {"id": object_id, "size": len(data), "etag": digest, "sha256": sha256(data)}
+        obj = self.object_metadata(object_id, data, digest)
         save_exclusive(self.work / "staging" / object_id, data, durable=True)
         tr[self.key("object", name)] = encoded(obj)
         tr[self.key("archive", object_id)] = encoded({"state": "PENDING"})

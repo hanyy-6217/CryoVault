@@ -26,6 +26,8 @@ import fdb.tuple as tuples
 BUCKET = "cryovault-acceptance"
 REGION = "us-east-1"
 MAX_DATA = 32 * 1024 * 1024
+ETAG = r'(?:W/)?"[\x21\x23-\x7e\x80-\xff]*"'
+ETAG_LIST = re.compile(f"{ETAG}(?:[ \t]*,[ \t]*{ETAG})*")
 
 
 def sha256(data):
@@ -83,8 +85,8 @@ class Flow:
     def put(self, name, data):
         # The test namespace is write-once. Concurrent requests have distinct local paths.
         object_id = secrets.token_hex(16)
-        obj = {"id": object_id, "size": len(data), "sha256": sha256(data),
-               "etag": hashlib.md5(data, usedforsecurity=False).hexdigest()}
+        etag = hashlib.md5(data, usedforsecurity=False).hexdigest()
+        obj = self.object_metadata(object_id, data, etag)
         save_exclusive(self.work / "staging" / object_id, data, durable=True)
         tr = self.transaction()
         if tr[self.key("object", name)].value is not None:
@@ -93,6 +95,10 @@ class Flow:
         tr[self.key("archive", object_id)] = encoded({"state": "PENDING"})
         tr.commit().wait()
         return obj
+
+    def object_metadata(self, object_id, data, etag):
+        return {"id": object_id, "size": len(data), "sha256": sha256(data),
+                "etag": etag, "modified": int(self.clock())}
 
     def read_version(self, tr, name):
         data = tr[self.key("object", name)].value
@@ -176,11 +182,14 @@ class Flow:
 
     def get(self, name):
         obj, archive, restore = self.state(name)
+        return obj, self.checked_bytes(self.readable_path(obj, archive, restore), obj)
+
+    def readable_path(self, obj, archive, restore):
         if archive["state"] != "COMMITTED":
-            return obj, self.checked_bytes(self.work / "staging" / obj["id"], obj)
+            return self.work / "staging" / obj["id"]
         if restore["state"] != "READY":
             raise S3Error(403, "InvalidObjectState")
-        return obj, self.checked_bytes(self.work / "restore" / restore["id"], obj)
+        return self.work / "restore" / restore["id"]
 
     def request_restore(self, name, days):
         tr = self.transaction()
@@ -282,6 +291,47 @@ def requested_range(header, size):
     return start, end
 
 
+def matches_etag(values, etag, *, weak=False):
+    raw = ",".join(values).strip()
+    if raw == "*":
+        return True
+    if ETAG_LIST.fullmatch(raw) is None:
+        raise S3Error(400, "InvalidArgument")
+    return any((tag.removeprefix("W/") if weak else tag) == etag for tag in re.findall(ETAG, raw))
+
+
+def date_condition(headers, name):
+    values = headers.get_all(name, [])
+    if len(values) != 1:
+        return None
+    try:
+        timestamp = email.utils.parsedate_to_datetime(values[0])
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=datetime.timezone.utc)
+        return int(timestamp.timestamp())
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def read_preconditions(headers, etag, modified):
+    matches = headers.get_all("If-Match", [])
+    if matches:
+        if not matches_etag(matches, etag):
+            raise S3Error(412, "PreconditionFailed")
+    elif modified is not None:
+        cutoff = date_condition(headers, "If-Unmodified-Since")
+        if cutoff is not None and modified > cutoff:
+            raise S3Error(412, "PreconditionFailed")
+
+    none_matches = headers.get_all("If-None-Match", [])
+    if none_matches:
+        return not matches_etag(none_matches, etag, weak=True)
+    if modified is None:
+        return True
+    cutoff = date_condition(headers, "If-Modified-Since")
+    return cutoff is None or modified > cutoff
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         return
@@ -290,10 +340,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         for name, value in (headers or {}).items():
             self.send_header(name, value)
-        if self.command != "HEAD":
+        send_body = self.command != "HEAD" and status != 304
+        if send_body:
             self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if self.command != "HEAD":
+        if send_body:
             self.wfile.write(body)
 
     def serve(self):
@@ -329,6 +380,47 @@ class Handler(BaseHTTPRequestHandler):
     def dispatch_bucket(self, query, body):
         raise S3Error(405, "MethodNotAllowed")
 
+    def read_object(self, name):
+        flow = self.server.flow
+        obj, archive, restore = flow.state(name)
+        head = self.command == "HEAD"
+        # A cold GET is ineligible to return a representation before applying
+        # validators. HEAD uses metadata alone, including on archived objects.
+        path = None if head else flow.readable_path(obj, archive, restore)
+        etag = '"' + obj["etag"] + '"'
+        modified = obj.get("modified")
+        headers = {"ETag": etag}
+        if modified is not None:
+            headers["Last-Modified"] = email.utils.formatdate(modified, usegmt=True)
+        if not read_preconditions(self.headers, etag, modified):
+            self.reply(304, headers=headers)
+            return
+
+        headers["Accept-Ranges"] = "bytes"
+        if archive["state"] == "COMMITTED":
+            headers["x-amz-storage-class"] = "GLACIER"
+            if restore["state"] == "RUNNING":
+                headers["x-amz-restore"] = 'ongoing-request="true"'
+            elif restore["state"] == "READY":
+                expires = email.utils.formatdate(restore["expires"], usegmt=True)
+                headers["x-amz-restore"] = f'ongoing-request="false", expiry-date="{expires}"'
+        ranges = self.headers.get_all("Range", [])
+        if len(ranges) > 1:
+            raise S3Error(416, "InvalidRange")
+        bounds = requested_range(ranges[0], obj["size"]) if ranges else None
+        if head:
+            length = bounds[1] - bounds[0] + 1 if bounds else obj["size"]
+            headers["Content-Length"] = str(length)
+            self.reply(200, headers=headers)
+            return
+        data = flow.checked_bytes(path, obj)
+        if bounds:
+            first, last = bounds
+            headers["Content-Range"] = f"bytes {first}-{last}/{obj['size']}"
+            self.reply(206, data[first:last + 1], headers)
+        else:
+            self.reply(200, data, headers)
+
     def dispatch(self, name, query, body):
         flow = self.server.flow
         if self.command == "POST" and query in ("restore", "restore="):
@@ -345,29 +437,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "PUT":
             obj = flow.put(name, body)
             self.reply(200, headers={"ETag": '"' + obj["etag"] + '"'})
-        elif self.command == "GET":
-            obj, data = flow.get(name)
-            headers = {"ETag": '"' + obj["etag"] + '"', "Accept-Ranges": "bytes"}
-            ranges = self.headers.get_all("Range", [])
-            if len(ranges) > 1:
-                raise S3Error(416, "InvalidRange")
-            if ranges:
-                first, last = requested_range(ranges[0], len(data))
-                headers["Content-Range"] = f"bytes {first}-{last}/{len(data)}"
-                self.reply(206, data[first:last + 1], headers)
-            else:
-                self.reply(200, data, headers)
-        elif self.command == "HEAD":
-            obj, archive, restore = flow.state(name)
-            headers = {"ETag": '"' + obj["etag"] + '"', "Content-Length": str(obj["size"])}
-            if archive["state"] == "COMMITTED":
-                headers["x-amz-storage-class"] = "GLACIER"
-                if restore["state"] == "RUNNING":
-                    headers["x-amz-restore"] = 'ongoing-request="true"'
-                elif restore["state"] == "READY":
-                    expires = email.utils.formatdate(restore["expires"], usegmt=True)
-                    headers["x-amz-restore"] = f'ongoing-request="false", expiry-date="{expires}"'
-            self.reply(200, headers=headers)
+        elif self.command in ("GET", "HEAD"):
+            self.read_object(name)
         else:
             raise S3Error(405, "MethodNotAllowed")
 
