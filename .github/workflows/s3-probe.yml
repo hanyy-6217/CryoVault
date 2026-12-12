@@ -104,6 +104,7 @@ jobs:
           python -u -m tests.poc4.signed_overwrite_probe "$dir"
           python -u -m tests.poc4.paged_gc_probe "$dir"
           python -u -m tests.poc4.multivolume_gc_probe "$dir"
+          python -u -m tests.poc4.multivolume_guard_probe "$dir"
       - name: Version deletion and disaster recovery proofs
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
