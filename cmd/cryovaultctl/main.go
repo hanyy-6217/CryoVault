@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 	"cryovault/internal/workerclient"
 )
 
-const usage = "Usage: cryovaultctl drive list | cryovaultctl inventory [--tape-socket PATH --changer-socket PATH]"
+const usage = "Usage: cryovaultctl drive list | cryovaultctl inventory [--tape-socket PATH --changer-socket PATH] | cryovaultctl topology reconcile < topology.json"
 
 func main() {
 	args := os.Args[1:]
@@ -26,6 +27,8 @@ func main() {
 	switch {
 	case len(args) == 2 && args[0] == "drive" && args[1] == "list":
 		result, err = resource.DiscoverTapeDrives("/sys")
+	case len(args) == 2 && args[0] == "topology" && args[1] == "reconcile":
+		result, err = reconcileTopology(os.Stdin)
 	case len(args) >= 1 && args[0] == "inventory":
 		result, err = inventory(args[1:])
 		if errors.Is(err, flag.ErrHelp) {
@@ -36,13 +39,13 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "cryovaultctl: discover devices: %v\n", err)
+		fmt.Fprintf(os.Stderr, "cryovaultctl: %v\n", err)
 		os.Exit(1)
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(result); err != nil {
-		fmt.Fprintf(os.Stderr, "cryovaultctl: write inventory: %v\n", err)
+		fmt.Fprintf(os.Stderr, "cryovaultctl: write output: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -63,4 +66,18 @@ func inventory(args []string) (resource.Inventory, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return workerclient.Discover(ctx, *tape, *changer)
+}
+
+func reconcileTopology(reader io.Reader) ([]resource.TopologyChange, error) {
+	decoder := json.NewDecoder(reader)
+	decoder.DisallowUnknownFields()
+	var input resource.TopologyInput
+	if err := decoder.Decode(&input); err != nil {
+		return nil, fmt.Errorf("read topology: %w", err)
+	}
+	var trailing json.RawMessage
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return nil, fmt.Errorf("expected a single topology document")
+	}
+	return resource.ReconcileTopology(input)
 }
