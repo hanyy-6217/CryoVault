@@ -1,6 +1,7 @@
 """Plan, emit and verify a bounded synthetic archive/recall corpus in the lab."""
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -92,22 +93,31 @@ def read_digest(reader, key, length):
 
 
 def verify(corpus, command):
-    aggregate = hashlib.sha256(b"cryovault-at007-v1-readback:" + bytes.fromhex(corpus.identity))
-    verified_bytes = 0
-    verified_objects = 0
-    for ordinal in range(corpus.count):
-        key, length = corpus.key(ordinal), corpus.length(ordinal)
+    @contextmanager
+    def open_readback(key):
         with subprocess.Popen([*command, key], stdout=subprocess.PIPE) as fetch:
             try:
-                received, digest = read_digest(fetch.stdout, key, length)
+                yield fetch.stdout
                 status = fetch.wait()
                 if status != 0:
                     raise ValueError(f"{key}: readback command exited {status}")
             finally:
                 if fetch.poll() is None:
                     fetch.kill()
-        if digest != corpus.expected_digest(ordinal):
-            raise ValueError(f"{key}: readback SHA-256 mismatch")
+
+    return verify_readbacks(corpus, open_readback)
+
+
+def verify_readbacks(corpus, open_readback):
+    aggregate = hashlib.sha256(b"cryovault-at007-v1-readback:" + bytes.fromhex(corpus.identity))
+    verified_bytes = 0
+    verified_objects = 0
+    for ordinal in range(corpus.count):
+        key, length = corpus.key(ordinal), corpus.length(ordinal)
+        with open_readback(key) as reader:
+            received, digest = read_digest(reader, key, length)
+            if digest != corpus.expected_digest(ordinal):
+                raise ValueError(f"{key}: readback SHA-256 mismatch")
         aggregate.update(received.to_bytes(8, "big") + digest)
         verified_bytes += received
         verified_objects += 1

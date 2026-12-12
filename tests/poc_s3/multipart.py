@@ -4,11 +4,14 @@ import argparse
 import base64
 from contextlib import closing
 from hashlib import md5
+import hashlib
 import json
 import os
 from pathlib import Path
 import secrets
 import tempfile
+import time
+from unittest.mock import patch
 from urllib.parse import parse_qs, quote
 from xml.etree import ElementTree as ET
 
@@ -18,7 +21,7 @@ import fdb.tuple as tuples
 from tests.poc4.fdb_probe import local_cluster
 from tests.poc_s3.acceptance import expect_error, sdk
 from tests.poc_s3.s3_flow import (BUCKET, MAX_DATA, Flow, Handler, S3Error, encoded,
-                                  gateway, save_exclusive, sha256)
+                                  gateway, save_exclusive, sha256, sync_directory, verified_stream)
 
 MIN_PART = 5 * 1024 * 1024
 MAX_PARTS = 16
@@ -29,8 +32,10 @@ def etag(data):
 
 
 class Multipart(Flow):
-    def __init__(self, db, work):
+    def __init__(self, db, work, *, object_limit=MAX_DATA, part_limit=MAX_PARTS):
         super().__init__(db, work, "s3-multipart", "mock")
+        self.object_limit = object_limit
+        self.part_limit = part_limit
         self.parts = work / "parts"
         self.parts.mkdir(exist_ok=True)
 
@@ -46,87 +51,109 @@ class Multipart(Flow):
         return key
 
     def store_part(self, name, upload, number, data):
-        if not 1 <= number <= MAX_PARTS:
+        if not 1 <= number <= self.part_limit:
             raise S3Error(400, "InvalidArgument")
-        tr = self.transaction()
-        self.open_upload(tr, name, upload)
-        part = self.key("part", upload, number)
-        previous = tr[part].value
-        total_key = self.key("part-bytes", upload)
-        total, = tuples.unpack(tr[total_key].value or tuples.pack((0,)))
         digest, strong = etag(data), sha256(data)
+        size = len(data)
+        part = self.key("part", upload, number)
+        total_key = self.key("part-bytes", upload)
+        snapshot = self.transaction()
+        self.open_upload(snapshot, name, upload)
+        previous = snapshot[part].value
         if previous:
             prior_id, prior_size, prior_etag, prior_digest = tuples.unpack(previous)
-            if (prior_size, prior_etag, prior_digest) == (len(data), digest, strong):
+            if (prior_size, prior_etag, prior_digest) == (size, digest, strong):
                 self.checked_bytes(self.parts / prior_id, {"size": prior_size, "sha256": prior_digest})
                 return digest
-            total -= prior_size
-        if total + len(data) > MAX_DATA:
-            raise S3Error(400, "EntityTooLarge")
+        self.updated_part_total(snapshot, total_key, previous, size)
+
         file_id = secrets.token_hex(16)
         save_exclusive(self.parts / file_id, data, durable=True)
-        tr[part] = tuples.pack((file_id, len(data), digest, strong))
-        tr[total_key] = tuples.pack((total + len(data),))
+        tr = self.transaction()
+        self.open_upload(tr, name, upload)
+        if tr[part].value != previous:
+            raise S3Error(409, "OperationAborted")
+        total = self.updated_part_total(tr, total_key, previous, size)
+        tr[part] = tuples.pack((file_id, size, digest, strong))
+        tr[total_key] = tuples.pack((total,))
         tr.commit().wait()
         return digest
 
+    def updated_part_total(self, tr, total_key, previous, size):
+        total, = tuples.unpack(tr[total_key].value or tuples.pack((0,)))
+        if previous:
+            total -= tuples.unpack(previous)[1]
+        total += size
+        if total > self.object_limit:
+            raise S3Error(400, "EntityTooLarge")
+        return total
+
     def complete(self, name, upload, selected, before_commit=lambda: None, after_commit=lambda: None):
-        if not selected or len(selected) > MAX_PARTS:
+        if not selected or len(selected) > self.part_limit:
             raise S3Error(400, "InvalidPart")
         order = [number for number, _ in selected]
         if any(left >= right for left, right in zip(order, order[1:])):
             raise S3Error(400, "InvalidPartOrder")
-        tr = self.transaction()
-        completion = self.key("complete-receipt", upload)
         fingerprint = sha256(encoded(selected))
-        if tr[self.key("upload", name, upload)].value == b"COMPLETED":
-            confirmed = tr[completion].value
-            if confirmed is None:
-                raise S3Error(503, "ServiceUnavailable")
-            previous, digest, object_id = tuples.unpack(confirmed)
-            if previous != fingerprint:
-                raise S3Error(409, "OperationAborted")
-            current = tr[self.key("object", name)].value
-            metadata = json.loads(current) if current is not None else {}
-            if (metadata.get("id"), metadata.get("etag")) != (object_id, digest):
-                raise S3Error(503, "ServiceUnavailable")
-            return digest
-        session = self.open_upload(tr, name, upload)
-        if tr[self.key("object", name)].value is not None:
+        snapshot = self.transaction()
+        previous = self.completed_etag(snapshot, name, upload, fingerprint)
+        if previous is not None:
+            return previous
+        self.open_upload(snapshot, name, upload)
+        if snapshot[self.key("object", name)].value is not None:
             raise S3Error(409, "OperationAborted")
-        data = bytearray()
+
+        records = []
         piece_digests = bytearray()
+        size = 0
         for index, (number, supplied) in enumerate(selected):
-            raw = tr[self.key("part", upload, number)].value
+            key = self.key("part", upload, number)
+            raw = snapshot[key].value
             if raw is None:
                 raise S3Error(400, "InvalidPart")
-            file_id, length, actual, sha = tuples.unpack(raw)
+            file_id, length, actual, checksum = tuples.unpack(raw)
             if supplied != actual:
                 raise S3Error(400, "InvalidPart")
             if index != len(selected) - 1 and length < MIN_PART:
                 raise S3Error(400, "EntityTooSmall")
-            with (self.parts / file_id).open("rb") as source:
-                part = source.read(length + 1)
-            if len(part) != length or sha256(part) != sha:
-                raise S3Error(503, "ServiceUnavailable")
-            data.extend(part)
+            records.append((key, raw, file_id, length, checksum))
+            size += length
             piece_digests.extend(bytes.fromhex(actual))
-        object_id = sha256(encoded((upload, fingerprint, sha256(data))))
+
         digest = f"{etag(piece_digests)}-{len(selected)}"
-        obj = self.object_metadata(object_id, data, digest)
-        path = self.work / "staging" / object_id
-        try:
-            save_exclusive(path, data, durable=True)
-        except FileExistsError:
-            if self.checked_bytes(path, obj) != data:
-                raise S3Error(503, "ServiceUnavailable")
-            with path.open("rb") as candidate:
-                os.fsync(candidate.fileno())
-            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        staging = self.work / "staging"
+        with tempfile.TemporaryDirectory(prefix=".multipart-", dir=staging) as scratch:
+            temporary = Path(scratch) / "payload"
+            combined = hashlib.sha256()
+            with temporary.open("xb") as target:
+                for _, _, file_id, length, checksum in records:
+                    with (self.parts / file_id).open("rb") as source:
+                        verified_stream(source, {"size": length, "sha256": checksum}, target, combined)
+                target.flush()
+                os.fsync(target.fileno())
+            checksum = combined.hexdigest()
+            object_id = sha256(encoded((upload, fingerprint, checksum)))
+            obj = self.metadata_for_digest(object_id, size, checksum, digest)
+            path = staging / object_id
             try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+                os.link(temporary, path)
+            except FileExistsError:
+                with path.open("rb") as existing:
+                    verified_stream(existing, obj)
+                    os.fsync(existing.fileno())
+            sync_directory(staging)
+
+        # File assembly may outlive an FDB transaction. Compare each selected
+        # immutable part and the session again in a fresh publish transaction.
+        tr = self.transaction()
+        previous = self.completed_etag(tr, name, upload, fingerprint)
+        if previous is not None:
+            return previous
+        session = self.open_upload(tr, name, upload)
+        if (tr[self.key("object", name)].value is not None or
+                any(tr[key].value != raw for key, raw, *_ in records)):
+            raise S3Error(409, "OperationAborted")
+        completion = self.key("complete-receipt", upload)
         tr[self.key("object", name)] = encoded(obj)
         tr[self.key("archive", object_id)] = encoded({"state": "PENDING"})
         tr[session] = b"COMPLETED"
@@ -135,6 +162,21 @@ class Multipart(Flow):
         before_commit()
         tr.commit().wait()
         after_commit()
+        return digest
+
+    def completed_etag(self, tr, name, upload, fingerprint):
+        if tr[self.key("upload", name, upload)].value != b"COMPLETED":
+            return None
+        confirmed = tr[self.key("complete-receipt", upload)].value
+        if confirmed is None:
+            raise S3Error(503, "ServiceUnavailable")
+        previous, digest, object_id = tuples.unpack(confirmed)
+        if previous != fingerprint:
+            raise S3Error(409, "OperationAborted")
+        current = tr[self.key("object", name)].value
+        metadata = json.loads(current) if current is not None else {}
+        if (metadata.get("id"), metadata.get("etag")) != (object_id, digest):
+            raise S3Error(503, "ServiceUnavailable")
         return digest
 
     def close_part_budget(self, tr, upload):
@@ -212,6 +254,8 @@ class MultipartHandler(Handler):
         return {name: values[0] for name, values in args.items()}
 
     def dispatch(self, name, query, body):
+        if query in ("restore", "restore="):
+            return super().dispatch(name, query, body)
         if query in ("uploads", "uploads=") and self.command == "POST":
             upload = self.server.flow.create(name)
             root = ET.Element("InitiateMultipartUploadResult")
@@ -328,8 +372,46 @@ def exercise(db, root):
         expect_error("EntityTooLarge", lambda: s3.upload_part(
             **other, UploadId=oversized, PartNumber=2, Body=b"over limit"))
         s3.abort_multipart_upload(**other, UploadId=oversized)
+        slow = {"Bucket": BUCKET, "Key": "test/slow-part-durability"}
+        slow_upload = s3.create_multipart_upload(**slow)["UploadId"]
+        save_part = save_exclusive
+
+        def slow_save(*args, **kwargs):
+            # The old transaction would time out while the part is made durable.
+            time.sleep(4.2)
+            save_part(*args, **kwargs)
+
+        with patch(__name__ + ".save_exclusive", side_effect=slow_save):
+            part_response = s3.upload_part(**slow, UploadId=slow_upload, PartNumber=1, Body=b"slow")
+        assert part_response["ETag"] == '"' + etag(b"slow") + '"'
+        s3.abort_multipart_upload(**slow, UploadId=slow_upload)
+
+        changing = {"Bucket": BUCKET, "Key": "test/part-replaced-during-assembly"}
+        upload_id = s3.create_multipart_upload(**changing)["UploadId"]
+        part = {**changing, "UploadId": upload_id, "PartNumber": 1}
+        s3.upload_part(**part, Body=b"original")
+
+        copy_part = verified_stream
+
+        def replace_after_copy(source, obj, target, combined):
+            copy_part(source, obj, target, combined)
+            s3.upload_part(**part, Body=b"replacement")
+
+        with patch(__name__ + ".verified_stream", side_effect=replace_after_copy):
+            try:
+                flow.complete(changing["Key"], upload_id, [(1, etag(b"original"))])
+            except S3Error as error:
+                assert (error.status, error.code) == (409, "OperationAborted")
+            else:
+                raise AssertionError("old multipart assembly committed after a part changed")
+        expect_error("NoSuchKey", lambda: s3.get_object(**changing))
+        s3.complete_multipart_upload(**changing, UploadId=upload_id, MultipartUpload={
+            "Parts": [{"PartNumber": 1, "ETag": etag(b"replacement")}],
+        })
+        with closing(s3.get_object(**changing)["Body"]) as body:
+            assert body.read() == b"replacement"
     print("Signed LIST and multipart: pagination, invalid parts, interrupted completion, "
-          "lost commit reply, racing abort, over-quota and late-part denial passed")
+          "lost commit reply, racing abort and part replacement, over-quota and late-part denial passed")
 
 
 def main():

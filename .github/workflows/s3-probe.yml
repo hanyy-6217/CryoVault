@@ -148,6 +148,7 @@ jobs:
           export LD_LIBRARY_PATH="$dir"
           python -m unittest -v tests.poc_s3.test_at007_corpus
           python -u -m tests.poc_s3.at007_s3_smoke "$dir"
+          python -u -m tests.poc_s3.at007_multipart_smoke "$dir"
       - name: Short mixed-load endurance and resume check
         if: matrix.suite == 's3'
         run: |

@@ -7,10 +7,14 @@ import email.utils
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 import json
 import os
+from pathlib import Path
 import re
 import secrets
+import sys
+import tempfile
 import threading
 import time
 from urllib.parse import unquote, urlsplit
@@ -25,6 +29,7 @@ import fdb.tuple as tuples
 BUCKET = "cryovault-acceptance"
 REGION = "us-east-1"
 MAX_DATA = 32 * 1024 * 1024
+COPY_BLOCK = 1024 * 1024
 ETAG = r'(?:W/)?"[\x21\x23-\x7e\x80-\xff]*"'
 ETAG_LIST = re.compile(f"{ETAG}(?:[ \t]*,[ \t]*{ETAG})*")
 
@@ -37,6 +42,14 @@ def encoded(item):
     return json.dumps(item, separators=(",", ":"), sort_keys=True).encode()
 
 
+def sync_directory(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def save_exclusive(path, data, durable=False):
     with path.open("xb") as out:
         out.write(data)
@@ -44,11 +57,39 @@ def save_exclusive(path, data, durable=False):
             out.flush()
             os.fsync(out.fileno())
     if durable:
-        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+        sync_directory(path.parent)
+
+
+def verified_stream(source, obj, target=None, combined_digest=None):
+    digest = hashlib.sha256()
+    remaining = obj["size"]
+    while remaining:
+        data = source.read(min(remaining, COPY_BLOCK))
+        if not data:
+            raise S3Error(503, "ServiceUnavailable")
+        digest.update(data)
+        if combined_digest is not None:
+            combined_digest.update(data)
+        if target is not None:
+            target.write(data)
+        remaining -= len(data)
+    if source.read(1) or digest.hexdigest() != obj["sha256"]:
+        raise S3Error(503, "ServiceUnavailable")
+
+
+def copy_verified(source_path, target_path, obj, *, durable=False, verify_source_first=True):
+    with source_path.open("rb") as source:
+        # Check the source before creating the destination, including on LTFS.
+        if verify_source_first:
+            verified_stream(source, obj)
+            source.seek(0)
+        with target_path.open("xb") as target:
+            verified_stream(source, obj, target)
+            if durable:
+                target.flush()
+                os.fsync(target.fileno())
+    if durable:
+        sync_directory(target_path.parent)
 
 
 class S3Error(Exception):
@@ -99,7 +140,10 @@ class Flow:
         return obj
 
     def object_metadata(self, object_id, data, etag):
-        return {"id": object_id, "size": len(data), "sha256": sha256(data),
+        return self.metadata_for_digest(object_id, len(data), sha256(data), etag)
+
+    def metadata_for_digest(self, object_id, size, digest, etag):
+        return {"id": object_id, "size": size, "sha256": digest,
                 "etag": etag, "modified": int(self.clock())}
 
     def read_version(self, tr, name):
@@ -135,13 +179,14 @@ class Flow:
 
         source = self.work / "staging" / obj["id"]
         payload = self.descriptor(obj, location)
-        save_exclusive(volume_path / file_name, self.checked_bytes(source, obj))
+        copy_verified(source, volume_path / file_name, obj)
         save_exclusive(volume_path / (file_name + ".manifest"), payload)
         sync()
         # A successful sync response alone does not check the bytes written
         # for this Attempt. This same-mount read verifies content, while
         # crash durability requires separate remount and power-loss evidence.
-        self.checked_candidate(volume_path, obj, location)
+        with self.candidate_path(volume_path, obj, location).open("rb") as candidate:
+            verified_stream(candidate, obj)
 
         seal = self.transaction()
         assert seal[self.key("archive", obj["id"])].value == encoded(location)
@@ -171,19 +216,22 @@ class Flow:
 
     @staticmethod
     def checked_bytes(path, obj):
-        with path.open("rb") as source:
-            contents = source.read(MAX_DATA + 1)
-        if len(contents) != obj["size"] or sha256(contents) != obj["sha256"]:
+        if obj["size"] > MAX_DATA:
             raise S3Error(503, "ServiceUnavailable")
-        return contents
+        with path.open("rb") as source, BytesIO() as buffered:
+            verified_stream(source, obj, buffered)
+            return buffered.getvalue()
 
-    def checked_candidate(self, directory, obj, location):
+    def candidate_path(self, directory, obj, location):
         name = location["name"]
         expected = self.descriptor(obj, location)
         with (directory / (name + ".manifest")).open("rb") as manifest:
             if manifest.read(len(expected) + 1) != expected:
                 raise RuntimeError("tape manifest mismatch")
-        return self.checked_bytes(directory / name, obj)
+        return directory / name
+
+    def checked_candidate(self, directory, obj, location):
+        return self.checked_bytes(self.candidate_path(directory, obj, location), obj)
 
     def state(self, name):
         tr = self.transaction()
@@ -228,8 +276,13 @@ class Flow:
         return nullcontext()
 
     def materialize_restore(self, obj, archive, job):
-        raw = self.checked_candidate(self.restore_volume, obj, archive)
-        save_exclusive(self.work / "restore" / job["id"], raw, durable=True)
+        source = self.candidate_path(self.restore_volume, obj, archive)
+        restore_dir = self.work / "restore"
+        with tempfile.TemporaryDirectory(prefix=".recall-", dir=restore_dir) as scratch:
+            candidate = Path(scratch) / "payload"
+            copy_verified(source, candidate, obj, durable=True, verify_source_first=False)
+            os.link(candidate, restore_dir / job["id"])
+            sync_directory(restore_dir)
 
     def restore(self, obj, archive, job, days):
         self.restore_started.set()
@@ -366,16 +419,39 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         return
 
-    def reply(self, status, body=b"", headers=None):
+    def reply_headers(self, status, headers, content_length=None):
         self.send_response(status)
         for name, value in (headers or {}).items():
             self.send_header(name, value)
-        send_body = self.command != "HEAD" and status != 304
-        if send_body:
-            self.send_header("Content-Length", str(len(body)))
+        if content_length is not None:
+            self.send_header("Content-Length", str(content_length))
         self.end_headers()
+
+    def reply(self, status, body=b"", headers=None):
+        send_body = self.command != "HEAD" and status != 304
+        self.reply_headers(status, headers, len(body) if send_body else None)
         if send_body:
             self.wfile.write(body)
+
+    def reply_file(self, source, obj, headers, bounds):
+        verified_stream(source, obj)
+        first, last = bounds if bounds else (0, obj["size"] - 1)
+        source.seek(first)
+        remaining = last - first + 1
+        if bounds:
+            headers["Content-Range"] = f"bytes {first}-{last}/{obj['size']}"
+        self.reply_headers(206 if bounds else 200, headers, remaining)
+        try:
+            while remaining:
+                data = source.read(min(remaining, COPY_BLOCK))
+                if not data:
+                    raise OSError("verified response source ended early")
+                self.wfile.write(data)
+                remaining -= len(data)
+        except OSError:
+            # The response has started. Closing makes a short read visible to
+            # the client, without appending a second response to the body.
+            self.close_connection = True
 
     def credentials_for(self, key):
         credentials = self.server.credentials
@@ -411,7 +487,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(error.status, response, {"Content-Type": "application/xml"})
         except (ValueError, ElementTree.ParseError):
             self.reply(400, b"<Error><Code>InvalidRequest</Code></Error>")
-        except (OSError, fdb.FDBError):
+        except (OSError, fdb.FDBError) as error:
+            code = error.code if isinstance(error, fdb.FDBError) else error.errno
+            print(f"Acceptance request unavailable: {type(error).__name__} {code}", file=sys.stderr)
             self.reply(503, b"<Error><Code>ServiceUnavailable</Code></Error>")
 
     def request_target(self, signer):
@@ -470,13 +548,8 @@ class Handler(BaseHTTPRequestHandler):
             headers["Content-Length"] = str(length)
             self.reply(200, headers=headers)
             return
-        data = flow.checked_bytes(path, obj)
-        if bounds:
-            first, last = bounds
-            headers["Content-Range"] = f"bytes {first}-{last}/{obj['size']}"
-            self.reply(206, data[first:last + 1], headers)
-        else:
-            self.reply(200, data, headers)
+        with path.open("rb") as source:
+            self.reply_file(source, obj, headers, bounds)
 
     def dispatch(self, name, query, body):
         flow = self.flow

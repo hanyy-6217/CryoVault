@@ -21,12 +21,12 @@ from tests.poc_s3.s3_flow import BUCKET, REGION, Flow, gateway
 from tests.poc_s3.tape import Tape
 
 
-def sdk(endpoint, auth):
+def sdk(endpoint, auth, *, read_timeout=20):
     return Session().create_client(
         "s3", region_name=REGION, endpoint_url=endpoint, aws_access_key_id=auth[0],
         aws_secret_access_key=auth[1], config=Config(
             signature_version="s3v4", s3={"addressing_style": "path", "payload_signing_enabled": True},
-            connect_timeout=3, read_timeout=20, retries={"total_max_attempts": 1},
+            connect_timeout=3, read_timeout=read_timeout, retries={"total_max_attempts": 1},
             request_checksum_calculation="when_required", response_checksum_validation="when_required",
         ),
     )
