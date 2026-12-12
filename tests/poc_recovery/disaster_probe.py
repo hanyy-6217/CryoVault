@@ -123,6 +123,8 @@ def prepare_apply(fixture, event, previous, pages):
 
 def prepare_unlock(fixture):
     tr = fixture.transaction()
+    if tr[fixture.key("unresolved-source-suffix")].value is not None:
+        return None
     for key in ("cursor", "confirmed"):
         if tr[fixture.key(key)].value != tuples.pack((END,)):
             return None
