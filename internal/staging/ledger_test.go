@@ -4,11 +4,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"cryovault/internal/staging"
 )
@@ -23,19 +23,23 @@ func receiptFor(data string) staging.Blob {
 	return staging.Blob{SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), Size: int64(len(data))}
 }
 
-func TestDurableBudgetRetainsAdmissionAcrossProcessLoss(t *testing.T) {
+const interruptedPayloadPrefix = "partial"
+
+func TestDurableBudgetRetainsConcurrentAdmissionAcrossProcessLoss(t *testing.T) {
 	dir := t.TempDir()
 	child, input, output := startStagingHelper(t, dir, "TestDurableBudgetProcessHelper")
+	data := []byte(interruptedPayloadPrefix)
+	if _, err := input.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	// Leave stdin open. The other write must settle while this write is
+	// still blocked mid-input, so the settled snapshot contains both states.
 	if line, err := output.ReadString('\n'); err != nil || line != abcSHA256+"\n" {
 		t.Fatalf("child did not confirm persisted receipt: %q, %v", line, err)
 	}
 	// The first writer is still live and must exclude a second owner.
 	if second, err := staging.OpenDurableBudget(dir, durableConfig()); !errors.Is(err, staging.ErrBudgetOwned) {
 		t.Fatalf("live owner lock returned %v, %v", second, err)
-	}
-	data := []byte("partial")
-	if _, err := input.Write(data); err != nil {
-		t.Fatal(err)
 	}
 	waitForPartialFile(t, dir, data)
 	killStageProcess(t, child)
@@ -50,7 +54,8 @@ func TestDurableBudgetRetainsAdmissionAcrossProcessLoss(t *testing.T) {
 	}
 	reserve(t, b, "pending", "pending", staging.Recall, 30, nil)
 	reserve(t, b, "pending", "pending", staging.Recall, 29, staging.ErrReservationConflict)
-	reserve(t, b, "additional", "pending", staging.Recall, 1, staging.ErrQuota)
+	// A zero-byte request isolates retention of the tenant's concurrency slot.
+	reserve(t, b, "additional", "pending", staging.Recall, 0, staging.ErrQuota)
 	reserve(t, b, "cancelled", "settled", staging.Upload, 1, staging.ErrReservationClosed)
 	if err := b.Cancel("pending"); !errors.Is(err, staging.ErrReleaseEvidence) {
 		t.Fatalf("unknown write released by cancellation: %v", err)
@@ -97,16 +102,28 @@ func TestDurableBudgetProcessHelper(t *testing.T) {
 	}
 	reserve(t, b, "unused", "replica", staging.Replica, 9, nil)
 	reserve(t, b, "settled", "settled", staging.Upload, 20, nil)
+	reserve(t, b, "pending", "pending", staging.Recall, 30, nil)
+
+	partialWritten := make(chan struct{})
+	waitForRest := &onRead{Reader: os.Stdin, beforeRead: func() { close(partialWritten) }}
+	source := io.MultiReader(io.LimitReader(os.Stdin, int64(len(interruptedPayloadPrefix))), waitForRest)
+	pendingResult := make(chan error, 1)
+	go func() {
+		_, err := b.StageVerified("pending", source, receiptFor("partial rest"))
+		pendingResult <- err
+	}()
+	select {
+	case <-partialWritten:
+		// Store copied the prefix before asking the source for more bytes.
+	case err := <-pendingResult:
+		t.Fatalf("interrupted write returned before the stream blocked: %v", err)
+	}
 	receipt, err := b.StageVerified("settled", strings.NewReader("abc"), receiptFor("abc"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	reserve(t, b, "pending", "pending", staging.Recall, 30, nil)
 	fmt.Println(receipt.SHA256)
-	if _, err := b.StageVerified("pending", os.Stdin, receiptFor("partial rest")); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(30 * time.Second) // The process must be killed while reading.
+	t.Fatalf("interrupted write returned while stdin was still open: %v", <-pendingResult)
 }
 
 func TestDurableBudgetRestoresBackpressureAndRejectsMissingLedger(t *testing.T) {
