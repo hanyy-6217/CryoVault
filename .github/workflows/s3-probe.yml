@@ -6,13 +6,15 @@ on:
     paths:
       - 'tests/__init__.py'
       - 'tests/poc_s3/**'
-      - 'tests/poc4/fdb_probe.py'
+      - 'tests/poc4/**'
+      - 'tests/poc_recovery/**'
       - '.github/workflows/s3-probe.yml'
   pull_request:
     paths:
       - 'tests/__init__.py'
       - 'tests/poc_s3/**'
-      - 'tests/poc4/fdb_probe.py'
+      - 'tests/poc4/**'
+      - 'tests/poc_recovery/**'
       - '.github/workflows/s3-probe.yml'
 
 permissions:
@@ -50,3 +52,10 @@ jobs:
           export LD_LIBRARY_PATH="$dir"
           python -u -m tests.poc_s3.acceptance "$dir"
           python -u -m tests.poc_s3.faults "$dir"
+      - name: CR4-001 publication and lifecycle faults
+        run: |
+          dir="$RUNNER_TEMP/cryovault-fdb"
+          export LD_LIBRARY_PATH="$dir"
+          python -u -m tests.poc4.fault_probe "$dir"
+          python -u -m tests.poc4.lifecycle_probe "$dir"
+          python -u -m tests.poc4.fdb_probe "$dir" --races-only

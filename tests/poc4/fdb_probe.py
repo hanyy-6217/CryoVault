@@ -25,7 +25,7 @@ VOLUMES = 16
 
 
 @contextmanager
-def local_cluster(release):
+def local_cluster(release, *, with_process=False):
     with tempfile.TemporaryDirectory(prefix="cryovault-fdb-") as run:
         path = Path(run)
         with socket.socket() as reservation:
@@ -49,7 +49,8 @@ def local_cluster(release):
                  "--exec", "configure new single memory"],
                 check=True, timeout=25,
             )
-            yield fdb.open(str(config))
+            db = fdb.open(str(config))
+            yield (db, server) if with_process else db
         finally:
             if server.poll() is None:
                 server.terminate()
@@ -123,6 +124,16 @@ class Probe:
         reads = [tr[self.key("loc", winner, member)] for member in members]
         return [value.value for value in reads]
 
+    def verify_snapshot(self, tr, count, visible):
+        key_range = tuples.range(self.prefix + ("loc", b"A"))
+        status, winner, _ = tuples.unpack(tr[self.key("archive")].value)
+        committed = tr[self.key("bnd", winner)].value == COMMITTED
+        assert (status == COMMITTED and committed) == visible
+        if visible:
+            rows = tr.get_range(key_range.start, key_range.stop)
+            for index, row in zip(range(count), rows, strict=True):
+                assert (row.key, row.value) == (self.key("loc", b"A", index), b"member")
+
     def events(self):
         key_range = tuples.range(self.prefix + ("event",))
         return list(self.db.get_range(key_range.start, key_range.stop))
@@ -168,8 +179,12 @@ def sizes_and_visibility(db):
             probe = Probe(db, f"volume-{volumes:04d}-count-{count:05d}", volumes)
             probe.begin_attempt()
             probe.prewrite(count)
-            sample = [0, count // 2, count - 1]
-            assert probe.locations(sample) == [None] * len(sample)
+            before = probe.transaction()
+            before_version = before.get_read_version().wait()
+            probe.verify_snapshot(before, count, False)
+            key_range = tuples.range(probe.prefix)
+            if count == 1:
+                before_keys = {row.key: row.value for row in before.get_range(key_range.start, key_range.stop)}
             start = time.monotonic()
             publish = probe.prepared_publish(b"A", 1)
             size = publish.get_approximate_size().wait()
@@ -177,10 +192,21 @@ def sizes_and_visibility(db):
             elapsed = time.monotonic() - start
             assert elapsed <= 1
             assert size <= (32 * 1024 if volumes == 1 else 128 * 1024)
-            assert probe.locations(sample) == [b"member"] * len(sample)
-            assert len(probe.events()) == 1
+            assert publish.get_committed_version() > before_version
+            after = probe.transaction()
+            probe.verify_snapshot(after, count, True)
+            probe.verify_snapshot(before, count, False)
+            events = probe.events()
+            assert len(events) == 1
+            if count == 1:
+                after_keys = {row.key: row.value for row in after.get_range(key_range.start, key_range.stop)}
+                delta = {key for key in before_keys.keys() | after_keys.keys()
+                         if before_keys.get(key) != after_keys.get(key)}
+                assert delta == {probe.key("archive"), probe.key("bnd", b"A"), events[0].key}
             sizes[volumes].append(size)
-            print(f"P4-01/09 subset: volumes={volumes} members={count} bytes={size} publish_ms={elapsed * 1000:.1f}", flush=True)
+            print(f"P4-01/09: volumes={volumes} members_verified={count} bytes={size} "
+                  f"snapshot_before={before_version} commit={publish.get_committed_version()} "
+                  f"publish_ms={elapsed * 1000:.1f}", flush=True)
         assert len(set(sizes[volumes])) == 1, sizes
     try:
         Probe(db, "too-many-volumes", VOLUMES + 1)
@@ -245,20 +271,25 @@ def claim_gc(probe, owner, epoch):
     tr.commit().wait()
 
 
-def prepare_gc_batch(probe, owner, epoch):
+def prepare_gc_batch(probe, owner, epoch, item=0):
     tr = probe.transaction()
     status, winner, _ = tuples.unpack(tr[probe.key("archive")].value)
     if status != COMMITTED or winner != b"B" or tr[probe.key("bnd", b"A")].value != REAPING:
         return None
     if tr[probe.key("gc", b"A")].value != tuples.pack((owner, epoch)):
         return None
-    entry_key = probe.key("directory", b"A", 0)
+    if tr[probe.key("gc-isolated", b"A")].value is not None:
+        return None
+    entry_key = probe.key("directory", b"A", item)
     recorded = tr[entry_key].value
     if recorded is None:
         return None
-    assert recorded == probe.key("loc", b"A", 0)
+    if recorded != probe.key("loc", b"A", item):
+        tr[probe.key("gc-isolated", b"A")] = entry_key
+        return tr
     del tr[recorded]
     del tr[entry_key]
+    tr[probe.key("gc-done", b"A", item)] = b"done"
     return tr
 
 
@@ -281,8 +312,15 @@ def exercise_gc_handoff(db):
         commit(prepare_gc_batch(probe, b"new", 2))
         assert prepare_gc_batch(probe, b"new", 2) is None
         assert probe.db[probe.key("loc", b"A", 0)] is None
+        assert probe.db[probe.key("gc-done", b"A", 0)] == b"done"
         assert probe.locations([0]) == [b"B"]
-    print("P4-06 subset: 20 GC handoffs preserved the winning location", flush=True)
+        foreign = probe.key("directory", b"A", 1)
+        probe.db[foreign] = probe.key("loc", b"B", 0)
+        commit(prepare_gc_batch(probe, b"new", 2, item=1))
+        assert probe.db[probe.key("gc-isolated", b"A")] == foreign
+        assert probe.db[probe.key("gc-done", b"A", 1)] is None
+        assert probe.locations([0]) == [b"B"]
+    print("P4-06: 20 GC handoffs preserved the winner; atomic batch progress and foreign directory quarantine passed", flush=True)
 
 
 def prepared_read_start(probe):
@@ -345,6 +383,8 @@ def main():
     parser.add_argument("release_dir", type=Path, help="directory containing fdbserver.x86_64 and fdbcli.x86_64")
     parser.add_argument("--races-only", action="store_true", help="skip the large bundle samples")
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("the probe requires enabled assertions")
     fdb.api_version(740)
     with local_cluster(args.release_dir.resolve()) as db:
         if not args.races_only:
