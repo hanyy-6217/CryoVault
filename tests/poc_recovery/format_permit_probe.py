@@ -3,6 +3,7 @@
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import Probe, commit, expect_conflict
+from tests.poc_recovery.reconciliation_report import receipt_fields, report_key, stamp_evidence, valid_revision
 
 VOLUME = (b"old", 1, 7)
 MIGRATION = 16
@@ -20,6 +21,7 @@ class FormatAdmission(Probe):
         self.location = self.key("migrated-slot")
         self.policy = self.key("retention-protection")
         self.recovery = self.key("supported-recovery-path")
+        self.recovery_revision = report_key(self, "evidence-revision")
         self.permit = self.key("permit")
         self.running = self.key("command-occupancy")
         self.migration = self.key("migration-occupancy")
@@ -35,23 +37,42 @@ class FormatAdmission(Probe):
         tr[self.policy] = tuples.pack((1, 1, False))
         commit(tr)
 
+    def prepare_recovery_evidence(self, evidence):
+        tr = self.transaction()
+        if tr[self.recovery].value == evidence and valid_revision(tr[self.recovery_revision].value):
+            return None
+        if evidence is None:
+            del tr[self.recovery]
+        else:
+            tr[self.recovery] = evidence
+        stamp_evidence(self, tr)
+        return tr
+
     def token(self, tr):
         policy = tr[self.policy].value
-        if policy is None:
+        fields = receipt_fields(policy)
+        if len(fields) != 3:
             return None
-        _, protection, hold = tuples.unpack(policy)
-        if (hold or tr[self.guard].value != tuples.pack((VOLUME, CLOSED))
+        epoch, protection, hold = fields
+        if (type(epoch) is not int or epoch <= 0 or type(protection) is not int or protection <= 0 or
+                hold is not False or tr[self.guard].value != tuples.pack((VOLUME, CLOSED))
                 or tr[self.running].value is not None or tr[self.migration].value is not None):
             return None
         evidence = tr[self.recovery].value
-        if evidence is None:
+        revision = tr[self.recovery_revision].value
+        fields = receipt_fields(evidence)
+        if len(fields) != 6 or not valid_revision(revision):
             return None
-        checkpoint, logical, byte_prefix, location, digest, observed_protection = tuples.unpack(evidence)
-        if (checkpoint != self.checkpoint or observed_protection != protection
-                or min(logical, byte_prefix) < MIGRATION
+        checkpoint, logical, byte_prefix, location, digest, observed_protection = fields
+        if (type(checkpoint) is not int or checkpoint != self.checkpoint
+                or type(observed_protection) is not int or observed_protection != protection
+                or type(logical) is not int or type(byte_prefix) is not int or not MIGRATION <= byte_prefix <= logical
+                or not isinstance(location, bytes) or not location
+                or not isinstance(digest, str) or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)
                 or tr[self.location].value != tuples.pack((location, digest))):
             return None
-        return tuples.pack((OPERATION, VOLUME, policy, evidence))
+        return tuples.pack((OPERATION, VOLUME, policy, evidence, revision))
 
     def issue(self):
         tr = self.transaction()
@@ -101,13 +122,13 @@ def exercise(source_db, checkpoint, gap, complete, location, payload_digest):
     stale.seed(location, payload_digest)
     older = tuples.pack((checkpoint, gap.logical, gap.readable_bytes, location, payload_digest, 1))
     ready = tuples.pack((checkpoint, complete.logical, complete.readable_bytes, location, payload_digest, 1))
-    source_db[stale.recovery] = older
+    commit(stale.prepare_recovery_evidence(older))
     assert stale.issue() is None
     assert source_db[stale.intent] is None and source_db[stale.running] is None
-    source_db[stale.recovery] = tuples.pack(
-        (checkpoint - 1, complete.logical, complete.readable_bytes, location, payload_digest, 1))
+    commit(stale.prepare_recovery_evidence(tuples.pack(
+        (checkpoint - 1, complete.logical, complete.readable_bytes, location, payload_digest, 1))))
     assert stale.issue() is None
-    source_db[stale.recovery] = ready
+    commit(stale.prepare_recovery_evidence(ready))
 
     commit(stale.issue())
     original = source_db[stale.intent]
@@ -123,9 +144,39 @@ def exercise(source_db, checkpoint, gap, complete, location, payload_digest):
     source_db[stale.policy] = tuples.pack((3, 1, False))
     assert stale.admit() is None
 
+    revised = FormatAdmission(source_db, "recovery-evidence-wins", checkpoint)
+    revised.seed(location, payload_digest)
+    commit(revised.prepare_recovery_evidence(tuples.pack(
+        (checkpoint, MIGRATION, complete.logical, location, payload_digest, 1))))
+    assert revised.issue() is None  # Claims byte durability beyond the known logical point.
+    commit(revised.prepare_recovery_evidence(ready))
+    original_revision = source_db[revised.recovery_revision]
+    assert revised.prepare_recovery_evidence(ready) is None and source_db[revised.recovery_revision] == original_revision
+    for invalid in (None, b"invalid-stamp"):
+        tr = revised.transaction()
+        if invalid is None:
+            del tr[revised.recovery_revision]
+        else:
+            tr[revised.recovery_revision] = invalid
+        assert revised.token(tr) is None
+        tr.cancel()
+
+    commit(revised.issue())
+    original = source_db[revised.intent]
+    late = revised.admit()
+    assert late is not None
+    commit(revised.prepare_recovery_evidence(None))
+    assert revised.admit() is None
+    commit(revised.prepare_recovery_evidence(ready))
+    assert source_db[revised.recovery] == ready and source_db[revised.recovery_revision] != original_revision
+    expect_conflict(late)
+    assert revised.admit() is None and revised.issue() is None
+    assert source_db[revised.running] is None and source_db[revised.accepted] is None
+    assert source_db[revised.intent] == original
+
     admitted = FormatAdmission(source_db, "command-wins", checkpoint)
     admitted.seed(location, payload_digest)
-    source_db[admitted.recovery] = ready
+    commit(admitted.prepare_recovery_evidence(ready))
     commit(admitted.issue())
     commit(admitted.admit())
     occupancy = source_db[admitted.running]
@@ -134,8 +185,15 @@ def exercise(source_db, checkpoint, gap, complete, location, payload_digest):
     # Protection changes after acceptance. It bars every stale or new
     # submission, while completion remains tied to the admitted command.
     source_db[admitted.policy] = tuples.pack((1, 2, False))
+    commit(admitted.prepare_recovery_evidence(None))
+    assert source_db[admitted.running] == occupancy
+    commit(admitted.prepare_recovery_evidence(ready))
+    assert source_db[admitted.running] == occupancy
     assert admitted.admit() is None and admitted.issue() is None
     assert admitted.dispatch_migration() is None
+    print("AT-047/053 recovery evidence revision: identical retry retained its revision; missing or malformed revision "
+          "and incoherent watermarks denied; byte-identical evidence restoration did not revive the permit; "
+          "native 1020 rejected stale admission; accepted occupancy retained through evidence changes", flush=True)
     assert admitted.release() is None
     source_db[admitted.result] = tuples.pack((occupancy, b"TIMEOUT_UNKNOWN"))
     assert admitted.release() is None and source_db[admitted.running] == occupancy
