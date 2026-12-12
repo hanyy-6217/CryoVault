@@ -15,6 +15,7 @@ from tests.poc_control.replication_probe import POLICY_WRITE
 
 IMAGE = "localhost/cryovault-patroni-poc:pg17"
 ETCD_PORT = 23790
+ETCD_PEER_PORT = 23800
 LOOP_WAIT = 2
 WRITER_NAME = "cryovault_patroni_writer"
 
@@ -37,7 +38,7 @@ class Node:
     def log_file(self):
         return f"/tmp/{self.name}.log"
 
-    def settings(self):
+    def settings(self, etcd_members=1, *, rewind=False):
         pg_address = f"127.0.0.1:{self.pg_port}"
         api_address = f"127.0.0.1:{self.api_port}"
         return {
@@ -45,13 +46,15 @@ class Node:
             "namespace": "/service/",
             "name": self.name,
             "restapi": {"listen": api_address, "connect_address": api_address},
-            "etcd3": {"host": f"127.0.0.1:{ETCD_PORT}"},
+            "etcd3": {"hosts": [f"127.0.0.1:{ETCD_PORT + i}" for i in range(etcd_members)]},
             "bootstrap": {
                 "dcs": {
                     "ttl": 20, "loop_wait": LOOP_WAIT, "retry_timeout": 5,
                     "synchronous_mode": True, "synchronous_mode_strict": True,
-                    "synchronous_node_count": 1,
-                    "postgresql": {"parameters": {"synchronous_commit": "remote_apply"}},
+                    "synchronous_node_count": 1, "failsafe_mode": False,
+                    "postgresql": {"use_pg_rewind": rewind, "parameters": {
+                        "synchronous_commit": "remote_apply", "wal_log_hints": rewind,
+                    }},
                 },
                 "initdb": [{"auth-host": "trust"}, {"auth-local": "trust"}],
                 "pg_hba": [
@@ -84,6 +87,28 @@ class Lab:
         return subprocess.run(["podman", "exec", "-u", user, self.name, *args], text=True,
                               capture_output=True, check=True, timeout=10, **kwargs).stdout
 
+    def start_etcd(self, index, count):
+        assert 0 <= index < count
+        cluster = ",".join(f"dcs-{i}=http://127.0.0.1:{ETCD_PEER_PORT + i}" for i in range(count))
+        client = f"http://127.0.0.1:{ETCD_PORT + index}"
+        peer = f"http://127.0.0.1:{ETCD_PEER_PORT + index}"
+        subprocess.run(
+            ["podman", "exec", "-d", self.name, "/bin/sh", "-c",
+             'echo "$$" > "$1"; output="$2"; shift 2; exec /tmp/etcd-probe "$@" >> "$output" 2>&1',
+             "dcs-probe", f"/tmp/dcs-{index}.pid", f"/tmp/dcs-{index}.log",
+             "--name", f"dcs-{index}", "--data-dir", f"/tmp/dcs-{index}-data",
+             "--listen-client-urls", client, "--advertise-client-urls", client,
+             "--listen-peer-urls", peer, "--initial-advertise-peer-urls", peer,
+             "--initial-cluster", cluster],
+            check=True, timeout=10, stdout=subprocess.DEVNULL,
+        )
+
+    def stop_etcd(self, index):
+        pid = int(self.run("cat", f"/tmp/dcs-{index}.pid").strip())
+        command = self.run("cat", f"/proc/{pid}/cmdline").split("\0")
+        assert command[0] == "/tmp/etcd-probe" and f"/tmp/dcs-{index}-data" in command
+        self.run("kill", "-KILL", str(pid))
+
     def start(self, node):
         subprocess.run(
             ["podman", "exec", "-d", "-u", "postgres", self.name, "/bin/sh", "-c",
@@ -104,7 +129,7 @@ class Lab:
 
     def sql_args(self, node, statement):
         return ["psql", "-XqAt", "-F", "\t", "-h", "127.0.0.1", "-p", str(node.pg_port), "-U", "postgres",
-                "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", statement]
+                "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-c", statement]
 
     def sql(self, node, statement):
         return self.run(*self.sql_args(node, statement)).splitlines()
@@ -120,7 +145,7 @@ class Lab:
 
 
 @contextmanager
-def lab(etcd_binary):
+def lab(etcd_binary, *, etcd_members=1, rewind=False):
     name = "cryovault-patroni-poc-" + secrets.token_hex(8)
     subprocess.run(["podman", "run", "-d", "--rm", "--init", "--pull=never", "--network=none", "--stop-signal=SIGTERM",
                     "--entrypoint", "/bin/sleep", "--name", name, IMAGE, "infinity"],
@@ -131,17 +156,13 @@ def lab(etcd_binary):
             profiles = Path(directory)
             for node in (PRIMARY, STANDBY):
                 src = profiles / (node.name + ".json")
-                src.write_text(json.dumps(node.settings()))
+                src.write_text(json.dumps(node.settings(etcd_members, rewind=rewind)))
                 subprocess.run(["podman", "cp", str(src), name + ":" + node.config],
                                check=True, timeout=5)
         subprocess.run(["podman", "cp", str(etcd_binary), name + ":/tmp/etcd-probe"],
                        check=True, timeout=5)
-        subprocess.run(
-            ["podman", "exec", "-d", name, "/tmp/etcd-probe", "--data-dir", "/tmp/etcd-data",
-             "--listen-client-urls", f"http://127.0.0.1:{ETCD_PORT}", "--advertise-client-urls",
-             f"http://127.0.0.1:{ETCD_PORT}"],
-            check=True, timeout=10, stdout=subprocess.DEVNULL,
-        )
+        for index in range(etcd_members):
+            fixture.start_etcd(index, etcd_members)
         fixture.start(PRIMARY)
         fixture.wait_sql(PRIMARY, "SELECT pg_is_in_recovery();", ["f"])
         fixture.start(STANDBY)
@@ -150,6 +171,11 @@ def lab(etcd_binary):
         for node in (PRIMARY, STANDBY):
             try:
                 print(fixture.run("tail", "-25", node.log_file), end="", flush=True)
+            except subprocess.CalledProcessError:
+                pass
+        for index in range(etcd_members):
+            try:
+                print(fixture.run("tail", "-10", f"/tmp/dcs-{index}.log"), end="", flush=True)
             except subprocess.CalledProcessError:
                 pass
         raise

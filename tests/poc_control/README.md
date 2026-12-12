@@ -37,3 +37,15 @@ python3.11 -u -m tests.poc_control.patroni_probe /path/to/etcd
 ```
 
 镜像构建需要访问基镜像的 Debian / PGDG 软件包仓库。运行阶段不使用宿主网络，只启动本次无外部网络的测试节点。实测版本为 PostgreSQL 17.12、Patroni 4.1.5、etcd 3.6.17。该场景覆盖 Patroni 对备库丢失后严格同步的维持及恢复，主库失效、提升接管、DCS 仲裁故障与多物理节点拓扑仍按 AT-004 另行验证。
+
+### 主库提升与 DCS 仲裁
+
+`patroni_failover_probe` 在同一个无外部网络的容器内启动三个独立 etcd Raft 成员、两个 Patroni 进程和两个 PostgreSQL 17 实例。断开第一个 etcd 成员后，验证剩余两成员仍可确认 DCS 读，以及 PostgreSQL 同步写入能被主备读取。确认 DCS `/sync` 已记录可提升备库后，再终止本轮主库 Patroni 进程并停止对应数据库。等候同步备库取得 leader 锁，核对之前确认的收据和 Outbox 事件。启动旧主后确认它作为备节点回归，在其 SQL 端口主动写入得到 `25006`，新主仍可推进复制。
+
+再停止第二个 etcd 成员，使最后一个成员进程继续响应版本查询，线性化 leader 读因仲裁不足失败。本轮保持 `failsafe_mode=false`。确认已提升的主库转为 recovery，两个实例主动写入均得到 `25006`。恢复一个 etcd 成员后核对 DCS 和 SQL 的唯一主库、同步备库、既有收据和恢复后的新写入。
+
+```sh
+python3.11 -u -m tests.poc_control.patroni_failover_probe /path/to/etcd
+```
+
+在 PostgreSQL 17.12、Patroni 4.1.5、etcd 3.6.17 的一次实测中，从触发主库停止到观察到备库提升及读取确认凭证用时约 20.70 秒；从触发仲裁丢失到观察到双端拒绝写入用时约 8.56 秒。此前一次运行尚未确认 DCS 的 `/sync` 提升资格，备库保留只读。最终复跑加入该前置取证。结果仅覆盖容器内真实进程及 Raft 成员故障和恢复，物理主机、电源、共享 FC 设备隔离与生产拓扑仍由相应验收覆盖。 [Patroni DCS 仲裁丢失处理](https://patroni.readthedocs.io/en/latest/dcs_failsafe_mode.html)
