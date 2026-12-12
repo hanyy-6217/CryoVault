@@ -1,0 +1,2 @@
+{"checked_records":254,"dropped_packets":356,"failure_detection_s":4,"filter_interval_s":1.063,"generation_after":2,"generation_before":2,"longest_ack_gap_s":1.786,"roles":{"commit_proxy":1,"coordinator":1,"grv_proxy":1,"log":1,"ratekeeper":1,"storage":2},"zone":0}
+{"checked_records":256,"dropped_packets":373,"failure_detection_s":2,"filter_interval_s":1.061,"generation_after":2,"generation_before":2,"longest_ack_gap_s":1.486,"roles":{"commit_proxy":1,"coordinator":1,"log":1,"ratekeeper":1,"storage":2},"zone":0}
