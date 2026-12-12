@@ -9,7 +9,7 @@ go build -o /tmp/cryovaultctl ./cmd/cryovaultctl
 /tmp/cryovaultctl inventory
 ```
 
-Compare independent observations with a known device baseline using `CompareDeviceBinding`. A matching WWID and serial with changed aliases reports path drift, and a prior alias seen on another WWID reports path reassignment. Incomplete or conflicting identity remains a review item. Hardware I/O still requires the HAL admission checks.
+Compare independent observations with a known device baseline using `CompareDeviceBinding`. A matching WWID and serial with changed aliases reports path drift, and a prior alias seen on another WWID reports path reassignment. If a current candidate path shares a kernel name or SCSI address with a different device, it reports an identity conflict. The address check covers both tape and changer classes. Incomplete or conflicting identity remains a review item. Hardware I/O still requires the HAL admission checks.
 
 `cryovaultctl device compare < binding.json` compares a reviewed binding against the current local sysfs inventory. Use a baseline captured and checked separately from the live scan. A binding includes `role` (`tape` or `changer`), `wwid`, `unit_serial`, and a `paths` array of `kernel_name` plus `scsi_address` pairs. It outputs a JSON comparison report with the observed identity and added or missing paths.
 

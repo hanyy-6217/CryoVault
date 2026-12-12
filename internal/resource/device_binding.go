@@ -46,13 +46,13 @@ var scsiAddress = regexp.MustCompile(`^[0-9]+:[0-9]+:[0-9]+:[0-9]+$`)
 // A successful comparison establishes inventory agreement only. HAL owns
 // any I/O permission and must still validate the actual device at use time.
 func CompareDeviceBinding(binding DeviceBinding, inventory Inventory) (BindingReport, error) {
-	var devices []SCSIDevice
+	var devices, otherRole []SCSIDevice
 	var names *regexp.Regexp
 	switch binding.Role {
 	case TapeRole:
-		devices, names = inventory.TapeDrives, defaultTapePath
+		devices, otherRole, names = inventory.TapeDrives, inventory.Changers, defaultTapePath
 	case ChangerRole:
-		devices, names = inventory.Changers, genericSCSIPath
+		devices, otherRole, names = inventory.Changers, inventory.TapeDrives, genericSCSIPath
 	default:
 		return BindingReport{}, errors.New("unknown device binding role")
 	}
@@ -71,7 +71,7 @@ func CompareDeviceBinding(binding DeviceBinding, inventory Inventory) (BindingRe
 	}
 
 	report := BindingReport{State: BindingNotObserved}
-	reassigned := false
+	foreignKernels, foreignAddresses := make(map[string]bool), make(map[string]bool)
 	for i := range devices {
 		device := &devices[i]
 		if device.WWID == binding.WWID {
@@ -83,9 +83,22 @@ func CompareDeviceBinding(binding DeviceBinding, inventory Inventory) (BindingRe
 			continue
 		}
 		for _, path := range device.Paths {
-			if kernels[path.KernelName] || addresses[path.SCSIAddress] {
-				reassigned = true
-			}
+			foreignKernels[path.KernelName], foreignAddresses[path.SCSIAddress] = true, true
+		}
+	}
+	// Kernel names belong to their role, but SCSI addresses identify a
+	// device across class scans. A reused address can also mean it was
+	// rebound between the tape and changer observations.
+	for _, device := range otherRole {
+		for _, path := range device.Paths {
+			foreignAddresses[path.SCSIAddress] = true
+		}
+	}
+	reassigned := false
+	for _, path := range binding.Paths {
+		if foreignKernels[path.KernelName] || foreignAddresses[path.SCSIAddress] {
+			reassigned = true
+			break
 		}
 	}
 	device := report.Observed
@@ -111,6 +124,7 @@ func CompareDeviceBinding(binding DeviceBinding, inventory Inventory) (BindingRe
 		id := PathIdentity{KernelName: path.KernelName, SCSIAddress: path.SCSIAddress}
 		if !names.MatchString(id.KernelName) || !scsiAddress.MatchString(id.SCSIAddress) ||
 			observedKernels[id.KernelName] || observedAddresses[id.SCSIAddress] ||
+			foreignKernels[id.KernelName] || foreignAddresses[id.SCSIAddress] ||
 			path.WWID != binding.WWID || path.UnitSerial != binding.UnitSerial || path.SerialStatus != SerialReported {
 			report.State = BindingConflict
 			return report, nil

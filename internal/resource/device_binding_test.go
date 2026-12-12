@@ -130,3 +130,44 @@ func TestDeviceBindingComparesStablePairAcrossPathDrift(t *testing.T) {
 	evaluate(resource.BindingSerialUnverified, reported(original, "naa.tape", "A"),
 		resource.SCSIPath{KernelName: replacement.KernelName, SCSIAddress: replacement.SCSIAddress, WWID: "naa.tape"})
 }
+
+func TestDeviceBindingRejectsConflictingNewPaths(t *testing.T) {
+	binding := resource.DeviceBinding{
+		Role: resource.TapeRole, WWID: "naa.drive", UnitSerial: "Drive-SN",
+		Paths: []resource.PathIdentity{{KernelName: "st0", SCSIAddress: "3:0:0:0"}},
+	}
+	replacement := resource.SCSIPath{
+		KernelName: "st5", SCSIAddress: "5:0:1:0", WWID: binding.WWID,
+		UnitSerial: binding.UnitSerial, SerialStatus: resource.SerialReported,
+	}
+	for _, scenario := range []struct {
+		name     string
+		competes resource.SCSIPath
+		changer  bool
+	}{
+		{name: "kernel name", competes: resource.SCSIPath{KernelName: "st5", SCSIAddress: "5:0:2:0"}},
+		{name: "same role address", competes: resource.SCSIPath{KernelName: "st6", SCSIAddress: "5:0:1:0"}},
+		{name: "cross-role address", competes: resource.SCSIPath{KernelName: "sg7", SCSIAddress: "5:0:1:0"}, changer: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			competing := scenario.competes
+			competing.WWID = "naa.other"
+			drives := []resource.SCSIPath{replacement}
+			var changers []resource.SCSIPath
+			if scenario.changer {
+				changers = append(changers, competing)
+			} else {
+				drives = append(drives, competing)
+			}
+			report, err := resource.CompareDeviceBinding(binding, resource.GroupInventory(drives, changers))
+			if err != nil || report.State != resource.BindingConflict {
+				t.Fatalf("want identity conflict, got %+v (%v)", report, err)
+			}
+		})
+	}
+	reassigned := resource.SCSIPath{KernelName: "sg7", SCSIAddress: binding.Paths[0].SCSIAddress, WWID: "naa.other"}
+	report, err := resource.CompareDeviceBinding(binding, resource.GroupInventory(nil, []resource.SCSIPath{reassigned}))
+	if err != nil || report.State != resource.BindingPathReassigned {
+		t.Fatalf("want path reassigned across roles, got %+v (%v)", report, err)
+	}
+}
