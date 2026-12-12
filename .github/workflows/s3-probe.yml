@@ -210,7 +210,10 @@ jobs:
           (cd "$dir" && sha256sum -c "$sdk.sha256" && dpkg-deb -x "$sdk" client-sdk)
           CGO_CFLAGS="-I$dir/client-sdk/usr/include" CGO_LDFLAGS="-L$dir" \
             go test -race -tags foundationdb -c -o "$dir/mirror.test" ./internal/safety/fdbmirror
-          python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/mirror.test"
+          CGO_CFLAGS="-I$dir/client-sdk/usr/include" CGO_LDFLAGS="-L$dir" \
+            go test -race -tags foundationdb -c -o "$dir/resource.test" ./internal/resource
+          python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/mirror.test" \
+            --additional-test "$dir/resource.test"
       - name: Verify native FoundationDB backup and restore
         if: matrix.suite == 'infrastructure'
         run: |

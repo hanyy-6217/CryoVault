@@ -55,6 +55,7 @@ def main():
     parser.add_argument("etcd_binary", type=Path)
     parser.add_argument("go_test_binary", type=Path)
     parser.add_argument("--worker-bin", type=Path, help="directory containing both C++ simulator workers")
+    parser.add_argument("--additional-test", type=Path, help="second Go suite using the same isolated services")
     args = parser.parse_args()
     fdb.api_version(740)
     with etcd(args.etcd_binary.resolve(), with_process=True) as (service, coordinator), local_cluster(
@@ -86,6 +87,9 @@ def main():
                 env["CRYOVAULT_TEST_RESTORED_FDB_CLUSTER"] = restored_fdb.args[
                     restored_fdb.args.index("-C") + 1]
                 subprocess.run(go_test, env=env, pass_fds=(fd,), check=True, timeout=30)
+        if args.additional_test:
+            subprocess.run([str(args.additional_test.resolve()), "-test.v"],
+                           env=env, check=True, timeout=30)
 
 
 if __name__ == "__main__":
