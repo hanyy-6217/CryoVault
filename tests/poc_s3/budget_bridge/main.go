@@ -16,9 +16,10 @@ import (
 )
 
 type command struct {
-	Op      string
-	Request staging.Request
-	Payload []byte
+	Op       string
+	Request  staging.Request
+	Payload  []byte
+	Expected staging.Blob
 }
 
 type result struct {
@@ -85,6 +86,8 @@ func handle(dir string, budget *staging.Budget, request command) result {
 		_, err = budget.StageVerified(request.Request.ID, bytes.NewReader(request.Payload), staging.Blob{
 			SHA256: hex.EncodeToString(digest[:]), Size: int64(len(request.Payload)),
 		})
+	case "verify":
+		_, err = budget.StageVerified(request.Request.ID, nil, request.Expected)
 	case "observe":
 		report, err = staging.ObserveBudget(dir)
 	default:
@@ -95,6 +98,8 @@ func handle(dir string, budget *staging.Budget, request command) result {
 		return result{Code: "ok", Report: report}
 	case errors.Is(err, staging.ErrQuota), errors.Is(err, staging.ErrBackpressure):
 		return result{Code: "pressure"}
+	case errors.Is(err, staging.ErrReservationNotStaged):
+		return result{Code: "not_staged"}
 	default:
 		return result{Code: "ledger_error"}
 	}

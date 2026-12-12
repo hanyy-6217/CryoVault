@@ -18,6 +18,7 @@ var (
 	ErrNoReservation        = errors.New("staging reservation does not exist")
 	ErrReleaseEvidence      = errors.New("staging reservation requires release evidence")
 	ErrReservationUncertain = errors.New("staging write requires reconciliation")
+	ErrReservationNotStaged = errors.New("staging reservation has no completed receipt")
 	ErrBudgetClosed         = errors.New("staging budget is closed")
 )
 
@@ -217,6 +218,7 @@ func (b *Budget) reserveOrdinary(req Request) error {
 // failure retains the charge and binds all retries to the same receipt so an
 // ambiguous failure after file publication never admits an extra blob. A
 // completed retry checks the existing blob without consuming the input.
+// With nil input, an unwritten reservation returns ErrReservationNotStaged.
 func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob, error) {
 	if !validReceipt(expected) {
 		return Blob{}, ErrBlobMismatch
@@ -250,7 +252,7 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 	replay := entry.staged
 	if source == nil && !replay {
 		b.mu.Unlock()
-		return Blob{}, errors.New("missing staging input")
+		return Blob{}, ErrReservationNotStaged
 	}
 	entry.receipt = expected
 	entry.started, entry.writing = true, true

@@ -34,10 +34,12 @@ class BudgetBridge:
         self.process = process
         self.lock = Lock()
 
-    def call(self, operation, reservation="", *, tenant="fixture", kind=UPLOAD, size=0, data=b""):
+    def call(self, operation, reservation="", *, tenant="fixture", kind=UPLOAD, size=0, data=b"", expected=None):
         request = {"Op": operation, "Request": {"ID": reservation, "Tenant": tenant, "Class": kind, "Bytes": size}}
         if operation == "stage":
             request["Payload"] = base64.b64encode(data).decode()
+        if expected is not None:
+            request["Expected"] = expected
         with self.lock:
             self.process.stdin.write(json.dumps(request) + "\n")
             self.process.stdin.flush()

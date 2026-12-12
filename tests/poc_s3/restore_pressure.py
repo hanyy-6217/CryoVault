@@ -57,6 +57,16 @@ class RecallFlow(Flow):
         self.budget.require("stage", job["id"], data=raw)
         assert self.checked_bytes(self.work / "budget" / obj["sha256"], obj) == raw
 
+    def ensure_restore_payload(self, obj, archive, job):
+        # The digest path can be shared. Only the durable receipt owned by
+        # this reservation permits reuse without reading the source again.
+        expected = {"SHA256": obj["sha256"], "Size": obj["size"]}
+        outcome = self.budget.call("verify", job["id"], expected=expected)["Code"]
+        if outcome == "not_staged":
+            self.materialize_restore(obj, archive, job)
+        elif outcome != "ok":
+            raise S3Error(503, "ServiceUnavailable")
+
     def readable_path(self, obj, archive, restore):
         if archive["state"] == "COMMITTED" and restore["state"] == "READY":
             return self.work / "budget" / obj["sha256"]
