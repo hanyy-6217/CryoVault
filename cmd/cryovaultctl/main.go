@@ -14,7 +14,16 @@ import (
 	"cryovault/internal/workerclient"
 )
 
-const usage = "Usage: cryovaultctl drive list | cryovaultctl inventory [--tape-socket PATH --changer-socket PATH] | cryovaultctl topology reconcile < topology.json | cryovaultctl device compare < binding.json | cryovaultctl manifest verify PAGE... < evidence.json | cryovaultctl manifest verify-extents --segment-dir DIR [--max-bytes N] PAGE... < evidence.json | cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID] [--ca PATH] [--cert PATH --key PATH]"
+const usage = `Usage:
+  cryovaultctl drive list
+  cryovaultctl inventory [--tape-socket PATH --changer-socket PATH]
+  cryovaultctl device compare < binding.json
+  cryovaultctl topology reconcile < topology.json
+  cryovaultctl manifest verify PAGE... < evidence.json
+  cryovaultctl manifest verify-extents --segment-dir DIR [--max-bytes N] PAGE... < evidence.json
+  cryovaultctl manifest extract-extent --segment-dir DIR --ordinal N PAGE... < evidence.json
+  cryovaultctl manifest extract-object --segment-dir DIR --object-evidence FILE PAGE... < evidence.json
+  cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID] [--ca PATH] [--cert PATH --key PATH]`
 
 func main() {
 	args := os.Args[1:]
