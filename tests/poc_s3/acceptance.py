@@ -10,6 +10,7 @@ from pathlib import Path
 import secrets
 import tempfile
 import time
+import zlib
 
 from botocore.config import Config
 from botocore.exceptions import ClientError
@@ -51,6 +52,36 @@ def expect_status(status, call):
             assert "content-length" not in metadata["HTTPHeaders"]
         return metadata["HTTPHeaders"]
     raise AssertionError(f"expected HTTP status {status}")
+
+
+def check_upload_checksums(client, flow):
+    data = b"explicit signed payload checksum"
+    vectors = {
+        "ContentMD5": hashlib.md5(data, usedforsecurity=False).digest(),
+        "ChecksumCRC32": zlib.crc32(data).to_bytes(4, "big"),
+        "ChecksumSHA1": hashlib.sha1(data, usedforsecurity=False).digest(),
+        "ChecksumSHA256": hashlib.sha256(data).digest(),
+    }
+    for field, checksum in vectors.items():
+        request = {"Bucket": BUCKET, "Key": f"checksums/{field}"}
+        staging = set((flow.work / "staging").iterdir())
+        expect_error("BadDigest", lambda: client.put_object(
+            **request, Body=data, **{field: base64.b64encode(bytes(len(checksum))).decode()}))
+        assert set((flow.work / "staging").iterdir()) == staging
+        assert flow.database[flow.key("object", request["Key"])] is None
+        result = client.put_object(**request, Body=data, **{field: base64.b64encode(checksum).decode()})
+        assert result["ResponseMetadata"]["HTTPStatusCode"] == 200
+        with closing(client.get_object(**request)["Body"]) as body:
+            assert body.read() == data
+
+    request = {"Bucket": BUCKET, "Key": "checksums/sdk-declared"}
+    result = client.put_object(**request, Body=data, ChecksumAlgorithm="CRC32")
+    assert result["ResponseMetadata"]["HTTPStatusCode"] == 200
+    unsupported = {"Bucket": BUCKET, "Key": "checksums/unsupported"}
+    expect_error("NotImplemented", lambda: client.put_object(
+        **unsupported, Body=data, ChecksumCRC32C="AAAAAA=="))
+    assert flow.database[flow.key("object", unsupported["Key"])] is None
+    print("Signed PutObject: MD5, CRC32, SHA1 and SHA256 validated before staging; SDK CRC32 passed", flush=True)
 
 
 def check_ranges(client, request, data):
@@ -117,6 +148,13 @@ def verify(db, work, tape, size):
     data = os.urandom(size)
     digest = hashlib.sha256(data)
     request = {"Bucket": BUCKET, "Key": "acceptance/signed object.bin"}
+
+    if tape is None:
+        checksum_root = work / "checksum-requests"
+        checksum_root.mkdir()
+        checksum_flow = Flow(db, checksum_root, run_id + "-checksums", volume_id)
+        with gateway(checksum_flow, secret) as endpoint, closing(sdk(endpoint, secret)) as s3:
+            check_upload_checksums(s3, checksum_flow)
 
     with gateway(flow, secret) as endpoint, closing(sdk(endpoint, secret)) as s3:
         with closing(sdk(endpoint, (secret[0], secrets.token_hex(32)))) as wrong:

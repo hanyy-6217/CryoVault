@@ -19,6 +19,7 @@ import threading
 import time
 from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree
+import zlib
 
 import botocore.auth
 from botocore.awsrequest import AWSRequest
@@ -30,6 +31,13 @@ BUCKET = "cryovault-acceptance"
 REGION = "us-east-1"
 MAX_DATA = 32 * 1024 * 1024
 COPY_BLOCK = 1024 * 1024
+UPLOAD_CHECKSUMS = {
+    "crc32": lambda data: zlib.crc32(data).to_bytes(4, "big"),
+    "md5": lambda data: hashlib.md5(data, usedforsecurity=False).digest(),
+    "sha1": lambda data: hashlib.sha1(data, usedforsecurity=False).digest(),
+    "sha256": lambda data: hashlib.sha256(data).digest(),
+    "sha512": lambda data: hashlib.sha512(data).digest(),
+}
 ETAG = r'(?:W/)?"[\x21\x23-\x7e\x80-\xff]*"'
 ETAG_LIST = re.compile(f"{ETAG}(?:[ \t]*,[ \t]*{ETAG})*")
 
@@ -312,12 +320,37 @@ def authenticate(handler, body):
 
 
 def verify_payload(handler, body):
-    provided_hash = handler.headers.get("x-amz-content-sha256", "")
-    if not hmac.compare_digest(provided_hash, sha256(body)):
+    headers = handler.headers
+    provided_hash = headers.get_all("x-amz-content-sha256", [])
+    payload_sha = hashlib.sha256(body)
+    if len(provided_hash) != 1 or not hmac.compare_digest(
+            provided_hash[0].encode("latin-1"), payload_sha.hexdigest().encode("ascii")):
         raise S3Error(400, "BadDigest")
-    checksum = handler.headers.get("x-amz-checksum-sha256")
-    if checksum and not hmac.compare_digest(checksum, base64.b64encode(hashlib.sha256(body).digest()).decode()):
+    if handler.command == "PUT":
+        verify_upload_checksums(headers, body, payload_sha.digest())
+    else:
+        checksum = headers.get("x-amz-checksum-sha256")
+        if checksum and not hmac.compare_digest(checksum.encode("latin-1"), base64.b64encode(payload_sha.digest())):
+            raise S3Error(400, "BadDigest")
+
+
+def verify_upload_checksums(headers, body, payload_digest):
+    prefix = "x-amz-checksum-"
+    algorithms = {name.lower().removeprefix(prefix) for name in headers.keys()
+                  if name.lower().startswith(prefix) and name.lower() != prefix + "type"}
+    declared = headers.get_all("x-amz-sdk-checksum-algorithm", [])
+    if declared and (len(declared) != 1 or declared[0].lower() not in algorithms):
         raise S3Error(400, "BadDigest")
+    if algorithms - UPLOAD_CHECKSUMS.keys():
+        raise S3Error(501, "NotImplemented")
+    supplied = {prefix + name: name for name in algorithms}
+    if headers.get_all("Content-MD5", []):
+        supplied["Content-MD5"] = "md5"
+    for name, algorithm in supplied.items():
+        values = headers.get_all(name, [])
+        expected = payload_digest if algorithm == "sha256" else UPLOAD_CHECKSUMS[algorithm](body)
+        if len(values) != 1 or not hmac.compare_digest(values[0].encode("latin-1"), base64.b64encode(expected)):
+            raise S3Error(400, "BadDigest")
 
 
 def authenticate_headers(handler):

@@ -188,7 +188,12 @@ def run_case(db, directory, executable, label, active, expected_bytes):
             assert status == 400 and b"<Code>BadDigest</Code>" in response
             assert budget.require("observe") == available
             expect_error("NoSuchKey", lambda: client.get_object(**request))
-            assert client.put_object(**request, Body=data)["ResponseMetadata"]["HTTPStatusCode"] == 200
+            expect_error("BadDigest", lambda: client.put_object(**request, Body=data, ChecksumCRC32="AAAAAA=="))
+            assert budget.require("observe") == available
+            assert sorted(entry.name for entry in (directory / "budget").iterdir()) == media_before
+            expect_error("NoSuchKey", lambda: client.get_object(**request))
+            assert client.put_object(**request, Body=data, ChecksumAlgorithm="CRC32")[
+                "ResponseMetadata"]["HTTPStatusCode"] == 200
             assert client.head_object(**request)["ContentLength"] == len(data)
             with client.get_object(**request)["Body"] as stream:
                 assert stream.read() == data
@@ -198,6 +203,7 @@ def run_case(db, directory, executable, label, active, expected_bytes):
             assert (directory / "budget" / sha256(data)).read_bytes() == data
         return {"class": by_class[pressured]["class"], "borrowed_bytes": expected_bytes,
                 "header_only_status": 503, "sdk_pressure_status": 503, "digest_error_status": 400,
+                "declared_checksum_error_status": 400,
                 "retried_bytes": len(data), "charged_recovery_bytes": 20}
 
 
