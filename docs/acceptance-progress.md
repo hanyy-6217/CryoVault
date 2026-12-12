@@ -14,6 +14,8 @@
 
 开发验证只读取 sysfs、机械手状态和 PR IN。未更改 PR，未加载、写入或格式化介质。实际进程占用和持久保留须分别查证。只读归并结果用于盘点，驱动与机械手稳定映射和接管仍须 HAL 真机验收。[Linux SCSI Tape Driver](https://docs.kernel.org/scsi/st.html) · [sg_persist](https://github.com/hreinecke/sg3_utils/blob/master/doc/sg_persist.8)
 
+接手新环境时，先执行 [只读预检脚本](../tests/hardware/lto-preflight.sh)列出磁带、机械手与本机 FC 发起端。按各节点实际映射传入驱动与机械手的 `/dev/sgN`，查询 PR 状态及槽位；脚本不变更保留或介质。每个节点单独核对设备身份，设备编号不能跨节点复用。
+
 ## POC-4 · 本地 FoundationDB 事务
 
 [探针](../tests/poc4/fdb_probe.py)启动独立的单节点内存 FDB，仅绑定回环地址，使用临时目录，退出时回收自身进程。运行环境为 FoundationDB 7.4.8 服务端、客户端原生库及同版 Python 绑定，API 740。验证版本只用于本轮试验。
