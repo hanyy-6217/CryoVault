@@ -1,0 +1,29 @@
+{
+  "fdb_version": "7.4.8",
+  "integrity_cases": {
+    "damaged_batch_shapes": 4,
+    "deterministic_cases": 20,
+    "fence_conflicts": 20
+  },
+  "native_samples": [
+    {
+      "attempts": 160,
+      "confirmed": 26,
+      "missing": 7,
+      "native_error": 1021,
+      "phase": "batch"
+    },
+    {
+      "attempts": 160,
+      "confirmed": 20,
+      "missing": 6,
+      "native_error": 1021,
+      "phase": "seal"
+    }
+  ],
+  "node": "node94",
+  "source_sha256": {
+    "tests/poc4/fault_probe.py": "cbd23734c76c708d7ebc0d704c6de783d2308a83b1c731d8bab62a9867eac174",
+    "tests/poc4/seal_recovery_probe.py": "a1d62d6dfa24f6353e0722282ccc4d20d9b78db203d60153ea4743d176b5936b"
+  }
+}

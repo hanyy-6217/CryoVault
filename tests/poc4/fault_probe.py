@@ -129,21 +129,35 @@ def exercise_native_unknown(db, server):
     print(f"P4-03: native FDB {UNKNOWN}: {observed}; all reconciled to exactly one winner and event", flush=True)
 
 
+def batch_keys(probe, attempt, number, row):
+    version, chunk, lba, offset, *_ = row
+    return (probe.key("batch", attempt, number),
+            probe.key("chk", attempt, version, 0, chunk),
+            probe.key("t_idx", "test-media", 1, lba, offset, attempt, version, 0, chunk))
+
+
+def batch_status(tr, probe, attempt, number, row):
+    payload = tuples.pack(row)
+    observed = [future.value for future in (tr[key] for key in batch_keys(probe, attempt, number, row))]
+    if all(value is None for value in observed):
+        return "missing"
+    return "confirmed" if observed == [payload] * len(observed) else "mismatch"
+
+
 def try_batch(probe, attempt, epoch, number, row):
+    if not 0 <= number < len(PLAN) or row != PLAN[number]:
+        return None
     tr = probe.transaction()
     if tr[probe.key("archive")].value != tuples.pack((PENDING, attempt, epoch)):
         return None
-    if tr[probe.key("bnd", attempt)].value != PREPARING or row != PLAN[number]:
+    if tr[probe.key("bnd", attempt)].value != PREPARING:
         return None
-    batch = probe.key("batch", attempt, number)
+    status = batch_status(tr, probe, attempt, number, row)
+    if status != "missing":
+        return "replayed" if status == "confirmed" else None
     payload = tuples.pack(row)
-    prior = tr[batch].value
-    if prior is not None:
-        return "replayed" if prior == payload else None
-    version, chunk, lba, offset, *_ = row
-    tr[batch] = payload
-    tr[probe.key("chk", attempt, version, 0, chunk)] = payload
-    tr[probe.key("t_idx", "test-media", 1, lba, offset, attempt, version, 0, chunk)] = payload
+    for key in batch_keys(probe, attempt, number, row):
+        tr[key] = payload
     return tr
 
 
@@ -153,27 +167,38 @@ def seal(probe, attempt, epoch, receipts):
         return None
     if tr[probe.key("bnd", attempt)].value != PREPARING:
         return None
-    rows = [tr[probe.key("batch", attempt, i)].value for i in range(len(PLAN))]
-    if None in rows:
+    if set(receipts) != set(probe.volumes):
         return None
-    digest = sha256(b"".join(rows)).digest()
-    for volume in probe.volumes:
-        fence = tr[probe.key("fence", volume)].value
-        expected = (attempt, epoch, volume, fence, b"synced", digest, len(rows), 8192)
-        if receipts.get(volume) != expected:
+    if any(batch_status(tr, probe, attempt, number, row) != "confirmed" for number, row in enumerate(PLAN)):
+        return None
+    for volume, expected in expected_receipts(tr, probe, attempt, epoch).items():
+        if expected[3] is None or receipts[volume] != expected:
             return None
-        tr[probe.key("sealed-fence", attempt, volume)] = fence
+        tr[probe.key("sealed-fence", attempt, volume)] = expected[3]
+    tr[probe.key("seal-proof", attempt)] = seal_proof(probe, receipts)
     tr[probe.key("bnd", attempt)] = SEALED
     return tr
+
+
+def seal_proof(probe, receipts):
+    return tuples.pack(tuple(receipts[volume] for volume in probe.volumes))
+
+
+def expected_receipts(tr, probe, attempt, epoch):
+    digest = sha256(b"".join(map(tuples.pack, PLAN))).digest()
+    return {volume: (attempt, epoch, volume, tr[probe.key("fence", volume)].value,
+                     b"synced", digest, len(PLAN), sum(row[4] for row in PLAN)) for volume in probe.volumes}
 
 
 def prepared_media_publish(probe, attempt, epoch):
     tr = probe.prepared_publish(attempt, epoch)
     if tr is None or isinstance(tr, bytes):
         return tr
-    for volume in probe.volumes:
-        fence = tr[probe.key("fence", volume)].value
-        if tr[probe.key("sealed-fence", attempt, volume)].value != fence:
+    receipts = expected_receipts(tr, probe, attempt, epoch)
+    if tr[probe.key("seal-proof", attempt)].value != seal_proof(probe, receipts):
+        return None
+    for volume, receipt in receipts.items():
+        if receipt[3] is None or tr[probe.key("sealed-fence", attempt, volume)].value != receipt[3]:
             return None
     return tr
 

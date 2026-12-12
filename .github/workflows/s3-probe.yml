@@ -96,6 +96,7 @@ jobs:
           dir="$RUNNER_TEMP/cryovault-fdb"
           export LD_LIBRARY_PATH="$dir"
           python -u -m tests.poc4.fault_probe "$dir"
+          python -u -m tests.poc4.seal_recovery_probe "$dir"
           python -u -m tests.poc4.lifecycle_probe "$dir"
           python -u -m tests.poc4.fdb_probe "$dir" --races-only
           python -u -m tests.poc4.concurrent_publication_probe "$dir"
