@@ -76,6 +76,6 @@ LD_LIBRARY_PATH="$release" python3.11 -u -m tests.poc_control.pitr_probe "$relea
 LD_LIBRARY_PATH="$release" python3.11 -u -m tests.poc_control.dispatch_probe "$release" "$etcd_binary"
 ```
 
-探针使用隔离 PostgreSQL、FDB SSD 实例及 etcd。PostgreSQL 先持久化新的期望策略，再暂停该临时容器以验证读取确实失败。模拟派工仍绑定 FDB 已发布的策略，重复请求只留一条决策。恢复 PostgreSQL 并发布新策略后，先前准备的事务以原生 `1020` 失败。etcd 纪元推进而 FDB 镜像滞后时，旧纪元和新纪元的当前请求均拒绝。缺隔离证据无法更新镜像；镜像更新后旧事务再次以 `1020` 失败，当前纪元才可记录模拟决策。
+探针使用隔离 PostgreSQL、FDB SSD 实例及 etcd。PostgreSQL 先持久化新的期望策略，再暂停该临时容器以验证读取确实失败。模拟派工仍绑定 FDB 已发布的策略，重复请求只留一条决策。恢复 PostgreSQL 并发布新策略后，先前准备的事务以原生 `1020` 失败。etcd 纪元推进而 FDB 镜像滞后时，旧纪元和新纪元的当前请求均拒绝。缺隔离证据无法更新镜像；镜像更新后旧事务再次以 `1020` 失败，当前纪元才可记录模拟决策。临时移除生效策略对应的持久发布凭证时，既有事务冲突，新请求也会拒绝，且不会新增模拟决策。
 
 隔离证明由夹具提供，派工写入的是测试记录。旧发起端是否能继续发出已接收的硬件命令，须依靠真实 Worker 和物理 fencing 的单独门禁。

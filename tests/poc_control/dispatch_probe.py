@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 import subprocess
 
@@ -24,11 +25,27 @@ class Admission:
         return tuples.pack((self.effective, self.owner))
 
 
+def effective_policy(authority, tr):
+    record = tr[authority.key("effective")].value
+    if record is not None:
+        try:
+            generation, operation, digest, body = tuples.unpack(record)
+            if (type(generation) is int and generation > 0 and isinstance(operation, str) and operation and
+                    isinstance(body, bytes) and digest == sha256(body).digest() and
+                    tr[authority.key("receipt", operation)].value == tuples.pack((generation, operation, digest))):
+                return record
+        except (TypeError, ValueError):
+            pass
+    raise Conflict("effective policy has no valid publication receipt")
+
+
 def capture(authority, coordinator, command):
-    policy, mirror = authority.state()
+    tr = authority.transaction()
+    policy = effective_policy(authority, tr)
+    mirror = tr[authority.key("owner")].value
     owner = coordinator.owner()
-    if policy is None or owner == (0, 0) or mirror != tuples.pack(owner):
-        raise Conflict("active policy or owner mirror not ready")
+    if owner == (0, 0) or mirror != tuples.pack(owner):
+        raise Conflict("owner mirror not ready")
     return Admission(command, policy, owner)
 
 
@@ -36,7 +53,7 @@ def prepare_dispatch(authority, coordinator, admission):
     # This transaction records a simulated decision, not a hardware grant. The
     # real worker must enforce its independent epoch and device fencing.
     tr = authority.transaction()
-    policy = tr[authority.key("effective")].value
+    policy = effective_policy(authority, tr)
     mirror = tr[authority.key("owner")].value
     if policy != admission.effective:
         raise Conflict("effective policy changed")
@@ -127,9 +144,21 @@ def exercise(pg, db, coordinator):
     assert dispatches(active) == expected
     expect_rejected(lambda: prepare_dispatch(active, coordinator, replace(fresh, command=live.command)), "different")
     assert ledger.desired() == second and active.state() == (second.record(), tuples.pack(owner_two))
+
+    intact = capture(active, coordinator, "prepared-before-receipt-loss")
+    pending = prepare_dispatch(active, coordinator, intact)
+    receipt = active.key("receipt", second.operation)
+    original = db[receipt]
+    del db[receipt]
+    expect_conflict(pending)
+    expect_rejected(lambda: capture(active, coordinator, "missing-receipt"), "publication receipt")
+    expect_rejected(lambda: prepare_dispatch(active, coordinator, intact), "publication receipt")
+    assert dispatches(active) == expected
+    db[receipt] = original
+    assert capture(active, coordinator, intact.command) == intact
     print("AT-043: real PostgreSQL paused with newer desired policy, old effective policy remained in use; "
           "native 1020 fenced pending policy and owner mutations; both epochs denied in mirror gap; "
-          "one simulated dispatch per valid decision", flush=True)
+          "missing publication receipt fenced, one simulated dispatch per valid decision", flush=True)
 
 
 def main():
