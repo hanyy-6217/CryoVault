@@ -1,0 +1,129 @@
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from dataclasses import replace
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+import socket
+import tempfile
+from threading import Event
+import unittest
+
+from tests.poc_dataplane.stream import HEADER, MAX_FRAME, Ack, Credits, Frame, Rejected, Spool, receive
+
+IDENTITY = (2, 3, 4, 5, 6, 7)
+FIRST = b"first payload"
+SECOND = b"next payload"
+
+
+def frame(seq, offset, data):
+    return Frame(IDENTITY, seq, offset, data, sha256(data).digest())
+
+
+def send_partial(payload):
+    left, right = socket.socketpair()
+    left.settimeout(5)
+    right.settimeout(5)
+    left.sendall(payload)
+    return left, right
+
+
+class StreamProbe(unittest.TestCase):
+    def test_resume_from_durable_boundary_with_duplicate_and_commit_interrupt(self):
+        credits = Credits(MAX_FRAME)
+        first = frame(0, 0, FIRST)
+        second = frame(1, len(FIRST), SECOND)
+        with tempfile.TemporaryDirectory(prefix="cryovault-stream-") as root:
+            path = Path(root) / "spool.db"
+            with closing(Spool(path, IDENTITY)) as spool:
+                left, right = send_partial(first.encode() + second.encode()[:-1])
+                with left, right, right.makefile("rb", buffering=0) as reader:
+                    left.shutdown(socket.SHUT_WR)
+                    with receive(reader, IDENTITY, credits) as (incoming, ack):
+                        self.assertEqual(ack, Ack("TRANSPORT", 0, len(FIRST)))
+                        self.assertEqual(spool.checkpoint(), (0, 0))
+                        self.assertEqual(spool.store(incoming), Ack("SPOOL_DURABLE", 0, len(FIRST)))
+                    with self.assertRaises(EOFError), receive(reader, IDENTITY, credits):
+                        self.fail("incomplete frame admitted")
+                self.assertEqual(credits.used, 0)
+            with closing(Spool(path, IDENTITY)) as spool:
+                self.assertEqual(spool.checkpoint(), (1, len(FIRST)))
+                self.assertEqual(spool.digest(), sha256(FIRST).digest())
+                self.assertEqual(spool.store(first), Ack("SPOOL_DURABLE", 0, len(FIRST)))
+                self.assertEqual(spool.checkpoint(), (1, len(FIRST)))
+                with self.assertRaisesRegex(Rejected, "duplicate differs"):
+                    spool.store(frame(0, 0, b"another message"))
+                with self.assertRaisesRegex(Rejected, "durable boundary"):
+                    spool.store(frame(2, len(FIRST), SECOND))
+                with receive(BytesIO(second.encode()), IDENTITY, credits) as (incoming, ack):
+                    self.assertEqual(ack.level, "TRANSPORT")
+                    with self.assertRaises(InterruptedError):
+                        spool.store(incoming, interrupted=True)
+                self.assertEqual(spool.checkpoint(), (1, len(FIRST)))
+            with closing(Spool(path, IDENTITY)) as spool:
+                self.assertEqual(spool.checkpoint(), (1, len(FIRST)))
+                spool.store(second)
+                self.assertEqual(spool.checkpoint(), (2, len(FIRST) + len(SECOND)))
+                self.assertEqual(spool.digest(), sha256(FIRST + SECOND).digest())
+                self.assertEqual(first.payload + second.payload, FIRST + SECOND)
+            with self.assertRaisesRegex(Rejected, "spool identity"):
+                Spool(path, (2, 4, 4, 5, 6, 7))
+
+            with closing(Spool(path, IDENTITY)) as spool:
+                with spool.db:
+                    spool.db.execute("UPDATE segments SET payload=? WHERE seq=0", (b"corrupt",))
+                with self.assertRaisesRegex(Rejected, "corrupt durable spool"):
+                    spool.digest()
+
+    def test_reject_wrong_binding_oversize_and_checksum(self):
+        credits = Credits(MAX_FRAME)
+        original = frame(0, 0, FIRST)
+        for field in range(6):
+            binding = list(IDENTITY)
+            binding[field] += 1
+            with self.subTest(field=field), self.assertRaisesRegex(Rejected, "identity"):
+                with receive(BytesIO(replace(original, identity=tuple(binding)).encode()[:HEADER.size]),
+                             IDENTITY, credits):
+                    self.fail("foreign frame admitted")
+        header = HEADER.pack(*IDENTITY, 0, 0, MAX_FRAME + 1, original.digest)
+        with self.assertRaisesRegex(Rejected, "size"), receive(BytesIO(header), IDENTITY, credits):
+            self.fail("oversized frame admitted")
+        corrupted = replace(original, payload=b"\x00" * len(FIRST))
+        with self.assertRaisesRegex(Rejected, "hash"), receive(BytesIO(corrupted.encode()), IDENTITY, credits):
+            self.fail("corrupted frame admitted")
+        self.assertEqual(credits.used, 0)
+
+    def test_slow_receiver_windows_and_cancellation(self):
+        credits = Credits(MAX_FRAME)
+        data = frame(0, 0, b"\x00" * MAX_FRAME).encode()
+        def buffered(done):
+            with receive(BytesIO(data), IDENTITY, credits) as (_, ack):
+                self.assertEqual(ack.level, "TRANSPORT")
+                done.set()
+
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            done = Event()
+            with receive(BytesIO(data), IDENTITY, credits):
+                other = worker.submit(buffered, done)
+                self.assertTrue(credits.stalled.wait(5))
+                self.assertFalse(done.is_set())
+                self.assertEqual(credits.used, MAX_FRAME)
+            other.result(timeout=5)
+            self.assertTrue(done.is_set())
+            self.assertEqual(credits.peak, MAX_FRAME)
+            self.assertEqual(credits.used, 0)
+
+            credits.stalled.clear()
+            done.clear()
+            with receive(BytesIO(data), IDENTITY, credits):
+                other = worker.submit(buffered, done)
+                self.assertTrue(credits.stalled.wait(5))
+                credits.cancel()
+                with self.assertRaises(InterruptedError):
+                    other.result(timeout=5)
+                self.assertFalse(done.is_set())
+            self.assertEqual(credits.used, 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
