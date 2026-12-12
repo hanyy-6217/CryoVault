@@ -1,0 +1,83 @@
+{
+  "before_fix": "The original fixture reselected the old identity and advanced its checkpoint from 870 to 1092 bytes.",
+  "checkpoint": {
+    "active_binding": [
+      1,
+      8,
+      2,
+      4,
+      9,
+      10
+    ],
+    "active_boundary": [
+      1,
+      441
+    ],
+    "competing_boundary": [
+      0,
+      0
+    ],
+    "native_conflict_checks": [
+      "prepared_old_checkpoint",
+      "competing_selection"
+    ],
+    "old_boundary": [
+      2,
+      870
+    ],
+    "rejected_foreign_dimensions": [
+      "stream",
+      "copy"
+    ],
+    "rejected_rollback_dimensions": [
+      "attempt",
+      "owner_epoch",
+      "stop_epoch",
+      "volume_generation"
+    ],
+    "source_retained": true
+  },
+  "environment": "FoundationDB 7.4.8 disposable SSD instance, SQLite spool",
+  "logs": {
+    "fdb": {
+      "lines": [
+        "Database created",
+        "AT-038 FDB checkpoint: local bytes 1092, FDB fenced at 870; lost pre/post-commit replies reconciled, exact replay idempotent, stale attempt returned native 1020; source retained",
+        "{\"active_binding\": [1, 8, 2, 4, 9, 10], \"active_boundary\": [1, 441], \"competing_boundary\": [0, 0], \"native_conflict_checks\": [\"prepared_old_checkpoint\", \"competing_selection\"], \"old_boundary\": [2, 870], \"rejected_foreign_dimensions\": [\"stream\", \"copy\"], \"rejected_rollback_dimensions\": [\"attempt\", \"owner_epoch\", \"stop_epoch\", \"volume_generation\"], \"source_retained\": true}"
+      ],
+      "sha256": "54212d80410cf6710caeadbd6563cfb113ceec92da107bc22b9a0cff7e56525f"
+    },
+    "stream": {
+      "lines": [
+        "test_digest_stays_on_one_snapshot_during_concurrent_append (tests.poc_dataplane.test_stream.StreamProbe.test_digest_stays_on_one_snapshot_during_concurrent_append) ... ok",
+        "test_expired_credit_deadline_does_not_consume_available_window (tests.poc_dataplane.test_stream.StreamProbe.test_expired_credit_deadline_does_not_consume_available_window) ... ok",
+        "test_mtls_peer_authentication_preserves_resume_boundary (tests.poc_dataplane.test_stream.StreamProbe.test_mtls_peer_authentication_preserves_resume_boundary) ... ok",
+        "test_reject_wrong_binding_oversize_and_checksum (tests.poc_dataplane.test_stream.StreamProbe.test_reject_wrong_binding_oversize_and_checksum) ... ok",
+        "test_resume_from_durable_boundary_with_duplicate_and_commit_interrupt (tests.poc_dataplane.test_stream.StreamProbe.test_resume_from_durable_boundary_with_duplicate_and_commit_interrupt) ... ok",
+        "test_resume_rejects_unverified_durable_prefix (tests.poc_dataplane.test_stream.StreamProbe.test_resume_rejects_unverified_durable_prefix) ... ok",
+        "test_slow_receiver_windows_and_cancellation (tests.poc_dataplane.test_stream.StreamProbe.test_slow_receiver_windows_and_cancellation) ... ok",
+        "test_tcp_backpressure_expires_only_the_waiting_flow (tests.poc_dataplane.test_stream.StreamProbe.test_tcp_backpressure_expires_only_the_waiting_flow) ... ok",
+        "test_tcp_frame_deadline_releases_partial_payload_credit (tests.poc_dataplane.test_stream.StreamProbe.test_tcp_frame_deadline_releases_partial_payload_credit) ... ok",
+        "test_tcp_midframe_restart_preserves_durable_spool (tests.poc_dataplane.test_stream.StreamProbe.test_tcp_midframe_restart_preserves_durable_spool) ... ok",
+        "",
+        "----------------------------------------------------------------------",
+        "Ran 10 tests in 2.262s",
+        "",
+        "OK"
+      ],
+      "sha256": "25940c047f319c72f4b154f0c1497431cc1c5e2cbb60ba0e893e9b3949f1fee1"
+    }
+  },
+  "node": "node94",
+  "run_directory": "/home/.cv-fdb-rebind.V2q3lACp",
+  "source_commit": "b4480133db9ed9a739c048867e067a3a9d0500b9",
+  "source_sha256": {
+    "tests/poc4/fdb_probe.py": "72410130462315d6af242146f595bf933ab6e3075551ff4fe178e02d368a6a9c",
+    "tests/poc_dataplane/fdb_checkpoint.py": "6b09ce52b9ed358ff29d59466be04c55fcd5798ced4a0596919bcce230606a62",
+    "tests/poc_dataplane/stream.py": "b0e38a2717b2323d3ea720d0df4f8aea026db7059f38a0880e8ac2be1c58c6e9"
+  },
+  "status": {
+    "fdb": 0,
+    "stream": 0
+  }
+}
