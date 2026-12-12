@@ -2,6 +2,7 @@ package resource
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -52,32 +53,72 @@ func discoverPaths(class string, names *regexp.Regexp, peripheralType string, vp
 			continue
 		}
 
-		device, err := filepath.EvalSymlinks(filepath.Join(class, entry.Name(), "device"))
+		path, selected, err := readBoundSCSIPath(entry.Name(), filepath.Join(class, entry.Name(), "device"), peripheralType, vpdType)
 		if err != nil {
 			return nil, err
 		}
-		if peripheralType != "" {
-			value, err := os.ReadFile(filepath.Join(device, "type"))
-			if err != nil {
-				return nil, err
-			}
-			if strings.TrimSpace(string(value)) != peripheralType {
-				continue
-			}
+		if selected {
+			paths = append(paths, path)
 		}
-
-		path, err := readSCSIPath(entry.Name(), device, vpdType)
-		if err != nil {
-			return nil, err
-		}
-		paths = append(paths, path)
 	}
-
 	return paths, nil
 }
 
-func readSCSIPath(kernelName, device string, vpdType byte) (SCSIPath, error) {
-	path := SCSIPath{KernelName: kernelName, SCSIAddress: filepath.Base(device)}
+func readBoundSCSIPath(kernelName, alias, peripheralType string, vpdType byte) (SCSIPath, bool, error) {
+	device, err := filepath.EvalSymlinks(alias)
+	if err != nil {
+		return SCSIPath{}, false, err
+	}
+	pinned, err := os.OpenRoot(device)
+	if err != nil {
+		return SCSIPath{}, false, err
+	}
+	defer pinned.Close()
+	identity, err := pinned.Stat(".")
+	if err != nil {
+		return SCSIPath{}, false, err
+	}
+	checkBinding := func() error {
+		current, err := filepath.EvalSymlinks(alias)
+		if err != nil {
+			return err
+		}
+		observed, err := os.Stat(alias)
+		if err != nil {
+			return err
+		}
+		if current != device || !os.SameFile(identity, observed) {
+			return fmt.Errorf("SCSI device binding changed for %s", kernelName)
+		}
+		return nil
+	}
+	if err := checkBinding(); err != nil {
+		return SCSIPath{}, false, err
+	}
+	selected := true
+	if peripheralType != "" {
+		value, err := fs.ReadFile(pinned.FS(), "type")
+		if err != nil {
+			return SCSIPath{}, false, err
+		}
+		selected = strings.TrimSpace(string(value)) == peripheralType
+	}
+	var path SCSIPath
+	if selected {
+		path, err = readSCSIPath(kernelName, filepath.Base(device), pinned, vpdType)
+		if err != nil {
+			return SCSIPath{}, false, err
+		}
+	}
+	if err := checkBinding(); err != nil {
+		return SCSIPath{}, false, err
+	}
+	return path, selected, nil
+}
+
+func readSCSIPath(kernelName, scsiAddress string, device *os.Root, vpdType byte) (SCSIPath, error) {
+	path := SCSIPath{KernelName: kernelName, SCSIAddress: scsiAddress}
+
 	attributes := []struct {
 		name string
 		dest *string
@@ -88,7 +129,7 @@ func readSCSIPath(kernelName, device string, vpdType byte) (SCSIPath, error) {
 		{name: "wwid", dest: &path.WWID},
 	}
 	for _, attribute := range attributes {
-		data, err := os.ReadFile(filepath.Join(device, attribute.name))
+		data, err := fs.ReadFile(device.FS(), attribute.name)
 		if attribute.name == "wwid" && errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

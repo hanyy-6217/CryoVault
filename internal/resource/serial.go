@@ -6,7 +6,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -25,11 +24,11 @@ const (
 
 // readUnitSerial reads the kernel's cached VPD and optional decoded serial
 // attributes. Different nonempty reports are contradictory evidence.
-func readUnitSerial(device string, peripheralType byte) (string, string) {
+func readUnitSerial(device *os.Root, peripheralType byte) (string, string) {
 	var serial string
 	unavailable := false
 	for _, attribute := range []string{"vpd_pg80", "serial"} {
-		data, err := readSerialAttribute(filepath.Join(device, attribute))
+		data, err := readSerialAttribute(device, attribute)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			continue
@@ -70,8 +69,8 @@ func readUnitSerial(device string, peripheralType byte) (string, string) {
 	}
 }
 
-func readSerialAttribute(path string) ([]byte, error) {
-	file, err := os.Open(path)
+func readSerialAttribute(device *os.Root, name string) ([]byte, error) {
+	file, err := device.Open(name)
 	if err != nil {
 		return nil, err
 	}

@@ -17,6 +17,31 @@ namespace wire = cryovault::worker::v1;
 
 namespace {
 
+class DeviceDirectory {
+public:
+    explicit DeviceDirectory(const fs::path& device)
+        : fd_(open(device.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC)) {
+        if (fd_ == -1) {
+            throw std::runtime_error("cannot open SCSI device directory " + device.string());
+        }
+    }
+
+    ~DeviceDirectory() { close(fd_); }
+    DeviceDirectory(const DeviceDirectory&) = delete;
+    DeviceDirectory& operator=(const DeviceDirectory&) = delete;
+
+    fs::path path() const { return fs::path("/proc/self/fd") / std::to_string(fd_); }
+
+private:
+    const int fd_;
+};
+
+void check_binding(const fs::path& alias, const fs::path& device, const fs::path& pinned) {
+    if (fs::canonical(alias) != device || !fs::equivalent(alias, pinned)) {
+        throw std::runtime_error("SCSI device binding changed for " + alias.parent_path().filename().string());
+    }
+}
+
 std::string attribute(const fs::path& file, bool optional = false) {
     std::ifstream input(file);
     if (!input) {
@@ -138,18 +163,24 @@ wire::DiscoverResponse cryovault::discover(const fs::path& root, wire::DeviceKin
     }
     std::sort(paths.begin(), paths.end());
     for (const auto& path : paths) {
-        const auto device = fs::canonical(path / "device");
-        if (!tape && attribute(device / "type") != "8") {
+        const auto alias = path / "device";
+        const auto device = fs::canonical(alias);
+        const DeviceDirectory directory(device);
+        const auto pinned = directory.path();
+        check_binding(alias, device, pinned);
+        if (!tape && attribute(pinned / "type") != "8") {
+            check_binding(alias, device, pinned);
             continue;
         }
         auto* found = result.add_paths();
         found->set_kernel_name(path.filename().string());
         found->set_scsi_address(device.filename().string());
-        found->set_vendor(attribute(device / "vendor"));
-        found->set_model(attribute(device / "model"));
-        found->set_firmware_revision(attribute(device / "rev"));
-        found->set_wwid(attribute(device / "wwid", true));
-        read_serial(device, tape ? 0x01 : 0x08, *found);
+        found->set_vendor(attribute(pinned / "vendor"));
+        found->set_model(attribute(pinned / "model"));
+        found->set_firmware_revision(attribute(pinned / "rev"));
+        found->set_wwid(attribute(pinned / "wwid", true));
+        read_serial(pinned, tape ? 0x01 : 0x08, *found);
+        check_binding(alias, device, pinned);
     }
     return result;
 }

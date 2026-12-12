@@ -1,9 +1,13 @@
 from contextlib import ExitStack
+import errno
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def fixture(root, device_class, local_name, scsi, kind, wwid):
@@ -77,6 +81,57 @@ def serial_groups(root, inventory_command):
     assert changer["serial_status"] == "reported" and changer["unit_serial"] == "CHANGER 900", changer
 
 
+def reject_rebinding(root, device, inventory_command):
+    alias = root / "class" / "scsi_tape" / "st2" / "device"
+    replacement = device.with_name("3:0:9:0")
+    for replace_directory in (False, True):
+        shutil.copytree(device, replacement)
+        (replacement / "wwid").write_text("naa.replacement\n")
+        vendor = device / "vendor"
+        original = vendor.read_bytes()
+        vendor.unlink()
+        os.mkfifo(vendor)
+        process = subprocess.Popen(inventory_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 2
+            while True:
+                try:
+                    writer = os.open(vendor, os.O_WRONLY | os.O_NONBLOCK)
+                    break
+                except OSError as error:
+                    if error.errno != errno.ENXIO or process.poll() is not None or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.01)
+            old = device.with_suffix(".old")
+            with os.fdopen(writer, "wb") as output:
+                if replace_directory:
+                    device.rename(old)
+                    replacement.rename(device)
+                else:
+                    pending_alias = alias.with_suffix(".new")
+                    pending_alias.symlink_to(replacement)
+                    pending_alias.replace(alias)
+                output.write(original)
+            stdout, stderr = process.communicate(timeout=5)
+            assert process.returncode == 1 and not stdout, (process.returncode, stdout, stderr)
+            assert b"SCSI device binding changed for st2" in stderr, stderr
+            stable = json.loads(subprocess.check_output(inventory_command, timeout=5))
+            assert [drive["wwid"] for drive in stable["tape_drives"]] == ["naa.replacement"], stable
+            if replace_directory:
+                device.rename(replacement)
+                old.rename(device)
+            else:
+                alias.unlink()
+                alias.symlink_to(device)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=5)
+        vendor.unlink()
+        vendor.write_bytes(original)
+        shutil.rmtree(replacement)
+
+
 def stop(worker):
     if worker.poll() is None:
         worker.terminate()
@@ -114,6 +169,7 @@ def main(tape, changer, client, go_cli=None):
             data = json.loads(subprocess.check_output(inventory_command, timeout=6))
             assert [drive["wwid"] for drive in data["tape_drives"]] == ["naa.tape"]
             assert [device["wwid"] for device in data["changers"]] == ["naa.changer"]
+            reject_rebinding(root, tape_device, inventory_command)
             serial_groups(root, inventory_command)
 
         stop(tape_process)
