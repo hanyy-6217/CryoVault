@@ -10,4 +10,12 @@
 python3.11 -m unittest -v tests.poc_dataplane.test_stream
 ```
 
+独立的回环 TCP 验收可单独运行，输出两个接收端 PID、已接收的半帧字节数、恢复断点和最终 SHA-256。
+
+```sh
+python3.11 -m tests.poc_dataplane.tcp_restart
+```
+
+发送端确认接收进程读到第二帧的部分载荷后发送 TCP FIN，核对该帧未收到回执、断点停在第一帧且接收额度归零。发送端随后用 SIGKILL 终止仍持有 spool 的进程，以同一 SQLite 文件启动新接收进程。新进程拒绝错误会话和错误 Attempt 的帧头及完整损坏帧，返回原断点，并对第一帧的重发返回相同持久回执。续传完成后，以只读 SQLite 连接逐帧核对内容、顺序、偏移和 SHA-256，并核对源文件字节。
+
 当前验证本地套接字和 SQLite spool，窗口统计覆盖应用持有的帧载荷。跨主机 mTLS / gRPC、真实磁带封存、生产 FDB checkpoint、系统内存压测、网络抖动及双任务反序竞争驱动仍须按 ADR-011、AT-038/039 专项验收。源字节只读，测试不触发介质操作。

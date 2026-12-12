@@ -10,6 +10,7 @@ from threading import Event
 import unittest
 
 from tests.poc_dataplane.stream import HEADER, MAX_FRAME, Ack, Credits, Frame, Rejected, Spool, receive
+from tests.poc_dataplane.tcp_restart import run as run_tcp_restart
 
 IDENTITY = (2, 3, 4, 5, 6, 7)
 FIRST = b"first payload"
@@ -29,6 +30,12 @@ def send_partial(payload):
 
 
 class StreamProbe(unittest.TestCase):
+    def test_tcp_midframe_restart_preserves_durable_spool(self):
+        result = run_tcp_restart()
+        self.assertEqual(result["resume"]["checkpoint"], [1, 4096])
+        self.assertEqual(result["final"]["checkpoint"], [3, 72745])
+        self.assertEqual(result["rejected"], ["wrong_session", "wrong_attempt", "corrupt_payload"])
+
     def test_resume_from_durable_boundary_with_duplicate_and_commit_interrupt(self):
         credits = Credits(MAX_FRAME)
         first = frame(0, 0, FIRST)
