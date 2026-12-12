@@ -3,19 +3,31 @@
 import argparse
 from dataclasses import dataclass, replace
 from hashlib import sha256
+import json
 from pathlib import Path
+import re
+import subprocess
+import sys
 import tempfile
 
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc4.fdb_probe import Probe, commit, expect_conflict, local_cluster
+from tests.poc4.fdb_probe import CONFLICT, Probe, commit, expect_conflict, local_cluster
 from tests.poc5.protection_probe import (
-    ARCHIVED, CORRUPT, DEGRADED, DIGEST, HEALTHY, OFFLINE, PROTECTED, SEGMENTS,
+    ARCHIVED, CORRUPT, DEGRADED, DIGEST, HEALTHY, OFFLINE, PENDING, PROTECTED, SEGMENTS,
     Copy, Protection, Rejected, rejected, replica_case, seal_copy,
 )
 from tests.poc5.replica_probe import Drive, Replica
 from tests.poc_s3.s3_flow import save_exclusive
+
+UNKNOWN = 1021
+NATIVE_TRIALS = 160
+MAX_BATCHES = 4
+NATIVE_OPERATION = "native-repair"
+REVISION = 2
+PROTECTED_STATE = (ARCHIVED, PROTECTED, True)
+DEGRADED_STATE = (ARCHIVED, DEGRADED, True)
 
 
 @dataclass(frozen=True)
@@ -228,18 +240,156 @@ def exercise(db, root):
     print("AT-019 simulated repair: unavailable/corrupt source and corrupt/same-site target refused; actual "
           "target proof/policy/source/slot conflicts; one atomic switch restored protection; refs/pins/DR "
           "blocked old retirement, simulated media retained")
+    return source, old, target, alternate
+
+
+def native_case(db, index):
+    return Repair(db, f"at019-native-repair-{index}")
+
+
+def hold_keys(repair, old):
+    return (repair.key("placement-ref", old.media, old.generation, "other-version"),
+            repair.key("reader", old.media, old.generation),
+            repair.key("recovery-hold", old.media, old.generation))
+
+
+def seed_native(repair, plan):
+    repair.configure(2)
+    repair.db[repair.key("policy-revision")] = tuples.pack((plan.revision,))
+    repair.install_initial(plan.source)
+    repair.install_initial(plan.old)
+    commit(repair.prepare_health(plan.old, CORRUPT))
+    tr = repair.transaction()
+    for key in hold_keys(repair, plan.old):
+        tr[key] = b"hold"
+    tr[repair.key("native-plan")] = plan.identity()
+    commit(tr)
+
+
+def native_client(cluster_file, first):
+    if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
+        raise ValueError("expected a disposable loopback cluster")
+    fdb.api_version(740)
+    fdb.options.set_client_buggify_section_activated_probability(100)
+    fdb.options.set_client_buggify_section_fired_probability(25)
+    fdb.options.set_client_buggify_enable()
+    db = fdb.open(cluster_file)
+    errors = {}
+    for index in range(first, first + NATIVE_TRIALS):
+        repair = native_case(db, index)
+        try:
+            revision, old, source, target = tuples.unpack(db[repair.key("native-plan")])
+            plan = RepairPlan(NATIVE_OPERATION, revision, Copy(*old), Copy(*source), Copy(*target))
+            prepared = repair.prepare_switch(plan)
+        except fdb.FDBError:
+            continue
+        try:
+            commit(prepared)
+        except fdb.FDBError as error:
+            errors[index] = error.code
+    print(json.dumps(errors))
+
+
+def repair_snapshot(repair, plan):
+    tr = repair.transaction()
+    keys = (repair.key("repair-commit", plan.operation), repair.key("copy", plan.old.slot),
+            repair.placement(plan.old), repair.placement(plan.target), repair.retirement(plan.old),
+            repair.key("state"), repair.key("copy", plan.source.slot), repair.placement(plan.source),
+            *hold_keys(repair, plan.old))
+    values = tuple(tr[key].value for key in keys)
+    scope = tuples.range(repair.prefix + ("transition",))
+    transitions = [tuples.unpack(row.value) for row in tr.get_range(scope.start, scope.stop)]
+    return values, transitions
+
+
+def reconcile_native(repair, plan, alternate):
+    old = tuples.pack(plan.old.fields())
+    target = tuples.pack(plan.target.fields())
+    holds = (b"hold",) * 3
+    source_fields = plan.source.fields()
+    source = (tuples.pack(source_fields + (HEALTHY,)), tuples.pack(source_fields))
+    expected = [(ARCHIVED, PENDING, False), PROTECTED_STATE, DEGRADED_STATE]
+    before = (None, tuples.pack(plan.old.fields() + (CORRUPT,)), old, None, None,
+              tuples.pack(DEGRADED_STATE), *source, *holds)
+    after = (plan.identity(), tuples.pack(plan.target.fields() + (HEALTHY,)), None, target, old,
+             tuples.pack(PROTECTED_STATE), *source, *holds)
+    values, transitions = repair_snapshot(repair, plan)
+    visible = values[0] is not None
+    assert (values, transitions) == ((after, [*expected, PROTECTED_STATE]) if visible else (before, expected))
+    assert not repair.old_location_eligible(plan.old)
+    if not visible:
+        retry = repair.prepare_switch(plan)
+        if retry is not None:
+            try:
+                commit(retry)
+            except fdb.FDBError as error:
+                assert error.code == CONFLICT
+    assert repair_snapshot(repair, plan) == (after, [*expected, PROTECTED_STATE])
+    assert not repair.old_location_eligible(plan.old)
+    assert repair.prepare_switch(plan) is None
+    rejected(lambda: repair.prepare_switch(replace(plan, target=alternate)))
+    commits = tuples.range(repair.prefix + ("repair-commit",))
+    assert [row.value for row in repair.db.get_range(commits.start, commits.stop)] == [plan.identity()]
+
+    # Replay must also preserve a legitimate successor, even if the original
+    # operation's caller only sees the successful reply after that successor.
+    commit(repair.prepare_health(plan.target, CORRUPT))
+    successor = RepairPlan("native-successor", plan.revision, plan.target, plan.source, alternate)
+    commit(repair.prepare_switch(successor))
+    snapshot = repair_snapshot(repair, successor)
+    assert snapshot[0][1] == tuples.pack(alternate.fields() + (HEALTHY,))
+    assert snapshot[0][0] == successor.identity()
+    assert snapshot[1] == [*expected, PROTECTED_STATE, DEGRADED_STATE, PROTECTED_STATE]
+    assert repair.prepare_switch(plan) is None
+    assert repair_snapshot(repair, successor) == snapshot
+    assert [row.value for row in repair.db.get_range(commits.start, commits.stop)] == [
+        plan.identity(), successor.identity(),
+    ]
+    assert not repair.old_location_eligible(plan.old)
+    assert all(repair.db[key] == b"hold" for key in hold_keys(repair, plan.old))
+    return "committed" if visible else "uncommitted"
+
+
+def exercise_native(db, server, source, old, target, alternate):
+    cluster_file = server.args[server.args.index("-C") + 1]
+    plan = RepairPlan(NATIVE_OPERATION, REVISION, old, source, target)
+    observed = {"committed": 0, "uncommitted": 0}
+    for batch in range(MAX_BATCHES):
+        first = batch * NATIVE_TRIALS
+        for index in range(first, first + NATIVE_TRIALS):
+            seed_native(native_case(db, index), plan)
+        output = subprocess.check_output(
+            [sys.executable, "-m", "tests.poc5.repair_probe", "--native-first", str(first), cluster_file],
+            text=True, timeout=90,
+        )
+        for index, error in json.loads(output).items():
+            if error == UNKNOWN:
+                observed[reconcile_native(native_case(db, index), plan, alternate)] += 1
+        if all(observed.values()):
+            break
+    assert all(observed.values()), f"native repair fault coverage incomplete: {observed}"
+    print(f"AT-019 native {UNKNOWN} repair outcomes at first reconciliation read: {observed} "
+          f"over {batch + 1} batches of {NATIVE_TRIALS}; exact original receipt, protected successor "
+          "and old-location holds preserved", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
+    parser.add_argument("--native-first", type=int,
+                        choices=range(0, MAX_BATCHES * NATIVE_TRIALS, NATIVE_TRIALS),
+                        help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions are required")
+    if args.native_first is not None:
+        native_client(str(args.release), args.native_first)
+        return
     fdb.api_version(740)
     with tempfile.TemporaryDirectory(prefix="cryovault-at019-repair-") as work:
-        with local_cluster(args.release.resolve()) as db:
-            exercise(db, Path(work))
+        with local_cluster(args.release.resolve(), with_process=True) as (db, server):
+            copies = exercise(db, Path(work))
+            exercise_native(db, server, *copies)
 
 
 if __name__ == "__main__":
