@@ -70,7 +70,7 @@ def archive_corpus(flow, client, media, corpus):
     return archived
 
 
-def recall_corpus(flow, client, corpus, archived):
+def recall_corpus(flow, client, corpus, archived, io_timeout):
     now = flow.clock()
     flow.clock = lambda: now
 
@@ -84,7 +84,7 @@ def recall_corpus(flow, client, corpus, archived):
         assert head["ContentLength"] == obj["size"] and head["ETag"] == etag
         acceptance.expect_error("InvalidObjectState", lambda: client.get_object(**request))
         assert client.restore_object(**request, RestoreRequest={"Days": 1})["ResponseMetadata"]["HTTPStatusCode"] == 202
-        flow.restore_thread.join(120)
+        flow.restore_thread.join(io_timeout)
         assert not flow.restore_thread.is_alive()
         recalled, placement, restore = flow.state(key)
         assert (recalled, placement) == (obj, location) and restore["state"] == "READY"
@@ -107,7 +107,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=lambda path: Path(path).resolve())
     parser.add_argument("--full-mixed", action="store_true", help="exercise real 1 GiB and 2 GiB objects")
+    parser.add_argument("--io-timeout", type=int, help="seconds for a durable completion or recall")
     args = parser.parse_args()
+    io_timeout = (720 if args.full_mixed else 120) if args.io_timeout is None else args.io_timeout
+    if not 1 <= io_timeout <= 720:
+        parser.error("--io-timeout must be between 1 and 720 seconds")
     if not __debug__:
         parser.error("assertions are required")
     sizes = (*at007_corpus.MIXED_STANDARD_BYTES, at007_corpus.MIXED_LARGE_BYTES) if args.full_mixed else CI_SIZES
@@ -125,13 +129,13 @@ def main():
         auth = ("at007-" + secrets.token_hex(8), secrets.token_hex(32))
         with local_cluster(args.release) as db:
             flow = Multipart(db, work, **limits)
-            with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=120)) as client:
+            with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=io_timeout)) as client:
                 archived = archive_corpus(flow, client, media, corpus)
             flow = Multipart(db, work, **limits)
             flow.restore_volume = media
             flow.restore_gate.set()
-            with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=120)) as client:
-                result = recall_corpus(flow, client, corpus, archived)
+            with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=io_timeout)) as client:
+                result = recall_corpus(flow, client, corpus, archived, io_timeout)
     # Linux resets VmHWM on exec. getrusage can retain the maximum from
     # the launcher before this Python process started.
     peak_rss = next(int(line.split()[1]) for line in Path("/proc/self/status").read_text().splitlines()
@@ -139,7 +143,7 @@ def main():
     assert peak_rss <= RSS_LIMIT_KIB, (peak_rss, RSS_LIMIT_KIB)
     print(json.dumps({**result, "object_sizes": sizes, "archive_events": len(archived),
                       "multipart_objects": sum(length > MAX_DATA for length in sizes),
-                      "peak_rss_kib": peak_rss, "rss_limit_kib": RSS_LIMIT_KIB}, sort_keys=True))
+                      "peak_rss_kib": peak_rss, "rss_limit_kib": RSS_LIMIT_KIB, "io_timeout_seconds": io_timeout}, sort_keys=True))
 
 
 if __name__ == "__main__":
