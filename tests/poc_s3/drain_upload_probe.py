@@ -21,6 +21,7 @@ from tests.poc_s3.s3_flow import BUCKET, S3Error, encoded, gateway
 from tests.poc_s3.staging_pressure import (
     RECOVERY, UPLOAD, ChargedFlow, PressureHandler, bridge, signed_request,
 )
+from tests.poc_safety.drain_cli_probe import invoke
 from tests.poc_safety.stop_mirror_probe import cas, read
 
 STATE = b"/cryovault/safety/drain-upload/state"
@@ -98,7 +99,7 @@ class DrainHandler(PressureHandler):
         return self.flow.publish_put(name, obj, tr=tr)
 
 
-def exercise(db, fdb_process, root, executable, service, etcd_process):
+def exercise(db, fdb_process, root, executable, service, etcd_process, cli=None):
     with bridge(executable, root / "budget") as budget:
         flow = ChargedFlow(db, root, "drain-upload", budget)
         credentials = ("drain-upload", secrets.token_hex(32))
@@ -133,7 +134,18 @@ def exercise(db, fdb_process, root, executable, service, etcd_process):
         budget.require("reserve", "rescue", tenant="rescue", kind=RECOVERY, size=20)
         baseline = budget.require("observe")
         with gateway(flow, credentials, DrainHandler, configure=configure) as url, closing(sdk(url, credentials)) as client:
-            write_state(MODE, 8)
+            if cli is None:
+                write_state(MODE, 8)
+            else:
+                write_state("RUNNING", 7)
+                response = invoke(cli, service, "safety", "drain", "--id", "probe-drain",
+                                  "--actor", "probe", "--reason", "verify staging during drain",
+                                  "--incarnation", "fixture", "--epoch", "7", cluster="drain-upload")
+                assert response.returncode == 0, response.stderr
+                state = json.loads(response.stdout)["State"]
+                assert state == {"Fence": {"Incarnation": "fixture", "Epoch": 8}, "Mode": MODE}
+                db[MIRROR] = tuples.pack(("fixture", 8, MODE))
+                print("AT-040 signed PUT: scheduling drain created through cryovaultctl at epoch 8", flush=True)
             set_policy(False)
             rejected = signed_request(url, credentials, "disabled", body)
             assert rejected[0] == 503 and b"ServiceUnavailable" in rejected[1]
@@ -221,6 +233,7 @@ def main():
     parser.add_argument("release", type=Path)
     parser.add_argument("budget_bridge", type=Path)
     parser.add_argument("etcd", type=Path)
+    parser.add_argument("--cli", type=Path, help="initiate the scheduling drain with the operator CLI")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions are required")
@@ -228,7 +241,8 @@ def main():
     with (tempfile.TemporaryDirectory(prefix="cv-drain-upload-") as work,
           local_cluster(args.release.resolve(), with_process=True) as (db, fdb_process),
           etcd(args.etcd.resolve(), with_process=True) as (service, etcd_process)):
-        exercise(db, fdb_process, Path(work), args.budget_bridge.resolve(), service, etcd_process)
+        exercise(db, fdb_process, Path(work), args.budget_bridge.resolve(), service, etcd_process,
+                 args.cli.resolve() if args.cli else None)
 
 
 if __name__ == "__main__":

@@ -4,49 +4,70 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"cryovault/internal/safety"
 )
 
+type safetyEndpointFlags struct {
+	endpoint, cluster, ca, cert, key, tokenFile string
+}
+
+func (options *safetyEndpointFlags) register(flags *flag.FlagSet) {
+	flags.StringVar(&options.endpoint, "endpoint", "", "etcd endpoint (HTTPS or local loopback)")
+	flags.StringVar(&options.cluster, "cluster", "", "CryoVault cluster ID")
+	flags.StringVar(&options.ca, "ca", "", "PEM CA bundle for verifying the HTTPS endpoint")
+	flags.StringVar(&options.cert, "cert", "", "PEM client certificate")
+	flags.StringVar(&options.key, "key", "", "PEM client private key file")
+	flags.StringVar(&options.tokenFile, "token-file", "", "private file with an etcd gateway authorization token (HTTPS only)")
+}
+
+func (options safetyEndpointFlags) open() (*safety.EtcdStops, func(), error) {
+	client, err := safetyStatusClient(options.endpoint, options.ca, options.cert, options.key)
+	if err != nil {
+		return nil, nil, err
+	}
+	if options.tokenFile != "" {
+		if err := addSafetyToken(client, options.endpoint, options.tokenFile); err != nil {
+			client.CloseIdleConnections()
+			return nil, nil, err
+		}
+	}
+	authority, err := safety.NewEtcdStops(options.endpoint, options.cluster, client)
+	if err != nil {
+		client.CloseIdleConnections()
+		return nil, nil, err
+	}
+	return authority, client.CloseIdleConnections, nil
+}
+
 func safetyStatus(args []string) (any, error) {
 	flags := flag.NewFlagSet("safety status", flag.ContinueOnError)
-	endpoint := flags.String("endpoint", "", "etcd endpoint (HTTPS or local loopback)")
-	cluster := flags.String("cluster", "", "CryoVault cluster ID")
+	var options safetyEndpointFlags
+	options.register(flags)
 	stopID := flags.String("stop-id", "", "active scoped stop ID for per-session acknowledgments")
-	ca := flags.String("ca", "", "PEM CA bundle for verifying the HTTPS endpoint")
-	cert := flags.String("cert", "", "PEM client certificate")
-	key := flags.String("key", "", "PEM client private key file")
-	tokenFile := flags.String("token-file", "", "private file with an etcd gateway authorization token (HTTPS only)")
 	format := flags.String("format", "json", "output format: json or prometheus")
 	if err := flags.Parse(args); err != nil {
 		return nil, err
 	}
-	if flags.NArg() != 0 || *endpoint == "" || *cluster == "" {
+	if flags.NArg() != 0 || options.endpoint == "" || options.cluster == "" {
 		return nil, fmt.Errorf("safety status requires --endpoint and --cluster")
 	}
 	if *format != "json" && *format != "prometheus" {
 		return nil, fmt.Errorf("unsupported safety status output format %q", *format)
 	}
-	client, err := safetyStatusClient(*endpoint, *ca, *cert, *key)
+	authority, closeClient, err := options.open()
 	if err != nil {
 		return nil, err
 	}
-	if *tokenFile != "" {
-		if err := addSafetyToken(client, *endpoint, *tokenFile); err != nil {
-			return nil, err
-		}
-	}
-	defer client.CloseIdleConnections()
-	authority, err := safety.NewEtcdStops(*endpoint, *cluster, client)
-	if err != nil {
-		return nil, err
-	}
+	defer closeClient()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	report, err := authority.Inspect(ctx, *stopID)
@@ -59,6 +80,47 @@ func safetyStatus(args []string) (any, error) {
 	return report, nil
 }
 
+func safetyDrain(args []string) (any, error) {
+	flags := flag.NewFlagSet("safety drain", flag.ContinueOnError)
+	var options safetyEndpointFlags
+	options.register(flags)
+	command := safety.StopCommand{Target: safety.DrainScheduling}
+	flags.StringVar(&command.ID, "id", "", "stable operator-chosen stop command ID")
+	flags.StringVar(&command.Actor, "actor", "", "operator identity recorded in the receipt")
+	flags.StringVar(&command.Reason, "reason", "", "reason for the scheduling drain")
+	flags.StringVar(&command.Fence.Incarnation, "incarnation", "", "expected cluster incarnation")
+	flags.Uint64Var(&command.Fence.Epoch, "epoch", 0, "expected Stop Epoch")
+	if err := flags.Parse(args); err != nil {
+		return nil, err
+	}
+	epochSet := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "epoch" {
+			epochSet = true
+		}
+	})
+	if flags.NArg() != 0 || options.endpoint == "" || options.cluster == "" || !epochSet ||
+		strings.TrimSpace(command.ID) == "" || strings.TrimSpace(command.Actor) == "" ||
+		strings.TrimSpace(command.Reason) == "" || strings.TrimSpace(command.Fence.Incarnation) == "" {
+		return nil, fmt.Errorf("safety drain requires --endpoint, --cluster, --id, --actor, --reason, --incarnation and --epoch")
+	}
+	authority, closeClient, err := options.open()
+	if err != nil {
+		return nil, err
+	}
+	defer closeClient()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	result, err := authority.ApplyStop(ctx, command)
+	if errors.Is(err, safety.ErrUnavailable) {
+		return nil, fmt.Errorf("drain receipt unavailable; retry with the same command ID and arguments: %w", err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 func safetyStatusClient(endpoint, ca, cert, key string) (*http.Client, error) {
 	client := &http.Client{Timeout: 2 * time.Second}
 	if ca == "" && cert == "" && key == "" {
@@ -66,10 +128,10 @@ func safetyStatusClient(endpoint, ca, cert, key string) (*http.Client, error) {
 	}
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" {
-		return nil, fmt.Errorf("safety status TLS options require an HTTPS endpoint")
+		return nil, fmt.Errorf("safety TLS options require an HTTPS endpoint")
 	}
 	if (cert == "") != (key == "") {
-		return nil, fmt.Errorf("safety status requires --cert and --key together")
+		return nil, fmt.Errorf("safety requires --cert and --key together")
 	}
 	config := &tls.Config{MinVersion: tls.VersionTLS12}
 	if ca != "" {

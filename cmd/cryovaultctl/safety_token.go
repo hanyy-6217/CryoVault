@@ -13,7 +13,7 @@ const maxSafetyTokenBytes = 8192
 func addSafetyToken(client *http.Client, endpoint, path string) error {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
-		return errors.New("safety status tokens require an HTTPS endpoint")
+		return errors.New("safety tokens require an HTTPS endpoint")
 	}
 	file, err := openSafetyToken(path)
 	if err != nil {

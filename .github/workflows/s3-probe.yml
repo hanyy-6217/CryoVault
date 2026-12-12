@@ -202,7 +202,9 @@ jobs:
           etcd_binary=$(bash .github/scripts/test-etcd.sh)
           export LD_LIBRARY_PATH="$dir"
           python -u -m tests.poc_safety.stop_mirror_probe "$dir" "$etcd_binary"
-          python -u -m tests.poc_s3.drain_upload_probe "$dir" "$RUNNER_TEMP/staging-budget-bridge" "$etcd_binary"
+          go build -o "$RUNNER_TEMP/cryovaultctl" ./cmd/cryovaultctl
+          python -u -m tests.poc_safety.drain_cli_probe "$etcd_binary" "$RUNNER_TEMP/cryovaultctl"
+          python -u -m tests.poc_s3.drain_upload_probe "$dir" "$RUNNER_TEMP/staging-budget-bridge" "$etcd_binary" --cli "$RUNNER_TEMP/cryovaultctl"
           sdk="foundationdb-clients_${FDB_VERSION}-1_amd64.deb"
           url="https://github.com/apple/foundationdb/releases/download/$FDB_VERSION/$sdk"
           curl -fLsS --retry 2 "$url" -o "$dir/$sdk"
