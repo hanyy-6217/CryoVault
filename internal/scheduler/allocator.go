@@ -117,6 +117,7 @@ type Allocator struct {
 	active      map[string]*Claim
 	reobserve   map[Resource]*Claim
 	managedTape map[Resource]bool
+	cleaning    map[Resource]bool
 	observation uint64
 	applied     uint64
 }
@@ -127,7 +128,7 @@ func New(policy Policy) (*Allocator, error) {
 	}
 	return &Allocator{policy: policy, claimed: make(map[Resource]*Claim),
 		active: make(map[string]*Claim), reobserve: make(map[Resource]*Claim),
-		managedTape: make(map[Resource]bool)}, nil
+		managedTape: make(map[Resource]bool), cleaning: make(map[Resource]bool)}, nil
 }
 
 // InventoryObservation marks the beginning of one local inventory collection.
@@ -159,8 +160,28 @@ func (a *Allocator) UpdateInventory(observation InventoryObservation, revision u
 	}
 	a.applied = observation.sequence
 	a.revision = revision
-	for drive, state := range inventory {
-		if drive.Kind != Drive || state.ResidentVolume == "" {
+	a.inventory = make(map[Resource]ResourceState, len(inventory))
+	for resource, state := range inventory {
+		switch resource.Kind {
+		case Drive:
+			if state.TapeHealth != TapeHealthUnmanaged {
+				a.managedTape[resource] = true
+			} else if a.managedTape[resource] {
+				state.TapeHealth = TapeHealthIsolated
+			}
+		case Volume:
+			prior, known := a.cleaning[resource]
+			if !known && state.Available {
+				a.cleaning[resource] = state.CleaningCartridge
+			} else if known && prior != state.CleaningCartridge {
+				// A later snapshot cannot reclassify this media identity.
+				state.Available = false
+				state.CleaningCartridge = prior
+				state.CleaningUsesRemaining = 0
+			}
+		}
+		a.inventory[resource] = state
+		if resource.Kind != Drive || state.ResidentVolume == "" {
 			continue
 		}
 		volume := Resource{Kind: Volume, ID: state.ResidentVolume}
@@ -168,33 +189,22 @@ func (a *Allocator) UpdateInventory(observation InventoryObservation, revision u
 		if claim == nil {
 			claim = a.reobserve[volume]
 		}
-		if claim != nil && claim.mediaDrive.ID != "" && drive != claim.mediaDrive {
+		if claim != nil && claim.mediaDrive.ID != "" && resource != claim.mediaDrive {
 			if claim.otherDrives == nil {
 				claim.otherDrives = make(map[Resource]struct{})
 			}
-			claim.otherDrives[drive] = struct{}{}
+			claim.otherDrives[resource] = struct{}{}
 		}
 	}
 	for resource, claim := range a.reobserve {
 		if resource != claim.mediaDrive {
 			continue
 		}
-		if observation.sequence > claim.completedAt && observedSwitch(resource, claim, inventory) {
+		if observation.sequence > claim.completedAt && observedSwitch(resource, claim, a.inventory) {
 			for _, released := range claim.resources {
 				delete(a.reobserve, released)
 			}
 		}
-	}
-	a.inventory = make(map[Resource]ResourceState, len(inventory))
-	for resource, state := range inventory {
-		if resource.Kind == Drive {
-			if state.TapeHealth != TapeHealthUnmanaged {
-				a.managedTape[resource] = true
-			} else if a.managedTape[resource] {
-				state.TapeHealth = TapeHealthIsolated
-			}
-		}
-		a.inventory[resource] = state
 	}
 	return true
 }

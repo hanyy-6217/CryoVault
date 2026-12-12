@@ -141,3 +141,85 @@ func TestManagedTapeCannotLoseHealthGuardAcrossIncompleteSnapshots(t *testing.T)
 		t.Fatal("known healthy drive remained isolated")
 	}
 }
+
+func TestKnownCleanerCannotBecomeDataAfterInventoryTypeLoss(t *testing.T) {
+	a, inventory := rig(t)
+	drive := resource(scheduler.Drive, "d1")
+	cleaner := resource(scheduler.Volume, "cleaner")
+	emptyDrive := scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthCleanSoon}
+	verifiedCleaner := scheduler.ResourceState{Available: true, CleaningCartridge: true, CleaningUsesRemaining: 4}
+	inventory[drive] = emptyDrive
+	inventory[cleaner] = verifiedCleaner
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) {
+		t.Fatal("could not verify the cleaning cartridge")
+	}
+	delete(inventory, cleaner)
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 3, inventory) {
+		t.Fatal("could not record a snapshot with the cartridge omitted")
+	}
+	try := func(revision uint64, priority scheduler.Priority, candidate scheduler.Plan) *scheduler.Claim {
+		t.Helper()
+		candidate.InventoryRevision = revision
+		return a.Dispatch(base, []scheduler.Request{request(candidate.ID, priority, base, candidate)})
+	}
+	inventory[cleaner] = scheduler.ResourceState{Available: true, CleaningUsesRemaining: 4}
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 4, inventory) {
+		t.Fatal("could not record an observation with unknown cartridge type")
+	}
+	load := plan("load", "d1", "cleaner", "c1")
+	maintenance := load
+	maintenance.Cleaning = true
+	if try(4, scheduler.Archive, load) != nil || try(4, scheduler.Maintenance, maintenance) != nil {
+		t.Fatal("type loss authorized a data load or cleaning")
+	}
+	read := try(4, scheduler.Recall, plan("unrelated", "d2", "v2", ""))
+	if read == nil || !a.Complete(read) {
+		t.Fatal("type loss blocked an unrelated resident recall")
+	}
+
+	inventory[drive] = scheduler.ResourceState{Available: true, ResidentVolume: "cleaner",
+		TapeHealth: scheduler.TapeHealthCleanSoon}
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 5, inventory) {
+		t.Fatal("could not report the cleaner resident")
+	}
+	swap := switchPlan("evict", "d1", "v3", "cleaner", "c1")
+	if try(5, scheduler.Recall, plan("read-cleaner", "d1", "cleaner", "")) != nil ||
+		try(5, scheduler.Archive, swap) != nil {
+		t.Fatal("type loss authorized a data read or normal eviction of a resident cleaner")
+	}
+	inventory[drive] = emptyDrive
+	inventory[cleaner] = verifiedCleaner
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 6, inventory) {
+		t.Fatal("could not verify the cleaner again")
+	}
+	if try(6, scheduler.Archive, load) != nil || try(6, scheduler.Maintenance, maintenance) == nil {
+		t.Fatal("verified cleaner did not regain cleaning-only eligibility")
+	}
+}
+
+func TestKnownDataVolumeCannotBeReclassifiedAsCleaner(t *testing.T) {
+	a, inventory := rig(t)
+	volume := resource(scheduler.Volume, "v3")
+	drive := resource(scheduler.Drive, "d1")
+	delete(inventory, volume)
+	a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory)
+	inventory[drive] = scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthCleanSoon}
+	inventory[volume] = scheduler.ResourceState{Available: true, CleaningCartridge: true, CleaningUsesRemaining: 4}
+	a.UpdateInventory(a.BeginInventoryObservation(), 3, inventory)
+	choice := plan("clean-v3", "d1", "v3", "c1")
+	choice.InventoryRevision = 3
+	choice.Cleaning = true
+	if a.Dispatch(base, []scheduler.Request{request("clean", scheduler.Maintenance, base, choice)}) != nil {
+		t.Fatal("contradictory type authorized use of a data volume for cleaning")
+	}
+	choice.Cleaning = false
+	if a.Dispatch(base, []scheduler.Request{request("archive", scheduler.Archive, base, choice)}) != nil {
+		t.Fatal("contradictory type authorized use of a data volume for archive")
+	}
+	inventory[volume] = scheduler.ResourceState{Available: true}
+	a.UpdateInventory(a.BeginInventoryObservation(), 4, inventory)
+	choice.InventoryRevision = 4
+	if a.Dispatch(base, []scheduler.Request{request("archive", scheduler.Archive, base, choice)}) == nil {
+		t.Fatal("verified data type did not restore ordinary eligibility")
+	}
+}
