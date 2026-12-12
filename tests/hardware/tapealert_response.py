@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 MAX_PAGE_BYTES = 4096
+TAPEALERT_BYTES = 8
 
 
 def parameters(raw, page, subpage=0):
@@ -35,7 +36,7 @@ def parse_response(raw):
     bitmap = None
     for code, value in parameters(raw, 0x12):
         if code == 0:
-            if bitmap is not None or len(value) != 8:
+            if bitmap is not None or len(value) != TAPEALERT_BYTES:
                 raise ValueError("duplicate or malformed TapeAlert bitmap")
             bitmap = value
     if bitmap is None:
@@ -118,14 +119,57 @@ def collect(device, expected_wwid, *, environment=False):
     return report
 
 
+def label_value(value):
+    return '"' + value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"') + '"'
+
+
+def prometheus(report):
+    drive = "wwid=" + label_value(report["wwid"])
+    lines = []
+
+    def gauge(name, description, samples):
+        lines.extend((f"# HELP {name} {description}", f"# TYPE {name} gauge"))
+        for extra_label, amount in samples:
+            labels = f"{drive},{extra_label}" if extra_label else drive
+            lines.append(f"{name}{{{labels}}} {amount}")
+
+    raised = set(report["alert_codes"])
+    alert_samples = []
+    for value in range(1, TAPEALERT_BYTES * 8 + 1):
+        code = f"{value:02X}h"
+        alert_samples.append((f'code="{code}"', int(code in raised)))
+    gauge("cryovault_tape_alert_active", "LTO TapeAlert bitmap flag.", alert_samples)
+    gauge("cryovault_tape_health_observed_timestamp_seconds", "Time of the last successful drive observation.",
+          [("", int(datetime.fromisoformat(report["observed_at"]).timestamp()))])
+
+    if "environment" in report:
+        environment = report["environment"]
+        for field, name, description in (
+            ("deck_temperature_c", "cryovault_tape_deck_temperature_celsius", "LTO deck temperature."),
+            ("deck_relative_humidity_pct", "cryovault_tape_deck_relative_humidity_percent", "LTO deck relative humidity."),
+        ):
+            reading = environment[field]
+            if reading is not None:
+                gauge(name, description, [("", reading)])
+        components = [(f'code="{code}"', temperature)
+                      for code, temperature in sorted(environment["component_temperatures_c"].items())
+                      if temperature is not None]
+        if components:
+            gauge("cryovault_tape_component_temperature_celsius", "LTO component temperature.", components)
+
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("device", type=Path)
     parser.add_argument("expected_wwid")
     parser.add_argument("--environment", action="store_true", help="also read the LTO Environmental Reporting page")
+    parser.add_argument("--format", choices=("json", "prometheus"), default="json")
     args = parser.parse_args()
     try:
-        print(json.dumps(collect(args.device, args.expected_wwid, environment=args.environment), sort_keys=True))
+        report = collect(args.device, args.expected_wwid, environment=args.environment)
+        print(prometheus(report) if args.format == "prometheus" else json.dumps(report, sort_keys=True))
     except (OSError, ValueError, subprocess.SubprocessError) as err:
         print(f"TapeAlert observation unavailable: {err}", file=sys.stderr)
         return 1

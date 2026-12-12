@@ -1,0 +1,16 @@
+{
+  "node": "node94",
+  "run_directory": "/var/tmp/cv-health-metrics.39Q9TptB",
+  "source_sha256": "02a3f0781c721d493ea284e898b738664bf4cd2bc38d96937eefb9e2b3047472",
+  "wwid": "naa.5000e111eb4a80f1",
+  "independently_observed_paths": ["/dev/sg5", "/dev/sg9"],
+  "metrics_per_path": {
+    "cryovault_tape_alert_active_sample_count": 64,
+    "cryovault_tape_alert_active_23h": 1,
+    "cryovault_tape_health_observed_timestamp_seconds": 1797096471,
+    "cryovault_tape_deck_temperature_celsius": 37,
+    "cryovault_tape_deck_relative_humidity_percent": 5,
+    "cryovault_tape_component_temperature_celsius_0010h": 76
+  },
+  "wrong_wwid_rejected_with_empty_stdout": true
+}

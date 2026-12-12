@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -95,6 +97,40 @@ class TapeAlertTests(unittest.TestCase):
              patch.object(probe.subprocess, "run", side_effect=[alert, environment]):
             with self.assertRaisesRegex(ValueError, "binding changed"):
                 probe.collect(device, "expected", environment=True)
+
+
+    def test_prometheus_retains_zero_flags_and_omits_missing_sensors(self):
+        report = {
+            "device": "/dev/sg5",
+            "wwid": "naa.test-drive",
+            "scsi_address": "1:2:3:4",
+            "alert_codes": ["23h"],
+            "observed_at": "2026-01-01T00:00:00+00:00",
+            "environment": {
+                "deck_temperature_c": None,
+                "deck_relative_humidity_pct": 0,
+                "component_temperatures_c": {"0010h": -3, "0020h": None},
+            },
+        }
+        output = probe.prometheus(report)
+        self.assertEqual(sum(line.startswith("cryovault_tape_alert_active{") for line in output.splitlines()), 64)
+        self.assertIn('cryovault_tape_alert_active{wwid="naa.test-drive",code="23h"} 1', output)
+        self.assertIn('cryovault_tape_alert_active{wwid="naa.test-drive",code="24h"} 0', output)
+        self.assertIn('cryovault_tape_deck_relative_humidity_percent{wwid="naa.test-drive"} 0', output)
+        self.assertIn('cryovault_tape_component_temperature_celsius{wwid="naa.test-drive",code="0010h"} -3', output)
+        self.assertIn('cryovault_tape_health_observed_timestamp_seconds{wwid="naa.test-drive"} 1767225600', output)
+        for missing in ("cryovault_tape_deck_temperature_celsius", "0020h", "/dev/sg5", "1:2:3:4"):
+            self.assertNotIn(missing, output)
+
+    def test_prometheus_cli_emits_no_metrics_for_failed_collection(self):
+        argv = ["tapealert_response.py", "/dev/sg5", "expected", "--format", "prometheus", "--environment"]
+        output, error = StringIO(), StringIO()
+        with patch.object(probe.sys, "argv", argv), redirect_stdout(output), redirect_stderr(error), \
+             patch.object(probe, "collect", side_effect=ValueError("binding changed")) as collect:
+            self.assertEqual(probe.main(), 1)
+            collect.assert_called_once_with(Path("/dev/sg5"), "expected", environment=True)
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("binding changed", error.getvalue())
 
 
 if __name__ == "__main__":

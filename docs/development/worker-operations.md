@@ -30,6 +30,22 @@
 
 证据命令见[设备基线核对](../../internal/resource/README.md)、[TapeAlert](../hal-lld.md#所有权与命令结果)及[停止凭证](HANDOVER.md#核对停止凭证)。操作记录中保留权限主体和变更结果，证书私钥和登录凭据由授权环境单独管理。
 
+## 磁带驱动健康监控
+
+按 WWID 为每个驱动选择一条当前有效的设备路径。只读采集通过后，`--format prometheus` 输出 64 位 TapeAlert 状态、采样时间和可用传感器读数。没有报告的温湿度采样省略对应时间序列，真实零值保留。双路径指向同一 WWID 时共用一个发布目标。
+
+```sh
+scratch=$(mktemp "$textfile_dir/.cryo-tape.XXXXXXXX") || exit 1
+if python3 tests/hardware/tapealert_response.py "$drive_path" "$drive_wwid" --environment --format prometheus > "$scratch"; then
+  mv -f -- "$scratch" "$textfile_dir/cryo-tape-${drive_wwid}.prom"
+else
+  rm -f -- "$scratch"
+  exit 1
+fi
+```
+
+通过 `cryovault_tape_alert_active{code="23h"}` 监视驱动湿度告警。采集失败时，可用 `cryovault_tape_health_observed_timestamp_seconds` 与采样周期核对旧文件。指标为健康诊断输入，设备命令准入仍依赖实际隔离与卷证据。
+
 ## 停止状态监控
 
 `cryovaultctl safety status --format prometheus` 使用状态 JSON 命令的同一个只读 etcd 查询，保留现有 TLS 与证书参数。停止超过运维允许的等待时间时，告警应保留原 Stop ID 并进入只读对账。使用 `--stop-id` 读取冻结名册时，输出的各类会话计数互斥。仅查询登记名册时，输出 `registry` 或 `uninitialized_registry`，该观测没有逐会话回执指标。所有指标只带固定的模式、来源或证据类别标签。故障诊断中需要具体身份时使用默认 JSON 输出。

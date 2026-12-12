@@ -52,6 +52,7 @@ jq -n --slurpfile device device-inventory.json --slurpfile path_a volume-path-a.
 ```sh
 python3 tests/hardware/tapealert_response.py /dev/sgN naa.DRIVE_WWID
 python3 tests/hardware/tapealert_response.py /dev/sgN naa.DRIVE_WWID --environment
+python3 tests/hardware/tapealert_response.py /dev/sgN naa.DRIVE_WWID --environment --format prometheus
 python3 -m unittest -v tests.hardware.test_tapealert_response
 ```
 
