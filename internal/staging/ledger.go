@@ -23,8 +23,9 @@ var (
 )
 
 type budgetLedger struct {
-	dir  *os.File
-	lock *os.File
+	dir           *os.File
+	lock          *os.File
+	syncDirectory func(*os.File) error
 }
 
 type ledgerRecord struct {
@@ -46,16 +47,16 @@ type budgetSnapshot struct {
 // CreateDurableBudget initializes a directory dedicated to one local budget.
 // It requires an empty directory so existing data cannot lose its charges.
 func CreateDurableBudget(dir string, cfg BudgetConfig) (*Budget, error) {
-	return openDurableBudget(dir, cfg, true)
+	return openDurableBudget(dir, cfg, true, (*os.File).Sync)
 }
 
 // OpenDurableBudget reopens an existing local budget with the same limits.
 // Interrupted writes retain their full reservations until reconciled.
 func OpenDurableBudget(dir string, cfg BudgetConfig) (*Budget, error) {
-	return openDurableBudget(dir, cfg, false)
+	return openDurableBudget(dir, cfg, false, (*os.File).Sync)
 }
 
-func openDurableBudget(dir string, cfg BudgetConfig, create bool) (*Budget, error) {
+func openDurableBudget(dir string, cfg BudgetConfig, create bool, syncDirectory func(*os.File) error) (*Budget, error) {
 	b, err := NewBudget(dir, cfg)
 	if err != nil {
 		return nil, err
@@ -79,7 +80,7 @@ func openDurableBudget(dir string, cfg BudgetConfig, create bool) (*Budget, erro
 		directory.Close()
 		return nil, fmt.Errorf("%w: open lock: %w", ErrBudgetLedger, err)
 	}
-	b.ledger = &budgetLedger{dir: directory, lock: os.NewFile(uintptr(fd), lockName)}
+	b.ledger = &budgetLedger{dir: directory, lock: os.NewFile(uintptr(fd), lockName), syncDirectory: syncDirectory}
 	info, err := b.ledger.lock.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		b.Close()
@@ -105,7 +106,7 @@ func openDurableBudget(dir string, cfg BudgetConfig, create bool) (*Budget, erro
 	} else if err = b.restore(); err == nil {
 		// A previous owner can exit after replacing the snapshot and before
 		// syncing the directory. Establish durability before replaying it.
-		err = directory.Sync()
+		err = b.ledger.syncDirectory(directory)
 	}
 	if err == nil {
 		err = b.checkOwner()
@@ -165,15 +166,15 @@ func (b *Budget) persist() error {
 			Started: r.started, Staged: r.staged, Closed: r.closed,
 			Uncertain: r.uncertain || (r.writing && !r.staged)}
 	}
-	if err := writeSnapshot(b.ledger.dir, snapshot); err != nil {
+	if err := b.ledger.writeSnapshot(snapshot); err != nil {
 		b.ledgerErr = fmt.Errorf("%w: save state: %w", ErrBudgetLedger, err)
 		return b.ledgerErr
 	}
 	return b.checkOwner()
 }
 
-func writeSnapshot(directory *os.File, snapshot budgetSnapshot) error {
-	dirFD := int(directory.Fd())
+func (l *budgetLedger) writeSnapshot(snapshot budgetSnapshot) error {
+	dirFD := int(l.dir.Fd())
 	temp, err := createTemporary(dirFD, ".budget-tmp-")
 	if err != nil {
 		return err
@@ -192,7 +193,7 @@ func writeSnapshot(directory *os.File, snapshot budgetSnapshot) error {
 	if err := unix.Renameat(dirFD, temp.Name(), dirFD, ledgerName); err != nil {
 		return err
 	}
-	return directory.Sync()
+	return l.syncDirectory(l.dir)
 }
 
 func (b *Budget) restore() error {

@@ -24,3 +24,6 @@ For the local process-failure subcase of AT-011, run `go test -race -count=10 ./
 
 
 Run the local durable owner acceptance with `go test -race -count=20 ./internal/staging -run '^TestDurableBudget'`. It covers SIGKILL after one write settles while a second remains blocked mid-payload. Reopening the same ledger preserves the settled receipt and the other write’s full charge and concurrency slot. The suite also covers second-owner exclusion and failure after publishing data before settling the ledger.
+
+
+For the post-rename boundary, run `go test -race ./internal/staging -run '^TestDurableBudget(AfterRenameSyncError|SIGKILLAfterRenameBeforeSync)$'`. The cases inject a directory-sync error and kill a child after the real atomic replacement, with the new record visible in both cases. The failed owner returns no receipt, and reopening must sync the directory before exposing the recovered charge or accepting a replay. Host power loss and loss of filesystem cache require separate acceptance.
