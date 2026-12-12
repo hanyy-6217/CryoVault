@@ -109,6 +109,9 @@ func (s *EtcdStops) txn(ctx context.Context, in gatewayTxn) (gatewayResponse, er
 		return gatewayResponse{}, fmt.Errorf("%w: etcd request: %w", ErrUnavailable, err)
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		return gatewayResponse{}, fmt.Errorf("%w: etcd transaction returned HTTP %d", ErrDenied, response.StatusCode)
+	}
 	if response.StatusCode != http.StatusOK {
 		return gatewayResponse{}, fmt.Errorf("%w: etcd transaction returned HTTP %d", ErrUnavailable, response.StatusCode)
 	}
