@@ -18,6 +18,7 @@ from tests.poc_s3.s3_flow import S3Error
 from tests.poc_versions.s3_version_probe import DATA, MARKER, RETIRED, SOURCES, VersionFlow
 
 NATIVE_TRIALS = 160
+MAX_NATIVE_BATCHES = 4
 BODY = b"shared bytes protected by the other object as well"
 BLOB = sha256(BODY).hexdigest()
 NAME = "history"
@@ -209,7 +210,7 @@ def reconcile_native(flow):
     return observed
 
 
-def native_client(cluster_file, root):
+def native_client(cluster_file, root, first):
     if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
         raise ValueError("expected a disposable loopback cluster")
     fdb.api_version(740)
@@ -218,7 +219,7 @@ def native_client(cluster_file, root):
     fdb.options.set_client_buggify_enable()
     db = fdb.open(cluster_file)
     results = {}
-    for index in range(NATIVE_TRIALS):
+    for index in range(first, first + NATIVE_TRIALS):
         flow = fixture(db, root, f"lifecycle-unknown-{index}")
         try:
             prepared = flow.prepare_retire(NAME, V1, OPERATION, 60, lifecycle=True)
@@ -232,19 +233,25 @@ def native_client(cluster_file, root):
 
 
 def native_test(db, root, server):
-    for index in range(NATIVE_TRIALS):
-        seed(fixture(db, root, f"lifecycle-unknown-{index}"), holder=True)
     cluster_file = server.args[server.args.index("-C") + 1]
-    replies = subprocess.check_output(
-        [sys.executable, "-m", "tests.poc_versions.lifecycle_retry_probe", "--native-root", str(root), cluster_file],
-        text=True, timeout=90,
-    )
     outcomes = {"committed": 0, "uncommitted": 0}
-    for index, code in json.loads(replies).items():
-        if code == UNKNOWN:
-            outcomes[reconcile_native(fixture(db, root, f"lifecycle-unknown-{index}"))] += 1
-    assert all(outcomes.values()), outcomes
-    print(f"CR4-002 native {UNKNOWN} retirement outcomes: {outcomes}; "
+    for batch in range(MAX_NATIVE_BATCHES):
+        first = batch * NATIVE_TRIALS
+        for index in range(first, first + NATIVE_TRIALS):
+            seed(fixture(db, root, f"lifecycle-unknown-{index}"), holder=True)
+        # The native client fault distribution can be one-sided for an entire
+        # process. Increase coverage using fresh clients and operation IDs.
+        replies = subprocess.check_output(
+            [sys.executable, "-m", "tests.poc_versions.lifecycle_retry_probe", "--native-root", str(root),
+             "--native-first", str(first), cluster_file], text=True, timeout=90,
+        )
+        for index, code in json.loads(replies).items():
+            if code == UNKNOWN:
+                outcomes[reconcile_native(fixture(db, root, f"lifecycle-unknown-{index}"))] += 1
+        if all(outcomes.values()):
+            break
+    assert all(outcomes.values()), f"native fault coverage incomplete after {batch + 1} batches: {outcomes}"
+    print(f"CR4-002 native {UNKNOWN} retirement outcomes: {outcomes} over {batch + 1} batches; "
           "one matching retirement event, shared holder blocked both collectors, claims idempotent")
 
 
@@ -252,11 +259,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
     parser.add_argument("--native-root", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--native-first", type=int, choices=range(0, MAX_NATIVE_BATCHES * NATIVE_TRIALS, NATIVE_TRIALS),
+                        default=0, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions are required")
     if args.native_root:
-        native_client(str(args.release_dir), args.native_root)
+        native_client(str(args.release_dir), args.native_root, args.native_first)
         return
     fdb.api_version(740)
     with tempfile.TemporaryDirectory(prefix="cryovault-version-retry-") as root:
