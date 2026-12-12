@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func request(id, payload string) Intent {
@@ -127,7 +129,7 @@ func TestConcurrentBeginsAndResolutions(t *testing.T) {
 
 func TestMalformedEvidenceFailsClosed(t *testing.T) {
 	journal := Journal{Directory: t.TempDir()}
-	for _, id := range []string{"result-symlink", "result-orphan", "intent-truncated"} {
+	for _, id := range []string{"result-symlink", "result-fifo", "result-orphan", "intent-truncated"} {
 		t.Run(id, func(t *testing.T) {
 			intent := request(id, "immutable")
 			if _, first, err := journal.Begin(intent); err != nil || !first {
@@ -137,8 +139,8 @@ func TestMalformedEvidenceFailsClosed(t *testing.T) {
 			if _, err := journal.Resolve(intent, outcome); err != nil {
 				t.Fatal(err)
 			}
-			result := journal.path(id, ".result")
-			intentPath := journal.path(id, ".intent")
+			result := filepath.Join(journal.Directory, recordName(id, ".result"))
+			intentPath := filepath.Join(journal.Directory, recordName(id, ".intent"))
 			var err error
 			switch id {
 			case "result-symlink":
@@ -148,6 +150,11 @@ func TestMalformedEvidenceFailsClosed(t *testing.T) {
 				err = os.Symlink(filepath.Base(intentPath), result)
 			case "result-orphan":
 				err = os.Remove(intentPath)
+			case "result-fifo":
+				if err := os.Remove(result); err != nil {
+					t.Fatal(err)
+				}
+				err = unix.Mkfifo(result, 0o600)
 			case "intent-truncated":
 				err = os.WriteFile(intentPath, []byte("{"), 0o600)
 			}
@@ -175,5 +182,67 @@ func TestInvalidInputsDoNotCreateRecords(t *testing.T) {
 	files, err := os.ReadDir(dir)
 	if err != nil || len(files) != 0 {
 		t.Fatalf("invalid input left records: %v, %v", files, err)
+	}
+}
+
+func TestJournalRejectsDirectorySwapDuringReceipt(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "journal")
+	moved := filepath.Join(parent, "moved-journal")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	intent := request("move-swap", "controller:owner-41")
+	syncs := 0
+	journal := Journal{Directory: dir, sync: func(directory *os.File) error {
+		if err := directory.Sync(); err != nil {
+			return err
+		}
+		syncs++
+		if syncs == 2 {
+			if err := os.Rename(dir, moved); err != nil {
+				return err
+			}
+			return os.Mkdir(dir, 0o700)
+		}
+		return nil
+	}}
+	if _, first, err := journal.Begin(intent); first || !errors.Is(err, ErrConflict) {
+		t.Fatalf("intent acknowledged after its journal directory moved: %v, %v", first, err)
+	}
+	if got, err := (Journal{Directory: moved}).Lookup(intent); err != nil || got.State != Unknown {
+		t.Fatalf("moved intent lost: %v, %v", got, err)
+	}
+	if _, err := (Journal{Directory: dir}).Lookup(intent); !errors.Is(err, ErrAbsent) {
+		t.Fatalf("replacement directory was modified: %v", err)
+	}
+}
+
+func TestJournalRejectsRecordSwapDuringReceipt(t *testing.T) {
+	dir := t.TempDir()
+	intent := request("move-result-swap", "controller:owner-42")
+	journal := Journal{Directory: dir}
+	if _, first, err := journal.Begin(intent); err != nil || !first {
+		t.Fatalf("begin fixture: %v, %v", first, err)
+	}
+	if _, err := journal.Resolve(intent, Outcome{State: Succeeded, Evidence: "proof-A"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, recordName(intent.ID, ".result"))
+	record, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal.sync = func(directory *os.File) error {
+		if err := directory.Sync(); err != nil {
+			return err
+		}
+		if err := os.Rename(path, path+".moved"); err != nil {
+			return err
+		}
+		return os.WriteFile(path, record, 0o600)
+	}
+	if got, err := journal.Lookup(intent); !errors.Is(err, ErrConflict) {
+		t.Fatalf("acknowledged result from the swapped inode: %v, %v", got, err)
 	}
 }

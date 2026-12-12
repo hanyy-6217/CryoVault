@@ -4,6 +4,7 @@ package operation
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"golang.org/x/sys/unix"
 )
 
 var (
@@ -55,6 +58,7 @@ type Journal struct {
 	// Directory is the absolute path of an existing, trusted local directory.
 	// Journal records are immutable and must outlive their operation IDs.
 	Directory string
+	sync      func(*os.File) error
 }
 
 // Begin records an intent before any external effect. First is true only for
@@ -62,40 +66,80 @@ type Journal struct {
 // result requires reconciliation even when the first caller may never have
 // dispatched the command. A Begin error does not authorize dispatch either.
 func (j Journal) Begin(intent Intent) (out Outcome, first bool, err error) {
-	out, err = j.Lookup(intent)
-	if !errors.Is(err, ErrAbsent) {
-		return out, false, err
-	}
-	installed, err := j.install(j.path(intent.ID, ".intent"), intent)
+	directory, err := j.open(intent)
 	if err != nil {
 		return Outcome{}, false, err
 	}
-	out, err = j.Lookup(intent)
+	defer directory.file.Close()
+	out, err = directory.lookup(intent)
+	if !errors.Is(err, ErrAbsent) {
+		return out, false, err
+	}
+	installed, err := directory.install(recordName(intent.ID, ".intent"), intent)
+	if err != nil {
+		return Outcome{}, false, err
+	}
+	out, err = directory.lookup(intent)
 	return out, err == nil && installed && out.State == Unknown, err
 }
 
 // Lookup verifies the original fingerprint and yields the durable outcome.
 // An intent without proof of a terminal result remains Unknown.
 func (j Journal) Lookup(intent Intent) (Outcome, error) {
-	if !filepath.IsAbs(j.Directory) {
-		return Outcome{}, ErrInvalid
-	}
-	if err := validateIntent(intent); err != nil {
+	directory, err := j.open(intent)
+	if err != nil {
 		return Outcome{}, err
 	}
+	defer directory.file.Close()
+	return directory.lookup(intent)
+}
+
+type journalDirectory struct {
+	file *os.File
+	sync func(*os.File) error
+}
+
+func (j Journal) open(intent Intent) (journalDirectory, error) {
+	if !filepath.IsAbs(j.Directory) {
+		return journalDirectory{}, ErrInvalid
+	}
+	if err := validateIntent(intent); err != nil {
+		return journalDirectory{}, err
+	}
+	fd, err := unix.Open(j.Directory, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return journalDirectory{}, err
+	}
+	return journalDirectory{file: os.NewFile(uintptr(fd), j.Directory), sync: j.sync}, nil
+}
+
+func (d journalDirectory) lookup(intent Intent) (Outcome, error) {
+	intentName := recordName(intent.ID, ".intent")
+	resultName := recordName(intent.ID, ".result")
 	var stored Intent
-	err := readRecord(j.path(intent.ID, ".intent"), &stored)
+	intentRecord, err := d.readRecord(intentName, &stored)
 	if errors.Is(err, os.ErrNotExist) {
-		if _, statErr := os.Lstat(j.path(intent.ID, ".result")); errors.Is(statErr, os.ErrNotExist) {
+		var resultStat unix.Stat_t
+		statErr := unix.Fstatat(int(d.file.Fd()), resultName, &resultStat, unix.AT_SYMLINK_NOFOLLOW)
+		if errors.Is(statErr, os.ErrNotExist) {
+			if err := d.checkDirectory(); err != nil {
+				return Outcome{}, err
+			}
 			return Outcome{}, ErrAbsent
 		} else if statErr != nil {
 			return Outcome{}, statErr
 		}
-		return Outcome{}, fmt.Errorf("%w: result without intent", ErrCorrupt)
+		// A competing writer may have published both records since our first
+		// open. Recheck before treating the result as an orphan.
+		intentRecord, err = d.readRecord(intentName, &stored)
+		if errors.Is(err, os.ErrNotExist) {
+			return Outcome{}, fmt.Errorf("%w: result without intent", ErrCorrupt)
+		}
 	}
 	if err != nil {
 		return Outcome{}, err
 	}
+	defer intentRecord.file.Close()
 	if err := validateIntent(stored); err != nil || stored.ID != intent.ID {
 		return Outcome{}, fmt.Errorf("%w: on-disk intent does not match identity", ErrCorrupt)
 	}
@@ -103,9 +147,10 @@ func (j Journal) Lookup(intent Intent) (Outcome, error) {
 		return Outcome{}, ErrConflict
 	}
 	var result completion
-	err = readRecord(j.path(intent.ID, ".result"), &result)
+	resultRecord, err := d.readRecord(resultName, &result)
 	out := Outcome{State: Unknown}
 	if err == nil {
+		defer resultRecord.file.Close()
 		if result.Intent != intent || !terminal(result.Outcome) {
 			return Outcome{}, fmt.Errorf("%w: terminal record does not match intent", ErrCorrupt)
 		}
@@ -115,7 +160,18 @@ func (j Journal) Lookup(intent Intent) (Outcome, error) {
 	}
 	// Another process may have just linked an intent or result. Sync the
 	// directory before making that visible record a durable response.
-	if err := j.syncDirectory(); err != nil {
+	if err := d.syncReceipt(); err != nil {
+		return Outcome{}, err
+	}
+	if err := d.checkRecord(intentRecord); err != nil {
+		return Outcome{}, err
+	}
+	if resultRecord.file != nil {
+		if err := d.checkRecord(resultRecord); err != nil {
+			return Outcome{}, err
+		}
+	}
+	if err := d.checkDirectory(); err != nil {
 		return Outcome{}, err
 	}
 	return out, nil
@@ -127,15 +183,20 @@ func (j Journal) Resolve(intent Intent, result Outcome) (Outcome, error) {
 	if !terminal(result) {
 		return Outcome{}, ErrInvalid
 	}
-	previous, err := j.Lookup(intent)
+	directory, err := j.open(intent)
+	if err != nil {
+		return Outcome{}, err
+	}
+	defer directory.file.Close()
+	previous, err := directory.lookup(intent)
 	if err != nil {
 		return Outcome{}, err
 	}
 	if previous.State == Unknown {
-		if _, err := j.install(j.path(intent.ID, ".result"), completion{intent, result}); err != nil {
+		if _, err := directory.install(recordName(intent.ID, ".result"), completion{intent, result}); err != nil {
 			return Outcome{}, err
 		}
-		previous, err = j.Lookup(intent)
+		previous, err = directory.lookup(intent)
 		if err != nil {
 			return Outcome{}, err
 		}
@@ -161,30 +222,61 @@ func terminal(result Outcome) bool {
 	return (result.State == Succeeded || result.State == Failed) && token.MatchString(result.Evidence)
 }
 
-func (j Journal) path(id, suffix string) string {
+func recordName(id, suffix string) string {
 	sum := sha256.Sum256([]byte(id))
-	return filepath.Join(j.Directory, hex.EncodeToString(sum[:])+suffix)
+	return hex.EncodeToString(sum[:]) + suffix
 }
 
-func (j Journal) syncDirectory() error {
-	dir, err := os.Open(j.Directory)
+func (d journalDirectory) checkDirectory() error {
+	pinned, err := d.file.Stat()
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
-	return dir.Sync()
+	current, err := os.Stat(d.file.Name())
+	if err != nil || !os.SameFile(pinned, current) {
+		return fmt.Errorf("%w: journal directory changed", ErrConflict)
+	}
+	return nil
 }
 
-func (j Journal) install(path string, record any) (bool, error) {
+func (d journalDirectory) syncReceipt() error {
+	sync := d.sync
+	if sync == nil {
+		sync = (*os.File).Sync
+	}
+	return sync(d.file)
+}
+
+type journalRecord struct {
+	file *os.File
+	name string
+	stat unix.Stat_t
+}
+
+func (d journalDirectory) checkRecord(record journalRecord) error {
+	var now unix.Stat_t
+	err := unix.Fstatat(int(d.file.Fd()), record.name, &now, unix.AT_SYMLINK_NOFOLLOW)
+	if err != nil || now.Dev != record.stat.Dev || now.Ino != record.stat.Ino || now.Mode != record.stat.Mode ||
+		now.Size != record.stat.Size || now.Mtim != record.stat.Mtim {
+		return fmt.Errorf("%w: journal record changed", ErrConflict)
+	}
+	return nil
+}
+
+func (d journalDirectory) install(name string, record any) (bool, error) {
 	data, err := json.Marshal(record)
 	if err != nil {
 		return false, err
 	}
-	file, err := os.CreateTemp(j.Directory, ".operation-*")
+	directory := int(d.file.Fd())
+	temporary := ".operation-" + rand.Text()
+	fd, err := unix.Openat(directory, temporary,
+		unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return false, err
 	}
-	defer os.Remove(file.Name())
+	file := os.NewFile(uintptr(fd), temporary)
+	defer unix.Unlinkat(directory, temporary, 0)
 	defer file.Close()
 	if _, err := file.Write(data); err != nil {
 		return false, err
@@ -192,41 +284,65 @@ func (j Journal) install(path string, record any) (bool, error) {
 	if err := file.Sync(); err != nil {
 		return false, err
 	}
-	if err := file.Close(); err != nil {
+	published := journalRecord{file: file, name: name}
+	if err := unix.Fstat(fd, &published.stat); err != nil {
 		return false, err
 	}
-	if err := os.Link(file.Name(), path); err != nil {
+	if err := unix.Linkat(directory, temporary, directory, name, 0); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return false, nil
 		}
 		return false, err
 	}
-	return true, j.syncDirectory()
+	if err := d.syncReceipt(); err != nil {
+		return false, err
+	}
+	if err := d.checkRecord(published); err != nil {
+		return false, err
+	}
+	if err := d.checkDirectory(); err != nil {
+		return false, err
+	}
+	return true, file.Close()
 }
 
-func readRecord(path string, value any) error {
-	entry, err := os.Lstat(path)
+func (d journalDirectory) readRecord(name string, value any) (_ journalRecord, err error) {
+	// Inspect a pinned entry before opening it for data I/O. A symlink,
+	// named pipe, or device in the journal must never be opened for reading.
+	entry, err := unix.Openat(int(d.file.Fd()), name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return err
+		return journalRecord{}, err
 	}
-	if !entry.Mode().IsRegular() || entry.Size() > maxRecordBytes {
-		return ErrCorrupt
+	defer unix.Close(entry)
+	record := journalRecord{name: name}
+	if err := unix.Fstat(entry, &record.stat); err != nil {
+		return journalRecord{}, err
 	}
-	file, err := os.Open(path)
+	if record.stat.Mode&unix.S_IFMT != unix.S_IFREG || record.stat.Size > maxRecordBytes {
+		return journalRecord{}, ErrCorrupt
+	}
+	filePath := fmt.Sprintf("/proc/self/fd/%d", entry)
+	fd, err := unix.Open(filePath, unix.O_RDONLY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return err
+		return journalRecord{}, err
 	}
-	defer file.Close()
+	file := os.NewFile(uintptr(fd), name)
+	record.file = file
+	defer func() {
+		if err != nil {
+			file.Close()
+		}
+	}()
 	data, err := io.ReadAll(io.LimitReader(file, maxRecordBytes+1))
 	if err != nil {
-		return err
+		return journalRecord{}, err
 	}
 	if len(data) > maxRecordBytes || json.Unmarshal(data, value) != nil {
-		return ErrCorrupt
+		return journalRecord{}, ErrCorrupt
 	}
 	canonical, err := json.Marshal(value)
 	if err != nil || !bytes.Equal(data, canonical) {
-		return ErrCorrupt
+		return journalRecord{}, ErrCorrupt
 	}
-	return nil
+	return record, nil
 }
