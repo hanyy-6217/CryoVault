@@ -2,7 +2,8 @@
 """Exercise staging, tamper refusal, interrupted switching and rollback."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+import json
 import os
 from pathlib import Path
 import selectors
@@ -24,11 +25,12 @@ from pathlib import Path
 import runpy
 import sys
 
-tool, root, release, step = sys.argv[1:]
-if step == 'wait-lock':
+tool, root, release, step, *expectation = sys.argv[1:]
+if step in ('wait-lock', 'wait-status'):
     lock = fcntl.flock
+    expected_lock = fcntl.LOCK_SH if step == 'wait-status' else fcntl.LOCK_EX
     def check_exclusion(fd, flags):
-        if flags == fcntl.LOCK_EX:
+        if flags == expected_lock:
             try:
                 lock(fd, flags | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -51,7 +53,10 @@ else:
             replace(source, destination)
     os.replace = pause_at_rename
 
-sys.argv = [tool, 'activate', root, release]
+if step == 'wait-status':
+    sys.argv = [tool, 'status', root]
+else:
+    sys.argv = [tool, 'activate', root, release, *expectation]
 runpy.run_path(tool, run_name='__main__')
 """
 
@@ -65,8 +70,9 @@ def run(*args, fail=False):
 
 
 @contextmanager
-def operator(root, release, step):
-    with subprocess.Popen([sys.executable, "-c", OPERATOR, str(TOOL), str(root), release, step],
+def operator(root, release, step, expect=None):
+    flags = ["--expect-current", expect] if expect is not None else []
+    with subprocess.Popen([sys.executable, "-c", OPERATOR, str(TOOL), str(root), release, step, *flags],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
         try:
             yield child
@@ -114,12 +120,34 @@ def exercise_interrupted_switch(root, release_a, release_b, step):
         assert pending[0].is_symlink(), "expected private orphan from the killed pre-rename publisher"
 
 
+def exercise_stale_activation(root, release_a, release_b):
+    # The second operator observes A, then waits while the first selects B.
+    # Its rollback is rejected after the lock becomes available.
+    with operator(root, release_b, "before-replace", expect=release_a) as upgrade:
+        expect_barrier(upgrade, "before-replace")
+        with ExitStack() as waiting:
+            stale = waiting.enter_context(operator(root, release_a, "wait-lock", expect=release_a))
+            reader = waiting.enter_context(operator(root, release_a, "wait-status"))
+            expect_barrier(stale, "lock-blocked")
+            expect_barrier(reader, "lock-blocked")
+            previous, diagnostic = upgrade.communicate(input="x", timeout=15)
+            assert upgrade.returncode == 0 and previous.strip() == f"releases/{release_a}", diagnostic
+            stdout, diagnostic = stale.communicate(timeout=15)
+            assert stale.returncode == 1 and stdout == "" and "current release changed" in diagnostic
+            snapshot, diagnostic = reader.communicate(timeout=15)
+            assert reader.returncode == 0 and json.loads(snapshot) == {"selected_release_id": release_b}, diagnostic
+    assert json.loads(run("status", root)) == {"selected_release_id": release_b}
+    assert run("activate", root, release_a, "--expect-current", release_b) == f"releases/{release_b}"
+    assert json.loads(run("status", root)) == {"selected_release_id": release_a}
+
+
 def exercise(bundle_a, bundle_b):
     with tempfile.TemporaryDirectory(prefix="cv-dist-test-") as name:
         work = Path(name)
         root = work / "dev"
         run("init", root)
         current = root / "current"
+        assert json.loads(run("status", root)) == {"selected_release_id": None}
         release_a = run("preflight", bundle_a)
         release_b = run("preflight", bundle_b)
         assert release_a != release_b, "provide bundles from distinct source revisions"
@@ -142,14 +170,17 @@ def exercise(bundle_a, bundle_b):
 
         current.write_text("preexisting file\n")
         assert "non-symlink" in run("activate", root, release_a, fail=True)
+        assert "non-symlink" in run("status", root, fail=True)
         assert current.read_text() == "preexisting file\n"
         current.unlink()
         current.symlink_to(unowned)
         assert "outside managed releases" in run("activate", root, release_a, fail=True)
+        assert "outside managed releases" in run("status", root, fail=True)
         assert current.resolve() == unowned
         current.unlink()
 
-        assert run("activate", root, release_a) == "none"
+        assert "current release changed" in run("activate", root, release_b, "--expect-current", release_a, fail=True)
+        assert run("activate", root, release_a, "--expect-current", "none") == "none"
         assert current.resolve() == root / "releases" / release_a
         assert run("activate", root, release_b) == f"releases/{release_a}"
         assert current.resolve() == root / "releases" / release_b
@@ -160,13 +191,20 @@ def exercise(bundle_a, bundle_b):
         exercise_interrupted_switch(root, release_a, release_b, "before-replace")
         assert run("activate", root, release_a) == f"releases/{release_b}"
         exercise_interrupted_switch(root, release_a, release_b, "after-replace")
+        exercise_stale_activation(root, release_a, release_b)
 
         with (root / "releases" / release_b / "bin" / "cryo-tape-worker").open("ab") as binary:
             binary.write(b"tampering")
         assert "SHA-256 mismatch" in run("activate", root, release_b, fail=True)
         assert current.resolve() == root / "releases" / release_a
+        current.unlink()
+        current.symlink_to(f"releases/{release_b}")
+        assert "SHA-256 mismatch" in run("status", root, fail=True)
+        current.unlink()
+        current.symlink_to(f"releases/{'0' * 64}")
+        assert "expected a bundle directory" in run("status", root, fail=True)
 
-    print("Worker development stage, checksum refusal, serialized operators, pre/post-rename interruption and rollback passed")
+    print("Worker development stage, checksum refusal, verified status, stale rollback refusal and pre/post-rename interruption passed")
 
 
 def main():

@@ -29,22 +29,24 @@ root="$work/installed"
 python3 "$release_tool" preflight "$work/bundle-a"
 python3 "$release_tool" init "$root"
 release_a=$(python3 "$release_tool" stage "$root" "$work/bundle-a")
-python3 "$release_tool" activate "$root" "$release_a"
+python3 "$release_tool" activate "$root" "$release_a" --expect-current none
 ```
 
 `init` 创建新的当前用户私有安装根。每次 `stage` 在根下先校验复制后的整个包并冒烟，成功后登记不可变版本。已登记的同一版本可重复检查。`activate` 校验目标内容和运行兼容性，再原子切换本地 `current` 指针。指针供后续手动启动选择所需版本，已有进程的生命周期由操作者独立管理。部署路径使用显式版本目录，便于检查或保留上个版本。
 
-准备另一个提交的安装包后，可分批切换和回滚。
+准备另一个提交的安装包后，可分批切换和回滚。`status` 在共享锁内核对 `current` 指向和目标包的摘要。尚未切换时 `selected_release_id` 为 `null`。目录越界、摘要不符或目标不存在时返回非零。状态只代表私有安装根选中的版本，进程和服务状态需单独核对。
 
 ```sh
+python3 "$release_tool" status "$root"
 release_b=$(python3 "$release_tool" stage "$root" "$work/bundle-b")
-previous=$(python3 "$release_tool" activate "$root" "$release_b")
-python3 "$release_tool" activate "$root" "${previous#releases/}"
+python3 "$release_tool" activate "$root" "$release_b" --expect-current "$release_a"
+python3 "$release_tool" status "$root"
+python3 "$release_tool" activate "$root" "$release_a" --expect-current "$release_b"
 ```
 
-任何校验或运行预检失败都保持现有选择。若切换进程中断且结果未知，读取 `current` 并重新预检它指向的版本，再决定重试或回滚。
+`--expect-current` 在同一个切换锁内与当前版本比较。过期的选择或回滚请求退出，现有版本保持原样。该参数比较当前选中的版本 ID。切换响应未知时，先用 `status` 对账，确认当前选择，必要时预检目标包后再重试。若状态检查发现完整性异常，先保留现场，核对预批准的回滚版本及当前指针，再按维护窗口恢复。
 
-以两个不同提交的已构建包运行以下验收。测试使用专用临时安装根，覆盖校验和拒绝、路径保护、重复安装与回滚。并发试验在原子重命名前及重命名后、目录同步前分别暂停安装进程，确认第二个操作者被安装根的锁挡住，再终止第一个进程。两个中断点分别验证旧版或新版始终完整可用，第二个操作者在锁释放后可以继续。重命名前遗留的私有临时链接不会参与后续切换。该证据覆盖进程中断，主机断电耐久性由环境验收验证。
+以两个不同提交的已构建包运行以下验收。测试使用专用临时安装根，覆盖校验和拒绝、路径保护、重复安装、回滚和并发过期回滚拒绝。并发试验在原子重命名前及重命名后、目录同步前分别暂停安装进程，确认第二个操作者被安装根的锁挡住，再终止第一个进程。两个中断点分别验证旧版或新版始终完整可用。锁释放后，状态读取方返回校验通过的新版本，持旧选择的回滚方退出。重命名前遗留的私有临时链接不会参与后续切换。该证据覆盖进程中断，主机断电耐久性由环境验收验证。
 
 ```sh
 python3 scripts/release/test-worker-dist.py "$work/bundle-a" "$work/bundle-b"

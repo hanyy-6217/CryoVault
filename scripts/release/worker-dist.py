@@ -250,7 +250,7 @@ def initialize(root):
 
 
 @contextlib.contextmanager
-def lock_root(root):
+def lock_root(root, mode=fcntl.LOCK_EX):
     info = root.lstat()
     require(stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o077 and info.st_uid == os.geteuid(),
             "expected a current-user-owned private install root")
@@ -263,7 +263,7 @@ def lock_root(root):
             release_info.st_uid == os.geteuid(), "invalid releases directory")
     fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        fcntl.flock(fd, mode)
         yield releases
     finally:
         os.close(fd)
@@ -291,20 +291,41 @@ def stage(root, bundle):
         return release_id
 
 
-def activate(root, release_id):
+def current_pointer(root):
+    current = root / "current"
+    if not os.path.lexists(current):
+        return ""
+    require(current.is_symlink(), "refusing a non-symlink current path")
+    pointer = os.readlink(current)
+    require(pointer.startswith("releases/") and DIGEST.fullmatch(pointer.removeprefix("releases/")),
+            "refusing a current pointer outside managed releases")
+    return pointer
+
+
+def status(root):
+    with lock_root(root, fcntl.LOCK_SH):
+        pointer = current_pointer(root)
+        if not pointer:
+            return {"selected_release_id": None}
+        release_id = pointer.removeprefix("releases/")
+        require(load_manifest(root / pointer) == release_id, "selected release contents disagree with its ID")
+        return {"selected_release_id": release_id}
+
+
+def activate(root, release_id, expect_current=None):
     require(DIGEST.fullmatch(release_id), "release ID must be a lowercase SHA-256 digest")
+    require(expect_current is None or expect_current == "none" or DIGEST.fullmatch(expect_current),
+            "--expect-current must be a lowercase SHA-256 digest or none")
     with lock_root(root) as releases:
+        current = root / "current"
+        previous = current_pointer(root)
+        selected = previous.removeprefix("releases/") or "none"
+        require(expect_current is None or expect_current == selected,
+                f"current release changed: expected {expect_current}, found {selected}")
         destination = releases / release_id
         require(load_manifest(destination) == release_id, "requested release contents disagree with its ID")
-        current = root / "current"
-        previous = ""
-        if os.path.lexists(current):
-            require(current.is_symlink(), "refusing to replace a non-symlink current path")
-            previous = os.readlink(current)
-            require(previous.startswith("releases/") and DIGEST.fullmatch(previous.removeprefix("releases/")),
-                    "refusing to replace a current pointer outside managed releases")
-            if previous == f"releases/{release_id}":
-                return previous
+        if selected == release_id:
+            return previous
         smoke(destination)
         temporary = root / (".current-" + secrets.token_hex(8))
         temporary.symlink_to(f"releases/{release_id}")
@@ -333,9 +354,12 @@ def main():
     install = commands.add_parser("stage", help="verify and install a version without changing current")
     install.add_argument("root", type=Path)
     install.add_argument("bundle", type=Path)
+    state = commands.add_parser("status", help="verify and report the currently selected local bundle")
+    state.add_argument("root", type=Path)
     switch = commands.add_parser("activate", help="verify and atomically select an already staged version")
     switch.add_argument("root", type=Path)
     switch.add_argument("release_id")
+    switch.add_argument("--expect-current", help="only switch from this release ID, or none")
     compile_command = commands.add_parser("_compile", help=argparse.SUPPRESS)
     for arg in ("source", "build_dir", "bundle"):
         compile_command.add_argument(arg, type=Path)
@@ -357,8 +381,10 @@ def main():
         initialize(args.root)
     elif args.command == "stage":
         print(stage(args.root, args.bundle))
+    elif args.command == "status":
+        print(json.dumps(status(args.root)))
     elif args.command == "activate":
-        previous = activate(args.root, args.release_id)
+        previous = activate(args.root, args.release_id, args.expect_current)
         print(previous or "none")
     else:
         compile_snapshot(args.source, args.build_dir, args.bundle, args.commit, args.epoch, args.builder)
