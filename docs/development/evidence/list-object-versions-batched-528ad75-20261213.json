@@ -1,0 +1,36 @@
+{
+  "acceptance": [
+    "CV-014",
+    "AT-012"
+  ],
+  "source_commit": "528ad75af98660f11653fe81e822baf2a2ac3c28",
+  "source_sha256": "2411fdcd02885c8b9fcf3ff41dedf9258f2a5229a3ab8a63a26b95096ed99543",
+  "environment": "separate disposable FoundationDB 7.4.8 clusters with local signed boto3 HTTP",
+  "comparison": "one full-page observation per variant and host; no production latency target inferred",
+  "version_rows": 1044,
+  "delete_markers": 108,
+  "groups": 1,
+  "page_entries": [
+    1000,
+    45
+  ],
+  "results": {
+    "development": {
+      "first_page_ms": 182.45,
+      "second_page_ms": 22.48,
+      "run_directory": "/var/tmp/cv-list-versions-batch-local.5Ulb3077",
+      "exit_code": 0,
+      "log_sha256": "5d2f6cbe726ffc500ac4f85c33a96ec8cb89b5aba30a768693673365b8dc4b64"
+    },
+    "node94": {
+      "first_page_ms": 366.33,
+      "second_page_ms": 22.3,
+      "run_directory": "/var/tmp/cv-list-versions-batch.yj0SmIY4",
+      "exit_code": 0,
+      "log_sha256": "143c47a0338a628030fd275c111859a82a8933d853c04a7528b4ed376328afbf",
+      "started_at_utc": "2026-12-12T22:03:13Z",
+      "finished_at_utc": "2026-12-12T22:03:48Z"
+    }
+  },
+  "baseline": "list-object-versions-full-page-bcffbf6-20261213.json"
+}
