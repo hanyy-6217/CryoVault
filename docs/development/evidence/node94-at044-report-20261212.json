@@ -1,0 +1,67 @@
+{
+  "applied_event": 15,
+  "checkpoint_read_version": 3193557,
+  "confirmed_event": 15,
+  "dimensions": {
+    "D1": [
+      {
+        "blocking": false,
+        "code": "retired_media_quarantined",
+        "location": "old/1",
+        "version": "old"
+      }
+    ],
+    "D2": [
+      {
+        "blocking": true,
+        "code": "stale_placement_generation",
+        "current_generation": "7",
+        "location": "cold/7",
+        "placement_generation": "6",
+        "version": "survivor",
+        "volume": "cold"
+      }
+    ],
+    "D3": [
+      {
+        "blocking": true,
+        "code": "media_identity_mismatch",
+        "expected_attempt": "attempt-mirror/2",
+        "expected_generation": "2",
+        "expected_volume": "mirror",
+        "location": "mirror/2",
+        "observed_attempt": "attempt-mirror/2",
+        "observed_generation": "1",
+        "observed_volume": "mirror",
+        "version": "survivor"
+      },
+      {
+        "blocking": true,
+        "code": "authoritative_position_not_verified",
+        "location": "cold/7",
+        "version": "survivor"
+      }
+    ],
+    "D4": [
+      {
+        "blocking": true,
+        "code": "insufficient_distinct_failure_domains",
+        "required_domains": 2,
+        "verified_copies": 0,
+        "verified_domains": 0,
+        "version": "survivor"
+      },
+      {
+        "blocking": true,
+        "code": "event_prefix_incomplete"
+      },
+      {
+        "blocking": true,
+        "code": "unresolved_format_operation"
+      }
+    ]
+  },
+  "evidence_sha256": "d70cab239e93dbdbe17e3475bd9d4767c9929db5c902b7625cc2f1af6c6928a6",
+  "recovery_run_id": "disaster-target",
+  "required_event": 18
+}

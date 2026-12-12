@@ -3,11 +3,13 @@
 import argparse
 from dataclasses import replace
 from pathlib import Path
+import tempfile
 
 import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import Probe, commit, expect_conflict, local_cluster
+from tests.poc_recovery.reconciliation_report import encode_report, has_reviewed_report, prepare_report, report_key
 from tests.poc_recovery.replay_probe import Batch, Event, batch_digest, confirmed_prefix, digest
 
 READONLY = b"RECOVERY_READONLY"
@@ -148,6 +150,8 @@ def prepare_unlock(fixture):
             return None
         if generation != tr[fixture.key("verified-generation", location)].value:
             return None
+    if not has_reviewed_report(fixture, tr, END):
+        return None
     tr[fixture.key("mode")] = READY
     return tr
 
@@ -172,7 +176,100 @@ def prepare_scoped_repair(fixture, version, original, replacement):
     return tr
 
 
-def exercise(source_db, restored_db):
+def record_test_media(fixture, tr, directory, position, version, volume, generation,
+                      observed_generation=None):
+    # Independent test-file read supplies the checksum. The Label identity
+    # and location fields are synthetic, as they would be on an LTFS mount.
+    file = Path(directory) / position.decode().replace("/", "-")
+    data = (version.encode() + b": known sample\n") * 100
+    file.write_bytes(data)
+    recorded = bytes.fromhex(digest(data))
+    observed = bytes.fromhex(digest(file.read_bytes()))
+    attempt = b"attempt-" + position
+    tr[fixture.key("audit-placement", position)] = tuples.pack(
+        (version, volume, generation, attempt, recorded, b"COMMITTED"))
+    tr[fixture.key("audit-medium", position)] = tuples.pack(
+        (b"L3", volume, observed_generation or generation, attempt, observed))
+
+
+def save_report(fixture):
+    tr, report = prepare_report(fixture, END, READONLY)
+    assert tr is not None
+    commit(tr)
+    body = encode_report(report)
+    fingerprint = bytes.fromhex(digest(body))
+    assert fixture.db[report_key(fixture, "report", fingerprint)] == body
+    return report, fingerprint
+
+
+def prepare_normal_operation(fixture, action):
+    tr = fixture.transaction()
+    if tr[fixture.key("mode")].value != READY or not has_reviewed_report(fixture, tr, END):
+        return None
+    if action == "destroy" and tr[fixture.key("independent-destroy-permit")].value is None:
+        return None
+    assert action in ("business-put", "destroy")
+    tr[fixture.key("normal-operation", action)] = b"ISSUED"
+    return tr
+
+
+def check_readonly_operations(fixture):
+    for action in ("business-put", "destroy"):
+        assert prepare_normal_operation(fixture, action) is None
+        assert fixture.db[fixture.key("normal-operation", action)] is None
+
+
+def verify_initial_report(fixture, directory):
+    tr = fixture.transaction()
+    record_test_media(fixture, tr, directory, b"old/1", "old", "old", b"1")
+    record_test_media(fixture, tr, directory, b"cold/7", "survivor", "cold", b"6")
+    record_test_media(fixture, tr, directory, b"mirror/2", "survivor", "mirror", b"2", b"1")
+    tr[fixture.key("volume", "mirror")] = b"2"
+    tr[fixture.key("audit-domain", "cold")] = b"rack-a"
+    tr[fixture.key("audit-domain", "mirror")] = b"rack-a"
+    tr[fixture.key("audit-required-domains", "survivor")] = tuples.pack((2,))
+    commit(tr)
+    report, _ = save_report(fixture)
+    expected = {
+        "D1": "retired_media_quarantined",
+        "D2": "stale_placement_generation",
+        "D3": "media_identity_mismatch",
+    }
+    for dimension, code in expected.items():
+        assert any(row["code"] == code for row in report["dimensions"][dimension]), report
+    assert {row["code"] for row in report["dimensions"]["D4"]} == {
+        "event_prefix_incomplete", "unresolved_format_operation", "insufficient_distinct_failure_domains",
+    }
+    check_readonly_operations(fixture)
+    print(f"AT-044 initial persisted report: {encode_report(report).decode()}", flush=True)
+
+
+def approve_complete_report(fixture, directory):
+    tr = fixture.transaction()
+    record_test_media(fixture, tr, directory, b"cold/7", "survivor", "cold", b"7")
+    record_test_media(fixture, tr, directory, b"mirror/2", "survivor", "mirror", b"2")
+    record_test_media(fixture, tr, directory, b"cold-copy/7", "staging-only", "cold", b"7")
+    tr[fixture.key("audit-required-domains", "staging-only")] = tuples.pack((1,))
+    commit(tr)
+    report, _ = save_report(fixture)
+    finding, = report["dimensions"]["D4"]
+    assert finding["code"] == "insufficient_distinct_failure_domains"
+    assert (finding["verified_copies"], finding["verified_domains"], finding["required_domains"]) == (2, 1, 2)
+    assert prepare_unlock(fixture) is None
+    check_readonly_operations(fixture)
+    fixture.db[fixture.key("audit-domain", "mirror")] = b"rack-b"
+    return review_current_report(fixture)
+
+
+def review_current_report(fixture):
+    report, fingerprint = save_report(fixture)
+    assert not any(row["blocking"] for rows in report["dimensions"].values() for row in rows)
+    assert prepare_unlock(fixture) is None  # A complete report alone cannot authorize the transition.
+    fixture.db[report_key(fixture, "approval", fingerprint)] = tuples.pack(("test-recovery-reviewer", fingerprint))
+    return fingerprint
+
+
+def exercise(source_db, restored_db, directory):
     source = Probe(source_db, "disaster-source")
     restored = Probe(restored_db, "disaster-target")
     snapshot = {
@@ -200,6 +297,7 @@ def exercise(source_db, restored_db):
     assert all(int.from_bytes(tuples.unpack(row.key)[-2].tr_version[:8], "big") > read_version for row in rows)
     tr = restored.transaction()
     tr[restored.key("checkpoint-read-version")] = tuples.pack((read_version,))
+    tr[restored.key("checkpoint-event")] = tuples.pack((CHECKPOINT,))
     tr[restored.key("cursor")] = tuples.pack((CHECKPOINT,))
     tr[restored.key("mode")] = READONLY
     tr[restored.key("recovery-source-status")] = PREFIX_ONLY
@@ -238,6 +336,7 @@ def exercise(source_db, restored_db):
     assert restored_db[restored.key("volume", "old")] == b"1"
     assert restored_db[restored.key("mode")] == READONLY
     assert prepare_unlock(restored) is None
+    verify_initial_report(restored, directory)
 
     last, confirmed = confirmed_prefix(CHECKPOINT, batches, pages)
     assert last == END and len(confirmed) == len(batches)
@@ -283,9 +382,28 @@ def exercise(source_db, restored_db):
     assert prepare_scoped_repair(restored, "survivor", b"cold/7", replacement) is None
     commit(prepare_scoped_repair(restored, "staging-only", original, replacement))
     assert restored_db[restored.key("mode")] == READONLY
+    first_review = approve_complete_report(restored, directory)
+
+    receipt_key = restored.key("applied", 13)
+    receipt = restored_db[receipt_key]
+    restored_db.clear(receipt_key)
+    report, _ = save_report(restored)
+    assert any(row["code"] == "event_receipt_mismatch" for row in report["dimensions"]["D4"])
+    assert prepare_unlock(restored) is None
+    check_readonly_operations(restored)
+    restored_db[receipt_key] = receipt
 
     before_cut = prepare_unlock(restored)
     assert before_cut is not None
+    old_report, _ = prepare_report(restored, END, READONLY)
+    assert old_report is not None
+    restored_db[restored.key("audit-domain", "mirror")] = b"rack-c"
+    expect_conflict(old_report)
+    expect_conflict(before_cut)
+    assert prepare_unlock(restored) is None  # Distinct, but different from the reviewed evidence.
+    refreshed_review = review_current_report(restored)
+    assert refreshed_review != first_review
+    before_cut = prepare_unlock(restored)
     restored_db.clear(restored.key("volume", "cold"))
     expect_conflict(before_cut)
     assert prepare_unlock(restored) is None
@@ -303,6 +421,19 @@ def exercise(source_db, restored_db):
     restored_db[restored.key("approval")] = b"verified"
     commit(prepare_unlock(restored))
     assert restored_db[restored.key("mode")] == READY
+    assert prepare_normal_operation(restored, "destroy") is None
+    commit(prepare_normal_operation(restored, "business-put"))
+    assert restored_db[restored.key("normal-operation", "business-put")] == b"ISSUED"
+    stale_write = prepare_normal_operation(restored, "business-put")
+    assert stale_write is not None
+    restored_db[restored.key("audit-domain", "mirror")] = b"rack-a"
+    expect_conflict(stale_write)
+    assert prepare_normal_operation(restored, "business-put") is None
+    assert prepare_normal_operation(restored, "destroy") is None
+    print("AT-044 report approval: one domain blocked despite verified copies; distinct reviewed evidence enabled "
+          "the synthetic write; changed evidence returned native 1020 and denied reuse before and after unlock; "
+          "destruction stayed denied",
+          flush=True)
     print(f"CR4-003 checkpoint rv={read_version}; incomplete logical watermark=15; final=18; "
           "no resurrection, migration and format generations verified, scoped maintenance returned to readonly; "
           "lost-source authority and stale approval blocked")
@@ -316,8 +447,9 @@ def main():
         parser.error("the probe requires enabled assertions")
     fdb.api_version(740)
     release = args.release_dir.resolve()
-    with local_cluster(release) as source, local_cluster(release) as target:
-        exercise(source, target)
+    with (local_cluster(release) as source, local_cluster(release) as target,
+          tempfile.TemporaryDirectory(prefix="cv-dr-report-media-") as directory):
+        exercise(source, target, directory)
 
 
 if __name__ == "__main__":
