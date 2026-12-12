@@ -22,18 +22,22 @@ python3 -m unittest -v tests.hardware.test_drive_element
 
 ### IBM 3573 卷位只读盘点
 
-用已审核的机械手 WWID 采集卷位。工具在同一次 READ ELEMENT STATUS 响应中核对运输、存储、进出库和驱动元素，采集前后校验路径、设备号、WWID 和 VPD 序列号。输出使用物理元素地址。对账程序使用 `observed` 中可访问、条码可读且无异常的卷位。`elements` 保留全部占用与异常证据。关键条码未出现在 `observed` 时，还需核对原始元素和设备异常再解释原因。[IBM 3573 SCSI 参考](https://www.ibm.com/support/pages/system/files/support/ssg/ssgdocs.nsf/0/8fbcc06556e509b28525718d0060ed17/%24FILE/a77sr1ct.pdf#page=68)
+用已审核的机械手 WWID 采集卷位。工具在同一次 READ ELEMENT STATUS 响应中核对运输、存储、进出库和驱动元素，采集前后校验路径、设备号、WWID 和 VPD 序列号。输出使用物理元素地址。`elements` 保留占用和异常证据。[IBM 3573 SCSI 参考](https://www.ibm.com/support/pages/system/files/support/ssg/ssgdocs.nsf/0/8fbcc06556e509b28525718d0060ed17/%24FILE/a77sr1ct.pdf#page=68)
 
 ```sh
-python3.11 -m tests.hardware.volume_inventory /dev/sg6 "$changer_wwid" > volume-evidence.json
 cryovaultctl inventory > device-inventory.json
-jq -n --slurpfile device device-inventory.json --slurpfile volumes volume-evidence.json \
-  --slurpfile bindings reviewed-volume-bindings.json \
-  '{inventory: $device[0], observed: $volumes[0].observed, bindings: $bindings[0]}' |
+python3.11 -m tests.hardware.volume_inventory /dev/sg6 "$changer_wwid" > volume-path-a.json
+python3.11 -m tests.hardware.volume_inventory /dev/sg10 "$changer_wwid" > volume-path-b.json
+jq -n --slurpfile device device-inventory.json --slurpfile path_a volume-path-a.json \
+  --slurpfile path_b volume-path-b.json --slurpfile bindings reviewed-volume-bindings.json \
+  '{inventory: $device[0], element_snapshots: [$path_a[0], $path_b[0]], bindings: $bindings[0]}' |
   cryovaultctl topology reconcile
 ```
 
-`reviewed-volume-bindings.json` 是经审核的 `VolumeBinding` 数组。盘点和对账均为只读。IBM 3573 探针要求一次响应完整返回，发现截断、异常页结构、重复物理地址或重复条码时拒绝出具卷位报告。
+`reviewed-volume-bindings.json` 是经审核的 `VolumeBinding` 数组。盘点时为所涉带库在设备清单中的每条路径采集一次。对账会核对路径、WWID 和序列号，比较全部物理元素，并用设备清单核对驱动元素的型号及序列号。对账自行推导条码可读且无异常的卷位。如果盘点同时带有 `observed` 列表，还会核对该列表与推导结果的一致性。关键条码未确认时，检查元素层的占用和设备异常。现有人工卷位对账仍可使用顶层 `observed` 输入。
+
+盘点与对账均为只读。IBM 3573 探针要求一次完整响应，发现截断、异常页结构、重复物理地址或重复条码时拒绝出具卷位报告。元素快照的一致性只是诊断证据。调度入口须按操作边界重新采集，并核对当时的设备拥有权与卷身份。
+
 
 ## 所有权与命令结果
 

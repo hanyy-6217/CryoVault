@@ -32,9 +32,10 @@ type VolumeBinding struct {
 }
 
 type TopologyInput struct {
-	Inventory Inventory        `json:"inventory"`
-	Bindings  []VolumeBinding  `json:"bindings"`
-	Observed  []ObservedVolume `json:"observed"`
+	Inventory        Inventory                `json:"inventory"`
+	Bindings         []VolumeBinding          `json:"bindings"`
+	Observed         []ObservedVolume         `json:"observed"`
+	ElementSnapshots []LibraryElementSnapshot `json:"element_snapshots,omitempty"`
 }
 
 type TopologyChange struct {
@@ -48,21 +49,26 @@ type TopologyChange struct {
 // ReconcileTopology compares explicit inventory evidence with policy bindings.
 // A report never publishes a new binding or grants hardware access.
 func ReconcileTopology(input TopologyInput) ([]TopologyChange, error) {
-	changers := make(map[string]bool)
-	for _, device := range input.Inventory.Changers {
-		if device.WWID == "" {
-			continue
+	changers, err := indexChangers(input.Inventory.Changers)
+	if err != nil {
+		return nil, err
+	}
+	if input.ElementSnapshots != nil {
+		if len(input.Observed) != 0 {
+			return nil, fmt.Errorf("supply either flat observations or element snapshots")
 		}
-		if _, exists := changers[device.WWID]; exists {
-			return nil, fmt.Errorf("duplicate library identity %q", device.WWID)
+		observed, err := reconcileElementSnapshots(changers, input.Inventory.TapeDrives, input.Bindings, input.ElementSnapshots)
+		if err != nil {
+			return nil, err
 		}
-		changers[device.WWID] = device.IdentityStatus == "reported" && len(device.Paths) != 0
+		input.Observed = observed
 	}
 	validate := func(barcode string, location VolumeLocation) error {
 		if barcode == "" || strings.TrimSpace(barcode) != barcode {
 			return fmt.Errorf("invalid barcode %q", barcode)
 		}
-		if !changers[location.Library] {
+		device := changers[location.Library]
+		if device.IdentityStatus != "reported" || len(device.Paths) == 0 {
 			return fmt.Errorf("volume %q uses an unavailable or ambiguous library %q", barcode, location.Library)
 		}
 		switch location.Kind {
@@ -119,4 +125,18 @@ func ReconcileTopology(input TopologyInput) ([]TopologyChange, error) {
 	}
 	sort.Slice(report, func(i, j int) bool { return report[i].Barcode < report[j].Barcode })
 	return report, nil
+}
+
+func indexChangers(devices []SCSIDevice) (map[string]SCSIDevice, error) {
+	changers := make(map[string]SCSIDevice, len(devices))
+	for _, device := range devices {
+		if device.WWID == "" {
+			continue
+		}
+		if _, exists := changers[device.WWID]; exists {
+			return nil, fmt.Errorf("duplicate library identity %q", device.WWID)
+		}
+		changers[device.WWID] = device
+	}
+	return changers, nil
 }
