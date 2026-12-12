@@ -1,0 +1,45 @@
+{
+  "acceptance": [
+    "CV-013",
+    "AT-020"
+  ],
+  "environment": "node94, Go allocator and simulated inventory only",
+  "source_commit": "2e9cb50f5e1c8b8e353024908d26fd09aa391e47",
+  "source_sha256": {
+    "internal/scheduler/allocator.go": "43567507d893f527e71f75d9073fd2601440a29967b103109a816b72c5dc8acc",
+    "internal/scheduler/tape_health_test.go": "f9bf28898db85573683cab1147b30d77ea826066b2771299abef74134bbaf914"
+  },
+  "build": {
+    "go_version": "go1.24.6 linux/amd64",
+    "command": "go test -race -c -o scheduler.test ./internal/scheduler",
+    "binary_sha256": "83007cc51c0d90cf9d47bda6e95d6ae04dbd98b8e2abc27d8f9b1ba169b2d1a7"
+  },
+  "run_directory": "/var/tmp/cv-cleaner-type.9tBq5rBu",
+  "started_at_utc": "2026-12-12T20:22:18Z",
+  "finished_at_utc": "2026-12-12T20:22:20Z",
+  "node_test_command": "./scheduler.test -test.v -test.count=60",
+  "scheduler_log_sha256": "8709b1448814ab591fef34a6dec1b1814b4b1c00d3c8c64a82430a28fe422a12",
+  "passed_top_level_tests": 1020,
+  "passed_subtests": 1440,
+  "rounds": 60,
+  "case_passes": {
+    "TestKnownCleanerCannotBecomeDataAfterInventoryTypeLoss": 60,
+    "TestKnownDataVolumeCannotBeReclassifiedAsCleaner": 60,
+    "TestForeignResidencyObservedDuringSwitchNeedsPostCompletionReconciliation": 60
+  },
+  "baseline": {
+    "source_commit": "05054e7f16d84099e75805a094f80e058786f902",
+    "run_directory": "/var/tmp/cv-cleaner-type-baseline.oTruCMxu",
+    "log_sha256": "8ad3d343fe7ca2626f077a3d6f68cb0f4a54648f9c28fc81f860bdb03e61393c",
+    "failures": [
+      "tape_health_test.go:173: type loss authorized a data load or cleaning",
+      "tape_health_test.go:213: contradictory type authorized use of a data volume for cleaning"
+    ]
+  },
+  "development": {
+    "race_rounds": 40,
+    "go_test_race_all_exit_code": 0,
+    "go_vet_all_exit_code": 0
+  },
+  "physical_operations_executed": false
+}
