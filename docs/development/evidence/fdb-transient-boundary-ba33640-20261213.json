@@ -1,0 +1,166 @@
+{
+  "acceptance": [
+    "CR4-004",
+    "AT-052"
+  ],
+  "fdb_version": "7.4.8",
+  "source_commit": "ba336402032f3e106a8891d5e0cb04533803c385",
+  "source_sha256": "6728a5c33c2f994d1c2d0566181f098ce49a97a85468503cbed57584620e610d",
+  "command": "python3.11 -u -m tests.poc3.fdb_transient_probe \"$release\" --failure-detection-seconds \"$delay\" --partition-seconds \"$duration\"",
+  "scope": "four logical zones and three active TLogs in a fresh network namespace per run",
+  "runs": {
+    "development": {
+      "started_at_utc": "2026-12-12T21:45:49Z",
+      "finished_at_utc": "2026-12-12T21:48:23Z",
+      "run_directory": "/var/tmp/cv-fdb-loss-boundary-local.dG1bKjR0",
+      "cases": [
+        {
+          "log": "2-1.log",
+          "sha256": "573d21c9bfb419233335b207d778ae0b5294284806e113d10981f3e581f4b737",
+          "acks_while_filter_active": 1,
+          "checked_records": 250,
+          "dropped_packets": 346,
+          "failure_detection_s": 2,
+          "filter_interval_s": 1.065,
+          "first_new_request_ack_s": 1.924,
+          "generation_after": 2,
+          "generation_before": 2,
+          "longest_ack_gap_s": 1.924,
+          "requested_partition_s": 1,
+          "roles": {
+            "commit_proxy": 1,
+            "coordinator": 1,
+            "log": 1,
+            "master": 1,
+            "storage": 2
+          },
+          "terminal_errors": 0,
+          "zone": 1
+        },
+        {
+          "log": "4-3.log",
+          "sha256": "7f15c2c839dbb7a10734d57fa565a7d80e9db33ee6d749e82ea894790577222d",
+          "acks_while_filter_active": 1,
+          "checked_records": 246,
+          "dropped_packets": 784,
+          "failure_detection_s": 4,
+          "filter_interval_s": 3.063,
+          "first_new_request_ack_s": 4.013,
+          "generation_after": 2,
+          "generation_before": 2,
+          "longest_ack_gap_s": 4.013,
+          "requested_partition_s": 3,
+          "roles": {
+            "commit_proxy": 1,
+            "coordinator": 1,
+            "data_distributor": 1,
+            "grv_proxy": 1,
+            "log": 1,
+            "storage": 2
+          },
+          "terminal_errors": 0,
+          "zone": 2
+        },
+        {
+          "log": "2-3.log",
+          "sha256": "bcdfd3679c09b6708f2adbc60e199251019142410d1d954de520f01cb1ca9b9b",
+          "acks_while_filter_active": 1,
+          "checked_records": 261,
+          "dropped_packets": 706,
+          "failure_detection_s": 2,
+          "filter_interval_s": 3.047,
+          "first_new_request_ack_s": 3.536,
+          "generation_after": 2,
+          "generation_before": 2,
+          "longest_ack_gap_s": 3.536,
+          "requested_partition_s": 3,
+          "roles": {
+            "commit_proxy": 1,
+            "coordinator": 1,
+            "log": 1,
+            "master": 1,
+            "storage": 2
+          },
+          "terminal_errors": 0,
+          "zone": 2
+        }
+      ]
+    },
+    "node94": {
+      "started_at_utc": "2026-12-12T21:45:08Z",
+      "finished_at_utc": "2026-12-12T21:47:43Z",
+      "run_directory": "/var/tmp/cv-fdb-loss-boundary.N6qQB4Un",
+      "cases": [
+        {
+          "log": "2-1.log",
+          "sha256": "eeaa457a5e2092f134936c825166f7a5f7331b56316179ed8863fecc6d8a0ef2",
+          "acks_while_filter_active": 1,
+          "checked_records": 268,
+          "dropped_packets": 239,
+          "failure_detection_s": 2,
+          "filter_interval_s": 1.045,
+          "first_new_request_ack_s": 1.627,
+          "generation_after": 2,
+          "generation_before": 2,
+          "longest_ack_gap_s": 1.625,
+          "requested_partition_s": 1,
+          "roles": {
+            "commit_proxy": 1,
+            "data_distributor": 1,
+            "grv_proxy": 1,
+            "log": 1,
+            "storage": 2
+          },
+          "terminal_errors": 0,
+          "zone": 3
+        },
+        {
+          "log": "4-3.log",
+          "sha256": "3ffd33774d7fa5c1de9629be9fa6cb839d6e7973ff677bd0f3dadb05b95a2316",
+          "acks_while_filter_active": 1,
+          "checked_records": 254,
+          "dropped_packets": 624,
+          "failure_detection_s": 4,
+          "filter_interval_s": 3.045,
+          "first_new_request_ack_s": 3.949,
+          "generation_after": 2,
+          "generation_before": 2,
+          "longest_ack_gap_s": 3.946,
+          "requested_partition_s": 3,
+          "roles": {
+            "coordinator": 1,
+            "grv_proxy": 1,
+            "log": 1,
+            "master": 1,
+            "storage": 2
+          },
+          "terminal_errors": 0,
+          "zone": 1
+        },
+        {
+          "log": "2-3.log",
+          "sha256": "e1f0234c622ef957b83a9f4734d25b98297a5834e6af0cc546e25097d9944147",
+          "acks_while_filter_active": 1,
+          "checked_records": 256,
+          "dropped_packets": 703,
+          "failure_detection_s": 2,
+          "filter_interval_s": 3.028,
+          "first_new_request_ack_s": 3.884,
+          "generation_after": 2,
+          "generation_before": 2,
+          "longest_ack_gap_s": 3.881,
+          "requested_partition_s": 3,
+          "roles": {
+            "commit_proxy": 1,
+            "coordinator": 1,
+            "data_distributor": 1,
+            "log": 1,
+            "storage": 2
+          },
+          "terminal_errors": 0,
+          "zone": 0
+        }
+      ]
+    }
+  }
+}

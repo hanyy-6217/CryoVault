@@ -58,3 +58,8 @@ node94 的 `/var/tmp/cv-restore-process-recovery.i5PRQdo3` 保存进程退出与
 隔离网关用 `gateway(..., recover_pending=True)` 启用周期性恢复。夹具绑定本地卷后，以 `flow.restore_gate.set()` 表示读取路径就绪，再按逻辑对象、归档 Attempt 和原预约复核后派工。node94 的 `/var/tmp/cv-restore-background.BBn1Te5Z` 保留五轮结果、签名压力、原生提交未知和三对象归档及读回日志。[后台接续证据](evidence/node94-restore-background-b0193c6-20261213.json)
 
 针对早期未写入队列的记录，隔离网关提供 `flow.migrate_legacy_restore_page(after)`。从空游标开始，直到返回空游标。未确认的事务可重跑当前页，已经入队的记录保持原值。报告出现忙碌或发生竞争的任务时，待原工作结束后再复核。缺少原始来源、恢复时长或有效卷引用的记录维持待对账。node94 的 `/var/tmp/cv-restore-legacy-migration.m7Sdi6he` 保留五轮迁移和后台接续日志。[迁移证据](evidence/node94-legacy-restore-migration-bd82aed-20261213.json)
+
+
+## 裁剪后恢复替代目标
+
+node94 的 `/var/tmp/cv-post-trim-rebuild.loiClbCy` 保存 `checkpoint-rebuild.log` 和 `watermark.log`。原生备份的临时目录随探针退出清理。支撑当前证据的事件流从耐久下界 18 恢复，新代次确认后推进至 25。复跑须在新的隔离集群使用相同 FDB 7.4.8 服务端和客户端工具，原生快照版本是运行值，核对键域摘要及裁剪断言。[源提交和日志摘要](evidence/node94-dr-rebuild-after-trim-2b1578d-20261213.json)
