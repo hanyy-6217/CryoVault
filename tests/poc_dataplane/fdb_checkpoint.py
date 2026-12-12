@@ -14,7 +14,7 @@ import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import Probe, commit, expect_conflict, local_cluster
-from tests.poc_dataplane.stream import Ack, Frame, Rejected, Spool
+from tests.poc_dataplane.stream import Ack, Frame, MAX_FRAME, Rejected, Spool
 
 IDENTITY = (1, 7, 2, 3, 8, 9)
 NEXT = (1, 8, 2, 4, 9, 10)
@@ -42,15 +42,18 @@ def read_spool_proof(spool, frame):
     frame.validate(spool.identity)
     with spool.db:
         spool.db.execute("BEGIN")
-        row = spool.db.execute("SELECT offset, length(payload), digest FROM segments WHERE seq=?", (frame.seq,)).fetchone()
-        wanted = frame.offset, len(frame.payload), frame.digest
+        row = spool.db.execute(
+            """SELECT offset,
+                      CASE WHEN typeof(payload)='blob' AND length(payload) BETWEEN 1 AND ? THEN payload END,
+                      CASE WHEN typeof(digest)='blob' AND length(digest)=32 THEN digest END
+               FROM segments WHERE seq=?""", (MAX_FRAME, frame.seq)).fetchone()
+        wanted = frame.offset, frame.payload, frame.digest
         next_seq, next_offset = spool.checkpoint()
         if row != wanted or next_seq <= frame.seq or next_offset < frame.offset + len(frame.payload):
             raise Rejected("no durable spool evidence for frame")
-        # Whole-prefix readback catches corrupt predecessors as well as this
-        # frame. It never opens or reads any other file during the FDB commit.
-        spool._verify_checkpoint()
-    return SpoolProof(frame.identity, frame.seq, *wanted)
+        # Reopening the spool independently validates its full prefix. Steady
+        # state verifies one bounded frame against the same snapshot as progress.
+    return SpoolProof(frame.identity, frame.seq, frame.offset, len(frame.payload), frame.digest)
 
 
 class Authority(Probe):
@@ -153,6 +156,12 @@ def exercise(db, cluster, work):
         fail_read(lambda: authority.prepare(invalid), "checkpoint receipt or durable boundary changed")
         assert source.read_bytes() == expected
         assert spool.store(last) == Ack("SPOOL_DURABLE", 2, len(expected))
+        with spool.db:
+            spool.db.execute("UPDATE segments SET payload=? WHERE seq=?", (b"x" * len(last.payload), last.seq))
+        fail_read(lambda: read_spool_proof(spool, last), "no durable spool evidence for frame")
+        assert authority.current_boundary(IDENTITY) == (2, last.offset)
+        with spool.db:
+            spool.db.execute("UPDATE segments SET payload=? WHERE seq=?", (last.payload, last.seq))
         suffix = read_spool_proof(spool, last)
         delayed = authority.prepare(suffix)
         authority.select(NEXT)
