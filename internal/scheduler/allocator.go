@@ -5,6 +5,7 @@ package scheduler
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -100,6 +101,8 @@ type Claim struct {
 	resources    []Resource
 	cleaningUses uint32
 	completedAt  uint64
+	mediaDrive   Resource
+	otherDrives  map[Resource]struct{}
 }
 
 func (c *Claim) RequestID() string { return c.requestID }
@@ -156,8 +159,27 @@ func (a *Allocator) UpdateInventory(observation InventoryObservation, revision u
 	}
 	a.applied = observation.sequence
 	a.revision = revision
+	for drive, state := range inventory {
+		if drive.Kind != Drive || state.ResidentVolume == "" {
+			continue
+		}
+		volume := Resource{Kind: Volume, ID: state.ResidentVolume}
+		claim := a.claimed[volume]
+		if claim == nil {
+			claim = a.reobserve[volume]
+		}
+		if claim != nil && claim.mediaDrive.ID != "" && drive != claim.mediaDrive {
+			if claim.otherDrives == nil {
+				claim.otherDrives = make(map[Resource]struct{})
+			}
+			claim.otherDrives[drive] = struct{}{}
+		}
+	}
 	for resource, claim := range a.reobserve {
-		if resource.Kind == Drive && observation.sequence > claim.completedAt && observedSwitch(resource, claim, inventory) {
+		if resource != claim.mediaDrive {
+			continue
+		}
+		if observation.sequence > claim.completedAt && observedSwitch(resource, claim, inventory) {
 			for _, released := range claim.resources {
 				delete(a.reobserve, released)
 			}
@@ -184,6 +206,12 @@ func observedSwitch(drive Resource, claim *Claim, inventory map[Resource]Resourc
 	if claim.cleaningUses != 0 && resident != "" {
 		return false
 	}
+	for drive := range claim.otherDrives {
+		state := inventory[drive]
+		if !state.Available || slices.Contains(claim.resources, Resource{Kind: Volume, ID: state.ResidentVolume}) {
+			return false
+		}
+	}
 	knownOutcome := resident == ""
 	for _, resource := range claim.resources {
 		if resource.Kind == Buffer {
@@ -203,16 +231,6 @@ func observedSwitch(drive Resource, claim *Claim, inventory map[Resource]Resourc
 			}
 		}
 		knownOutcome = knownOutcome || resident == resource.ID
-		located := false
-		for location, state := range inventory {
-			if location.Kind != Drive || state.ResidentVolume != resource.ID {
-				continue
-			}
-			if claim.cleaningUses != 0 || located || !state.Available {
-				return false
-			}
-			located = true
-		}
 	}
 	return knownOutcome
 }
@@ -354,6 +372,9 @@ func (a *Allocator) Dispatch(now time.Time, requests []Request) *Claim {
 	}
 	claim := &Claim{requestID: best.request.ID, planID: best.plan.ID,
 		resources: best.resources}
+	if best.plan.Changer != "" {
+		claim.mediaDrive = Resource{Kind: Drive, ID: best.plan.Drive}
+	}
 	if best.plan.Cleaning {
 		claim.cleaningUses = a.inventory[Resource{Kind: Volume, ID: best.plan.Volume}].CleaningUsesRemaining
 	}
@@ -375,15 +396,9 @@ func (a *Allocator) Complete(claim *Claim) bool {
 		return false
 	}
 	claim.completedAt = a.observation
-	changedMedia := false
-	for _, resource := range claim.resources {
-		if resource.Kind == Changer {
-			changedMedia = true
-		}
-	}
 	for _, resource := range claim.resources {
 		delete(a.claimed, resource)
-		if changedMedia && resource.Kind != Buffer {
+		if claim.mediaDrive.ID != "" && resource.Kind != Buffer {
 			a.reobserve[resource] = claim
 		}
 	}

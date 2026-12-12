@@ -309,6 +309,13 @@ func TestIncompleteSwitchObservationKeepsEntireGroupBlocked(t *testing.T) {
 			inv[drive] = scheduler.ResourceState{Available: true, ResidentVolume: "v3"}
 			inv[duplicate] = scheduler.ResourceState{Available: true, ResidentVolume: "v3"}
 		}},
+		{"incoming in a different drive", func(inv map[scheduler.Resource]scheduler.ResourceState) {
+			inv[drive] = scheduler.ResourceState{Available: true}
+			inv[duplicate] = scheduler.ResourceState{Available: true, ResidentVolume: "v3"}
+		}},
+		{"outgoing in a different drive", func(inv map[scheduler.Resource]scheduler.ResourceState) {
+			inv[duplicate] = scheduler.ResourceState{Available: true, ResidentVolume: "v1"}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, inventory := rig(t)
@@ -347,21 +354,72 @@ func TestIncompleteSwitchObservationKeepsEntireGroupBlocked(t *testing.T) {
 				t.Fatal("inconclusive observation blocked unrelated resident work")
 			}
 
-			// This snapshot independently confirms the original drive is empty
-			// and both affected volumes are available. It clears the whole group.
 			inventory[drive] = scheduler.ResourceState{Available: true}
-			if !a.UpdateInventory(a.BeginInventoryObservation(), 4, inventory) {
+			nextRevision := uint64(4)
+			if _, hasOtherDrive := observed[duplicate]; hasOtherDrive {
+				// Omitting a drive that reported an involved volume leaves
+				// its actual residency unknown even when the original is empty.
+				if !a.UpdateInventory(a.BeginInventoryObservation(), nextRevision, inventory) {
+					t.Fatal("could not install observation with an omitted drive")
+				}
+				for _, blocked := range []scheduler.Request{outgoingRecall, incomingRecall, changerReuse} {
+					blocked.Plans[0].InventoryRevision = nextRevision
+					if got := a.Dispatch(base, []scheduler.Request{blocked}); got != nil {
+						t.Fatalf("omitted drive released %s", got.RequestID())
+					}
+				}
+				inventory[duplicate] = scheduler.ResourceState{Available: true}
+				nextRevision++
+			}
+			// Independently confirm each involved drive and volume.
+			if !a.UpdateInventory(a.BeginInventoryObservation(), nextRevision, inventory) {
 				t.Fatal("could not install conclusive observation")
 			}
-			outgoingRecall.Plans[0].InventoryRevision = 4
+			outgoingRecall.Plans[0].InventoryRevision = nextRevision
 			if claim := a.Dispatch(base, []scheduler.Request{outgoingRecall}); claim == nil {
 				t.Fatal("conclusive observation did not release the outgoing volume")
 			}
-			changerReuse.Plans[0].InventoryRevision = 4
+			changerReuse.Plans[0].InventoryRevision = nextRevision
 			changerReuse.Plans[0].Drive = "d1"
 			if claim := a.Dispatch(base, []scheduler.Request{changerReuse}); claim == nil {
 				t.Fatal("conclusive observation did not release the original drive and changer")
 			}
 		})
+	}
+}
+
+func TestForeignResidencyObservedDuringSwitchNeedsPostCompletionReconciliation(t *testing.T) {
+	a, inventory := rig(t)
+	drive := resource(scheduler.Drive, "d1")
+	other := resource(scheduler.Drive, "d3")
+	switchRequest := request("switch", scheduler.Archive, base,
+		switchPlan("v3-d1", "d1", "v3", "v1", "c1"))
+	claim := a.Dispatch(base, []scheduler.Request{switchRequest})
+	if claim == nil {
+		t.Fatal("could not start the media switch")
+	}
+
+	inventory[drive] = scheduler.ResourceState{Available: true}
+	inventory[other] = scheduler.ResourceState{Available: true, ResidentVolume: "v1"}
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) || !a.Complete(claim) {
+		t.Fatal("could not record the in-flight observation and complete the switch")
+	}
+	inventory[drive] = scheduler.ResourceState{Available: true, ResidentVolume: "v3"}
+	delete(inventory, other)
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 3, inventory) {
+		t.Fatal("could not install the incomplete post-completion snapshot")
+	}
+	read := request("resident", scheduler.Recall, base, plan("v3-d1", "d1", "v3", ""))
+	read.Plans[0].InventoryRevision = 3
+	if a.Dispatch(base, []scheduler.Request{read}) != nil {
+		t.Fatal("post-completion snapshot omitted the drive that reported the outgoing volume")
+	}
+	inventory[other] = scheduler.ResourceState{Available: true}
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 4, inventory) {
+		t.Fatal("could not confirm the other drive is now empty")
+	}
+	read.Plans[0].InventoryRevision = 4
+	if a.Dispatch(base, []scheduler.Request{read}) == nil {
+		t.Fatal("verified post-completion placement did not release the media switch")
 	}
 }
