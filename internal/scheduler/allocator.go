@@ -34,6 +34,8 @@ type Resource struct {
 }
 
 type ResourceState struct {
+	// An available drive has an independently observed ResidentVolume.
+	// An empty string on an available drive means it was observed empty.
 	Available      bool
 	ResidentVolume string
 	ResidentSince  time.Time
@@ -86,7 +88,7 @@ type Allocator struct {
 	inventory map[Resource]ResourceState
 	claimed   map[Resource]*Claim
 	active    map[string]*Claim
-	reobserve map[Resource]struct{}
+	reobserve map[Resource]*Claim
 }
 
 func New(policy Policy) (*Allocator, error) {
@@ -94,12 +96,14 @@ func New(policy Policy) (*Allocator, error) {
 		return nil, errors.New("scheduler timing limits must be positive")
 	}
 	return &Allocator{policy: policy, claimed: make(map[Resource]*Claim),
-		active: make(map[string]*Claim), reobserve: make(map[Resource]struct{})}, nil
+		active: make(map[string]*Claim), reobserve: make(map[Resource]*Claim)}, nil
 }
 
 // UpdateInventory accepts only newer complete snapshots. An unavailable
-// resource remains claimed until its owner confirms completion. A snapshot
-// following changer completion must include the independently observed result.
+// resource remains claimed until its owner confirms completion. A newer snapshot
+// advances the allocator revision. A completed switch remains blocked until a
+// snapshot includes consistent observations for its entire media group. The
+// caller must collect those observations after completion.
 func (a *Allocator) UpdateInventory(revision uint64, inventory map[Resource]ResourceState) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -107,12 +111,49 @@ func (a *Allocator) UpdateInventory(revision uint64, inventory map[Resource]Reso
 		return false
 	}
 	a.revision = revision
-	clear(a.reobserve)
+	for resource, claim := range a.reobserve {
+		if resource.Kind == Drive && observedSwitch(resource, claim, inventory) {
+			for _, released := range claim.resources {
+				delete(a.reobserve, released)
+			}
+		}
+	}
 	a.inventory = make(map[Resource]ResourceState, len(inventory))
 	for resource, state := range inventory {
 		a.inventory[resource] = state
 	}
 	return true
+}
+
+// An available observation is required for each affected resource because an
+// unavailable or absent drive cannot distinguish empty from unknown residency.
+func observedSwitch(drive Resource, claim *Claim, inventory map[Resource]ResourceState) bool {
+	resident := inventory[drive].ResidentVolume
+	knownOutcome := resident == ""
+	for _, resource := range claim.resources {
+		if resource.Kind == Buffer {
+			continue
+		}
+		if !inventory[resource].Available {
+			return false
+		}
+		if resource.Kind != Volume {
+			continue
+		}
+
+		knownOutcome = knownOutcome || resident == resource.ID
+		located := false
+		for location, state := range inventory {
+			if location.Kind != Drive || state.ResidentVolume != resource.ID {
+				continue
+			}
+			if located || !state.Available {
+				return false
+			}
+			located = true
+		}
+	}
+	return knownOutcome
 }
 
 type candidate struct {
@@ -249,7 +290,7 @@ func (a *Allocator) Complete(claim *Claim) bool {
 	for _, resource := range claim.resources {
 		delete(a.claimed, resource)
 		if changedMedia && resource.Kind != Buffer {
-			a.reobserve[resource] = struct{}{}
+			a.reobserve[resource] = claim
 		}
 	}
 	delete(a.active, claim.requestID)

@@ -263,3 +263,79 @@ func TestVolumeSwitchRequiresSafeOutgoingVolume(t *testing.T) {
 		t.Fatal("switch can displace a volume with contradictory residency")
 	}
 }
+
+func TestIncompleteSwitchObservationKeepsEntireGroupBlocked(t *testing.T) {
+	drive := resource(scheduler.Drive, "d1")
+	changer := resource(scheduler.Changer, "c1")
+	incoming := resource(scheduler.Volume, "v3")
+	duplicate := resource(scheduler.Drive, "d4")
+	for _, tc := range []struct {
+		name      string
+		downgrade func(map[scheduler.Resource]scheduler.ResourceState)
+	}{
+		{"omitted drive", func(inv map[scheduler.Resource]scheduler.ResourceState) { delete(inv, drive) }},
+		{"unknown residency", func(inv map[scheduler.Resource]scheduler.ResourceState) {
+			inv[drive] = scheduler.ResourceState{}
+		}},
+		{"omitted changer", func(inv map[scheduler.Resource]scheduler.ResourceState) { delete(inv, changer) }},
+		{"omitted incoming volume", func(inv map[scheduler.Resource]scheduler.ResourceState) { delete(inv, incoming) }},
+		{"contradictory residency", func(inv map[scheduler.Resource]scheduler.ResourceState) {
+			inv[drive] = scheduler.ResourceState{Available: true, ResidentVolume: "v3"}
+			inv[duplicate] = scheduler.ResourceState{Available: true, ResidentVolume: "v3"}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, inventory := rig(t)
+			inventory[resource(scheduler.Changer, "c2")] = scheduler.ResourceState{Available: true}
+			inventory[resource(scheduler.Drive, "d3")] = scheduler.ResourceState{Available: true}
+			if !a.UpdateInventory(2, inventory) {
+				t.Fatal("could not install alternate drive and changer")
+			}
+			mount := request("mount", scheduler.Archive, base, switchPlan("v3-d1", "d1", "v3", "v1", "c1"))
+			mount.Plans[0].InventoryRevision = 2
+			if claim := a.Dispatch(base, []scheduler.Request{mount}); claim == nil || !a.Complete(claim) {
+				t.Fatal("could not complete switch")
+			}
+
+			observed := make(map[scheduler.Resource]scheduler.ResourceState, len(inventory))
+			for key, state := range inventory {
+				observed[key] = state
+			}
+			observed[drive] = scheduler.ResourceState{Available: true, ResidentVolume: "v3"}
+			tc.downgrade(observed)
+			if !a.UpdateInventory(3, observed) {
+				t.Fatal("incomplete observation prevented inventory advance for other work")
+			}
+			outgoingRecall := request("outgoing-recall", scheduler.Recall, base, plan("v1-d3", "d3", "v1", "c2"))
+			incomingRecall := request("incoming-recall", scheduler.Recall, base, plan("v3-d3", "d3", "v3", "c2"))
+			changerReuse := request("reuse-changer", scheduler.Archive, base, plan("v4-d3", "d3", "v4", "c1"))
+			for _, blocked := range []scheduler.Request{outgoingRecall, incomingRecall, changerReuse} {
+				blocked.Plans[0].InventoryRevision = 3
+				if got := a.Dispatch(base, []scheduler.Request{blocked}); got != nil {
+					t.Fatalf("inconclusive observation released %s", got.RequestID())
+				}
+			}
+			unrelated := request("unrelated", scheduler.Recall, base, plan("v2-d2", "d2", "v2", ""))
+			unrelated.Plans[0].InventoryRevision = 3
+			if claim := a.Dispatch(base, []scheduler.Request{unrelated}); claim == nil || !a.Complete(claim) {
+				t.Fatal("inconclusive observation blocked unrelated resident work")
+			}
+
+			// This snapshot independently confirms the original drive is empty
+			// and both affected volumes are available. It clears the whole group.
+			inventory[drive] = scheduler.ResourceState{Available: true}
+			if !a.UpdateInventory(4, inventory) {
+				t.Fatal("could not install conclusive observation")
+			}
+			outgoingRecall.Plans[0].InventoryRevision = 4
+			if claim := a.Dispatch(base, []scheduler.Request{outgoingRecall}); claim == nil {
+				t.Fatal("conclusive observation did not release the outgoing volume")
+			}
+			changerReuse.Plans[0].InventoryRevision = 4
+			changerReuse.Plans[0].Drive = "d1"
+			if claim := a.Dispatch(base, []scheduler.Request{changerReuse}); claim == nil {
+				t.Fatal("conclusive observation did not release the original drive and changer")
+			}
+		})
+	}
+}
