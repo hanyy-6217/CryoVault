@@ -327,7 +327,7 @@ class VersionHandler(Handler):
             return quote(value, safe="") if encoding else value
 
         root = ET.Element("ListVersionsResult")
-        fields = {"Name": BUCKET, "Prefix": key_output(prefix), "KeyMarker": key_output(key_marker),
+        fields = {"Name": self.bucket_name, "Prefix": key_output(prefix), "KeyMarker": key_output(key_marker),
                   "VersionIdMarker": version_marker, "MaxKeys": maximum,
                   "IsTruncated": "true" if truncated else "false"}
         if delimiter:
@@ -348,7 +348,7 @@ class VersionHandler(Handler):
         self.reply(200, ET.tostring(root), {"Content-Type": "application/xml"})
 
     def dispatch(self, name, query, body):
-        flow = self.server.flow
+        flow = self.flow
         params = parse_qs(query, strict_parsing=True)
         if params and (set(params) != {"versionId"} or len(params["versionId"]) != 1):
             raise S3Error(400, "InvalidArgument")

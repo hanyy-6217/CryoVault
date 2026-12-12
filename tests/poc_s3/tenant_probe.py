@@ -6,6 +6,7 @@ from pathlib import Path
 import queue
 import secrets
 import tempfile
+from urllib.parse import parse_qs
 
 from botocore.credentials import Credentials
 import fdb
@@ -13,6 +14,7 @@ import fdb
 from tests.poc4.fdb_probe import local_cluster
 from tests.poc_s3.acceptance import expect_error, sdk
 from tests.poc_s3.s3_flow import Flow, Handler, S3Error, gateway
+from tests.poc_versions.s3_version_probe import VersionFlow, VersionHandler
 
 
 @dataclass(frozen=True)
@@ -21,6 +23,7 @@ class Grant:
     bucket: str
     credentials: Credentials
     write: bool
+    list_versions: bool = False
 
 
 class TenantHandler(Handler):
@@ -40,14 +43,30 @@ class TenantHandler(Handler):
         self.bucket = bucket if bucket in self.server.buckets else None
         if bucket != grant.bucket or (not grant.write and self.command not in ("HEAD", "GET")):
             raise S3Error(403, "AccessDenied")
+        self.grant = grant
         return self.server.buckets[bucket]
 
+    def audit_action(self):
+        return self.command if self.command in ("GET", "HEAD", "PUT", "POST", "DELETE") else None
+
     def log_request(self, code, size=None):
-        action = self.command if self.command in ("GET", "HEAD", "PUT", "POST") else None
         self.server.audit.put({
             "request_id": self.audit_id, "actor": self.actor, "resource": self.bucket,
-            "action": action, "http_status": int(code),
+            "action": self.audit_action(), "http_status": int(code),
         })
+
+
+class TenantVersionHandler(TenantHandler, VersionHandler):
+    def dispatch_bucket(self, query, body):
+        if not self.grant.list_versions:
+            raise S3Error(403, "AccessDenied")
+        super().dispatch_bucket(query, body)
+
+    def audit_action(self):
+        query = self.path.partition("?")[2]
+        if self.command == "GET" and "versions" in parse_qs(query, keep_blank_values=True):
+            return "ListObjectVersions"
+        return super().audit_action()
 
 
 def exercise(db, root):
@@ -111,6 +130,69 @@ def exercise(db, root):
           "six denials audited without credentials or objects", flush=True)
 
 
+def exercise_version_authorization(db, root):
+    owner_a = ("versions-a", secrets.token_hex(32))
+    owner_b = ("versions-b", secrets.token_hex(32))
+    reader_a = ("read-a", secrets.token_hex(32))
+    historian_a = ("history-a", secrets.token_hex(32))
+    grants = (
+        Grant("owner-a", "version-a", Credentials(*owner_a), write=True, list_versions=True),
+        Grant("owner-b", "version-b", Credentials(*owner_b), write=True, list_versions=True),
+        Grant("reader-a", "version-a", Credentials(*reader_a), write=False),
+        Grant("historian-a", "version-a", Credentials(*historian_a), write=False, list_versions=True),
+    )
+    audit = queue.SimpleQueue()
+    buckets = {}
+    for bucket in ("version-a", "version-b"):
+        directory = root / bucket
+        directory.mkdir()
+        buckets[bucket] = VersionFlow(db, directory, f"auth-{bucket}", "mock-tape")
+
+    def configure(server):
+        server.grants = {grant.credentials.access_key: grant for grant in grants}
+        server.buckets = buckets
+        server.audit = audit
+
+    name = "private-object-key"
+    request_a, request_b = {"Bucket": "version-a", "Key": name}, {"Bucket": "version-b", "Key": name}
+    data_a, data_b = b"historical alpha", b"historical bravo"
+    with gateway(buckets["version-a"], owner_a, TenantVersionHandler, configure=configure) as endpoint:
+        a, b, reader, historian = (sdk(endpoint, auth) for auth in (owner_a, owner_b, reader_a, historian_a))
+        impostor = sdk(endpoint, (owner_a[0], owner_b[1]))
+        version_a = a.put_object(**request_a, Body=data_a)
+        version_b = b.put_object(**request_b, Body=data_b)
+        assert version_a["VersionId"] == version_b["VersionId"]
+        marker = a.delete_object(**request_a)["VersionId"]
+        history_a = historian.list_object_versions(Bucket="version-a", Prefix=name)
+        history_b = b.list_object_versions(Bucket="version-b", Prefix=name)
+        assert history_a["Name"] == "version-a" and history_b["Name"] == "version-b"
+        assert history_a["Versions"][0]["ETag"] == version_a["ETag"]
+        assert history_b["Versions"][0]["ETag"] == version_b["ETag"]
+        assert [row["VersionId"] for row in history_a["DeleteMarkers"]] == [marker]
+        assert "DeleteMarkers" not in history_b
+        with reader.get_object(**request_a, VersionId=version_a["VersionId"])["Body"] as payload:
+            assert payload.read() == data_a
+
+        for client, bucket in ((a, "version-b"), (b, "version-a"), (reader, "version-a"), (historian, "version-b")):
+            expect_error("AccessDenied", lambda: client.list_object_versions(Bucket=bucket, Prefix=name))
+        expect_error("SignatureDoesNotMatch", lambda: impostor.list_object_versions(Bucket="version-a", Prefix=name))
+
+    records = []
+    while not audit.empty():
+        records.append(audit.get_nowait())
+    assert len(records) == 11 and len({event["request_id"] for event in records}) == 11
+    denials = [event for event in records if event["http_status"] == 403]
+    assert [(event["actor"], event["resource"], event["action"]) for event in denials] == [
+        ("owner-a", "version-b", "ListObjectVersions"), ("owner-b", "version-a", "ListObjectVersions"),
+        ("reader-a", "version-a", "ListObjectVersions"), ("historian-a", "version-b", "ListObjectVersions"),
+        (None, None, "ListObjectVersions"),
+    ]
+    assert not any(value in repr(records) for pair in (owner_a, owner_b, reader_a, historian_a) for value in pair)
+    assert name not in repr(records) and "historical" not in repr(records)
+    print("AT-028 signed ListObjectVersions: tenant-local versions and markers, distinct enumeration permission, "
+          "and five scoped denials audited without credentials or object keys", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
@@ -120,6 +202,7 @@ def main():
     fdb.api_version(740)
     with tempfile.TemporaryDirectory(prefix="cryovault-tenant-") as root, local_cluster(args.release.resolve()) as db:
         exercise(db, Path(root))
+        exercise_version_authorization(db, Path(root))
 
 
 if __name__ == "__main__":

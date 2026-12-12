@@ -793,6 +793,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) < 2:
             raise S3Error(404, "NoSuchBucket")
         flow = self.select_bucket(parts[1], signer)
+        self.bucket_name = parts[1]
         if len(parts) == 2 or not parts[2]:
             return flow, None, url.query
         name = unquote(parts[2], errors="strict")
