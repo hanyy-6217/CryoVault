@@ -5,23 +5,57 @@ import json
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import commit, expect_conflict
+from tests.poc_recovery.reconciliation_report import receipt_fields
 from tests.poc_recovery.remote_ack_probe import (
     CHECKPOINT, FIRST, FIRST_END, NEXT, NEXT_END, Stream, assert_intact, assert_trimmed,
 )
 
+REBUILDING = b"REBUILDING"
+
+
+def valid_target(target):
+    return (isinstance(target, tuple) and len(target) == 2
+            and type(target[0]) is int and target[0] > 0
+            and isinstance(target[1], str) and bool(target[1]))
+
+
+def valid_transition(previous, target):
+    return (valid_target(target) and
+            (target[0] == 1 if previous is None else
+             valid_target(previous) and target[0] == previous[0] + 1 and target[1] != previous[1]))
+
+
+def rebuild_identity(previous, target, checkpoint):
+    return tuples.pack((REBUILDING, previous, target, checkpoint))
+
 
 class Source(Stream):
-    def activate(self, previous, target, checkpoint):
-        """Install a verified admission supplied by the isolated test controller."""
+    def begin_rebuild(self, previous, target, checkpoint):
+        """Fence the old target before replacement work can change its evidence."""
+        if previous is None or not valid_transition(previous, target) or type(checkpoint) is not int:
+            return None
         tr = self.transaction()
         active = self.key("active-target")
-        if tr[active].value != (tuples.pack(previous) if previous else None):
+        if (tr[active].value != tuples.pack(previous) or
+                tr[self.cutoff].value != tuples.pack((checkpoint,))):
+            return None
+        tr[active] = rebuild_identity(previous, target, checkpoint)
+        return tr
+
+    def activate(self, previous, target, checkpoint, verified_admission=None):
+        """Install a verified admission supplied by the isolated test controller."""
+        if not valid_transition(previous, target) or type(checkpoint) is not int:
+            return None
+        if previous is not None and verified_admission != tuples.pack((target, checkpoint)):
+            return None
+        tr = self.transaction()
+        active = self.key("active-target")
+        expected = rebuild_identity(previous, target, checkpoint) if previous is not None else None
+        if tr[active].value != expected:
             return None
         # This fixture can replay from exactly the durable cutoff. Installation
         # of a newer checkpoint and verification of site identity are separate.
-        if (target[0] != (previous[0] + 1 if previous else 1) or
-                (previous is not None and target[1] == previous[1]) or
-                tr[self.cutoff].value != tuples.pack((checkpoint,))):
+        if tr[self.cutoff].value != tuples.pack((checkpoint,)):
             return None
         watermark = self.key("target-watermark", *target)
         if tr[watermark].value is not None:
@@ -31,18 +65,25 @@ class Source(Stream):
         return tr
 
     def accept(self, delivery):
+        if not isinstance(delivery, tuple) or len(delivery) != 2:
+            return None
         target, receipt = delivery
+        fields = receipt_fields(receipt)
+        if not valid_target(target) or len(fields) != 5 or type(fields[2]) is not int:
+            return None
         tr = self.transaction()
         if tr[self.key("active-target")].value != tuples.pack(target):
             return None
-        _, _, end, _, _ = tuples.unpack(receipt)
+        end = fields[2]
         return self.prepare_source_confirmation(
             tr, receipt, self.key("target-watermark", *target),
             self.key("target-receipt", *target, end))
 
     def prepare_trim(self, end, expected_policy):
         tr = self.transaction()
-        target = tuples.unpack(tr[self.key("active-target")].value)
+        target = receipt_fields(tr[self.key("active-target")].value)
+        if not valid_target(target):
+            return None
         return self.prepare_scoped_trim(
             tr, end, expected_policy, self.key("target-watermark", *target),
             self.key("target-receipt", *target, end))
@@ -53,9 +94,20 @@ class Target(Stream):
         self.seed()
         self.db[self.key("incarnation")] = tuples.pack(incarnation)
 
+    def admission(self):
+        """Return this fixture's independently observed identity and checkpoint."""
+        tr = self.transaction()
+        incarnation = receipt_fields(tr[self.key("incarnation")].value)
+        checkpoint = receipt_fields(tr[self.cutoff].value)
+        if not valid_target(incarnation) or len(checkpoint) != 1 or type(checkpoint[0]) is not int:
+            return None
+        return tuples.pack((incarnation, checkpoint[0]))
+
     def deliver(self, receipt):
         tr = self.transaction()
-        incarnation = tuples.unpack(tr[self.key("incarnation")].value)
+        incarnation = receipt_fields(tr[self.key("incarnation")].value)
+        if not valid_target(incarnation):
+            return None
         verified = self.target_receipt_at(tr, receipt)
         if verified is None:
             return None
@@ -69,7 +121,6 @@ def exercise_rebuild(source_db, old_db, rebuilt_db):
     prior, current, replacement = (1, "site-a"), (2, "site-b"), (3, "site-c")
     source.seed()
     old.start(prior)
-    rebuilt.start(current)
     first_receipt, next_receipt = source.receipt(FIRST), source.receipt(NEXT)
     for export in (FIRST, NEXT):
         source.source_seed(export, retain_until=0)
@@ -82,9 +133,20 @@ def exercise_rebuild(source_db, old_db, rebuilt_db):
     old_next = old.deliver(next_receipt)
     old_accept = source.accept(old_next)
 
-    commit(source.activate(prior, current, CHECKPOINT))
+    assert source.activate(prior, current, CHECKPOINT) is None
+    assert source.begin_rebuild(prior, current, CHECKPOINT - 1) is None
+    assert source.begin_rebuild(prior, replacement, CHECKPOINT) is None
+    commit(source.begin_rebuild(prior, current, CHECKPOINT))
     expect_conflict(old_trim)
     expect_conflict(old_accept)
+    # A new local controller sees the same durable freeze.
+    source = Source(source_db, "target-rebuild")
+    assert source.db[source.key("active-target")] == rebuild_identity(prior, current, CHECKPOINT)
+    assert source.begin_rebuild(prior, current, CHECKPOINT) is None
+    assert source.activate(prior, (2, "wrong-replacement"), CHECKPOINT,
+                           tuples.pack(((2, "wrong-replacement"), CHECKPOINT))) is None
+    assert source.activate(prior, current, CHECKPOINT + 1, tuples.pack((current, CHECKPOINT + 1))) is None
+    assert source.activate(None, prior, CHECKPOINT) is None
     assert source.accept(old.deliver(first_receipt)) is None
     assert source.accept(old_next) is None
     assert source.activate(prior, current, CHECKPOINT) is None
@@ -98,6 +160,7 @@ def exercise_rebuild(source_db, old_db, rebuilt_db):
 
     # Restore only the events and a subset of the pages. A receipt from the
     # old target remains byte-for-byte correct for this range but cannot fill in.
+    rebuilt.start(current)
     commit(rebuilt.store_content((*FIRST[:3], FIRST[3][:-1])))
     assert rebuilt.prepare_target_confirmation(first_receipt) is None
     assert rebuilt.deliver(first_receipt) is None
@@ -110,15 +173,26 @@ def exercise_rebuild(source_db, old_db, rebuilt_db):
     new_delivery = rebuilt.deliver(first_receipt)
     assert new_delivery == (current, first_receipt)
     assert old.deliver(first_receipt) == (prior, first_receipt)
+    assert source.accept(new_delivery) is None
+    assert source.prepare_trim(FIRST_END, 1) is None
+    assert_intact(source, FIRST)
+    assert_intact(source, NEXT)
+    assert source.activate(prior, current, CHECKPOINT, old.admission()) is None
+    commit(source.activate(prior, current, CHECKPOINT, rebuilt.admission()))
     commit(source.accept(new_delivery))
     assert source.accept(new_delivery) is None
+    late_freeze = source.begin_rebuild(current, replacement, CHECKPOINT)
+    assert late_freeze is not None
     commit(source.prepare_trim(FIRST_END, 1))
+    expect_conflict(late_freeze)
     assert_trimmed(source, rebuilt)
     assert_intact(old, FIRST)
     assert_intact(old, NEXT)
 
     # A later replacement cannot ask the source to replay data already trimmed.
     assert source.activate(current, replacement, CHECKPOINT) is None
+    assert source.begin_rebuild(current, replacement, CHECKPOINT) is None
+    assert source.begin_rebuild(current, replacement, FIRST_END) is not None
     assert source.db[source.key("active-target")] == tuples.pack(current)
     assert source.db[source.key("target-watermark", *replacement)] is None
     assert source.db[source.key("target-receipt", *current, FIRST_END)] == first_receipt
@@ -126,6 +200,9 @@ def exercise_rebuild(source_db, old_db, rebuilt_db):
         "case": "p4-14-target-rebuild", "isolated_fdb_instances": 3,
         "checkpoint": CHECKPOINT, "durable_cutoff": FIRST_END,
         "stale_trim_conflict": 1020, "stale_confirmation_conflict": 1020,
+        "freeze_committed_before_rebuild": True, "freeze_retained_after_controller_reopen": True,
+        "activation_required_matching_frozen_transition": True, "verified_new_receipt_blocked_before_activation": True,
+        "trim_winner_rejected_late_freeze": 1020,
         "old_deliveries_rejected": 2, "partial_target_confirmation_blocked": True,
         "source_content_intact_until_new_receipt": True,
         "new_scope_receipt_accepted": True, "source_events_trimmed": len(FIRST[2]),
