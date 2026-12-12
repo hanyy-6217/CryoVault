@@ -69,3 +69,13 @@ LD_LIBRARY_PATH="$release" python3.11 -u -m tests.poc_control.pitr_probe "$relea
 ```
 
 探针使用私有、禁外部网络的 PostgreSQL 容器和隔离 FDB。先核验物理基础备份，随后完成新事务并设立命名恢复点，确认该点所需 WAL 不在基础备份中。恢复点后的模拟迁移将带前导零的文本列转为整数并删除另一条记录，生效策略推进到代次 3。缺归档 WAL 的独立副本无法达到目标。提供实际归档 WAL 后，另一个恢复副本在命名点暂停，复验两个原始文本值和代次 2 的配置与 Outbox。恢复副本拒绝普通写入和显式切换读写模式，旧 Outbox 无法覆盖 FDB 上的生效代次。此用例仍需正式环境的发布级迁移、异地 WAL 持久性和恢复审批验证。[PostgreSQL 17 时间点恢复](https://www.postgresql.org/docs/17/continuous-archiving.html)
+
+## AT‑043 生效策略与纪元派工
+
+```sh
+LD_LIBRARY_PATH="$release" python3.11 -u -m tests.poc_control.dispatch_probe "$release" "$etcd_binary"
+```
+
+探针使用隔离 PostgreSQL、FDB SSD 实例及 etcd。PostgreSQL 先持久化新的期望策略，再暂停该临时容器以验证读取确实失败。模拟派工仍绑定 FDB 已发布的策略，重复请求只留一条决策。恢复 PostgreSQL 并发布新策略后，先前准备的事务以原生 `1020` 失败。etcd 纪元推进而 FDB 镜像滞后时，旧纪元和新纪元的当前请求均拒绝。缺隔离证据无法更新镜像；镜像更新后旧事务再次以 `1020` 失败，当前纪元才可记录模拟决策。
+
+隔离证明由夹具提供，派工写入的是测试记录。旧发起端是否能继续发出已接收的硬件命令，须依靠真实 Worker 和物理 fencing 的单独门禁。
