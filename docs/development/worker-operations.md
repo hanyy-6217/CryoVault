@@ -29,3 +29,26 @@
 | `HALT_IMMEDIATE` 仍缺 Worker 回执 | 按原停止 ID 核对冻结名册与回执，保留独立物理隔离证据。恢复审批按 C07。 |
 
 证据命令见[设备基线核对](../../internal/resource/README.md)、[TapeAlert](../hal-lld.md#所有权与命令结果)及[停止凭证](HANDOVER.md#核对停止凭证)。操作记录中保留权限主体和变更结果，证书私钥和登录凭据由授权环境单独管理。
+
+## 停止状态监控
+
+`cryovaultctl safety status --format prometheus` 使用状态 JSON 命令的同一个只读 etcd 查询，保留现有 TLS 与证书参数。停止超过运维允许的等待时间时，告警应保留原 Stop ID 并进入只读对账。使用 `--stop-id` 读取冻结名册时，输出的各类会话计数互斥。仅查询登记名册时，输出 `registry` 或 `uninitialized_registry`，该观测没有逐会话回执指标。所有指标只带固定的模式、来源或证据类别标签。故障诊断中需要具体身份时使用默认 JSON 输出。
+
+```sh
+cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
+  --stop-id "$stop_id" --ca "$etcd_ca" --cert "$operator_cert" --key "$operator_key" \
+  --format prometheus
+```
+
+| 观测 | 告警处理 |
+| --- | --- |
+| `cryovault_safety_mode{mode="HALT_IMMEDIATE"}` 为 1，且 `cryovault_safety_stop_sessions{evidence="pending"}` 大于 0 | 以维护窗口记录的允许等待时间评估，查看冻结名册、缺失回执及独立物理证据。 |
+| 停止中但 `cryovault_safety_session_scope{source="frozen_stop"}` 缺失 | 使用本次权威 Stop ID 查询，补齐范围证据。 |
+| `cryovault_safety_observed_timestamp_seconds` 缺失或老于允许采样间隔 | 检查采集进程、etcd 连通性及 TLS 身份。查询失败不会输出新样本。 |
+
+批量采集可把成功输出先写入相同目录中的临时文件，再原子重命名为 `.prom`。查询失败时保留旧文件的采样时间，便于发现陈旧状态。指标只说明权威停止模式和已持久的回执。物理隔离失败计数需要独立的 HAL 事件来源。 [Prometheus Node Exporter textfile collector](https://github.com/prometheus/node_exporter#textfile-collector)
+
+```sh
+go build -o /tmp/cryovaultctl ./cmd/cryovaultctl
+python3 -u -m tests.poc_safety.observe_metrics /tmp/cryovaultctl "$etcd_binary"
+```

@@ -14,7 +14,7 @@ import (
 	"cryovault/internal/safety"
 )
 
-func safetyStatus(args []string) (safety.Inspection, error) {
+func safetyStatus(args []string) (any, error) {
 	flags := flag.NewFlagSet("safety status", flag.ContinueOnError)
 	endpoint := flags.String("endpoint", "", "etcd endpoint (HTTPS or local loopback)")
 	cluster := flags.String("cluster", "", "CryoVault cluster ID")
@@ -22,24 +22,35 @@ func safetyStatus(args []string) (safety.Inspection, error) {
 	ca := flags.String("ca", "", "PEM CA bundle for verifying the HTTPS endpoint")
 	cert := flags.String("cert", "", "PEM client certificate")
 	key := flags.String("key", "", "PEM client private key file")
+	format := flags.String("format", "json", "output format: json or prometheus")
 	if err := flags.Parse(args); err != nil {
-		return safety.Inspection{}, err
+		return nil, err
 	}
 	if flags.NArg() != 0 || *endpoint == "" || *cluster == "" {
-		return safety.Inspection{}, fmt.Errorf("safety status requires --endpoint and --cluster")
+		return nil, fmt.Errorf("safety status requires --endpoint and --cluster")
+	}
+	if *format != "json" && *format != "prometheus" {
+		return nil, fmt.Errorf("unsupported safety status output format %q", *format)
 	}
 	client, err := safetyStatusClient(*endpoint, *ca, *cert, *key)
 	if err != nil {
-		return safety.Inspection{}, err
+		return nil, err
 	}
 	defer client.CloseIdleConnections()
 	authority, err := safety.NewEtcdStops(*endpoint, *cluster, client)
 	if err != nil {
-		return safety.Inspection{}, err
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return authority.Inspect(ctx, *stopID)
+	report, err := authority.Inspect(ctx, *stopID)
+	if err != nil {
+		return nil, err
+	}
+	if *format == "prometheus" {
+		return safetyMetrics(report, time.Now()), nil
+	}
+	return report, nil
 }
 
 func safetyStatusClient(endpoint, ca, cert, key string) (*http.Client, error) {

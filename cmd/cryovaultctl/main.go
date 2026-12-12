@@ -23,7 +23,7 @@ const usage = `Usage:
   cryovaultctl manifest verify-extents --segment-dir DIR [--max-bytes N] PAGE... < evidence.json
   cryovaultctl manifest extract-extent --segment-dir DIR --ordinal N PAGE... < evidence.json
   cryovaultctl manifest extract-object --segment-dir DIR --object-evidence FILE PAGE... < evidence.json
-  cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID] [--ca PATH] [--cert PATH --key PATH]`
+  cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID] [--format json|prometheus] [--ca PATH] [--cert PATH --key PATH]`
 
 func main() {
 	args := os.Args[1:]
@@ -75,9 +75,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "cryovaultctl: %v\n", err)
 		os.Exit(1)
 	}
-	if extent, ok := result.([]byte); ok {
-		if _, err := os.Stdout.Write(extent); err != nil {
-			fmt.Fprintf(os.Stderr, "cryovaultctl: write extent: %v\n", err)
+	if payload, ok := result.([]byte); ok {
+		if _, err := os.Stdout.Write(payload); err != nil {
+			fmt.Fprintf(os.Stderr, "cryovaultctl: write output: %v\n", err)
 			os.Exit(1)
 		}
 		return

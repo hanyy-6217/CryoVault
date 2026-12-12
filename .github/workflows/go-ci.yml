@@ -28,3 +28,6 @@ jobs:
         run: |
           etcd_binary=$(bash .github/scripts/test-etcd.sh)
           CRYOVAULT_TEST_ETCD="$etcd_binary" go test -race -count=1 ./internal/safety -run TestEtcd
+          ctl="$RUNNER_TEMP/cryovaultctl"
+          go build -o "$ctl" ./cmd/cryovaultctl
+          python3 -u -m tests.poc_safety.observe_metrics "$ctl" "$etcd_binary"
