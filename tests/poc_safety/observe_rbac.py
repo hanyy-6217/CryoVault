@@ -15,7 +15,7 @@ from tests.poc_control.fixtures import b64, wait_for
 
 
 def exercise(binary, etcd_binary, directory):
-    credential = {name: secrets.token_hex(32) for name in ("root", "inspector", "drain-operator")}
+    credential = {name: secrets.token_hex(32) for name in ("root", "inspector", "drain-operator", "halt-operator")}
     cert, key = directory / "localhost.pem", directory / "localhost.key"
     subprocess.run(["openssl", "req", "-new", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
                     "-nodes", "-keyout", str(key), "-out", str(cert), "-subj", "/CN=CryoVault disposable RBAC",
@@ -65,7 +65,8 @@ def exercise(binary, etcd_binary, directory):
 
 def check_permissions(binary, directory, request, credential, endpoint, cert):
     prefix = "/cryovault/safety/"
-    roles = {"root": "root", "inspector": "inspect-one", "drain-operator": "drain-one"}
+    roles = {"root": "root", "inspector": "inspect-one",
+             "drain-operator": "drain-one", "halt-operator": "halt-one"}
     for actor, role in roles.items():
         request("/v3/auth/user/add", {"name": actor, "password": credential[actor]})
         request("/v3/auth/role/add", {"name": role})
@@ -85,6 +86,11 @@ def check_permissions(binary, directory, request, credential, endpoint, cert):
         if last:
             permission["range_end"] = b64((drain_prefix + last).encode())
         request("/v3/auth/role/grant", {"name": roles["drain-operator"], "perm": permission})
+    for suffix, permission in (("state", "READWRITE"), ("worker-registry", "READ"),
+                               ("commands/operator-halt", "READWRITE"), ("halts/operator-halt/roster", "READWRITE")):
+        request("/v3/auth/role/grant", {"name": roles["halt-operator"], "perm": {
+            "permType": permission, "key": b64((drain_prefix + suffix).encode()),
+        }})
 
     def put(cluster, path, value):
         record = {"key": b64((prefix + cluster + "/" + path).encode()),
@@ -109,6 +115,7 @@ def check_permissions(binary, directory, request, credential, endpoint, cert):
     put("tenant-ab", "state", {"Fence": {"Incarnation": "test-tenant-ab", "Epoch": 8}, "Mode": "RUNNING"})
     drain_before = {"Fence": {"Incarnation": "test-drain", "Epoch": 4}, "Mode": "RUNNING"}
     put(drain_cluster, "state", drain_before)
+    put(drain_cluster, "worker-registry", {"Incarnation": "test-drain", "Sessions": [worker]})
     request("/v3/auth/enable", {})
     token = request("/v3/auth/authenticate", {"name": "inspector", "password": credential["inspector"]})["token"]
     token_path = directory / "token"
@@ -120,12 +127,18 @@ def check_permissions(binary, directory, request, credential, endpoint, cert):
     operator_path = directory / "operator-token"
     operator_path.touch(mode=0o600)
     operator_path.write_text(operator_token + "\n")
+    halt_token = request("/v3/auth/authenticate", {
+        "name": "halt-operator", "password": credential["halt-operator"],
+    })["token"]
+    halt_path = directory / "halt-token"
+    halt_path.touch(mode=0o600)
+    halt_path.write_text(halt_token + "\n")
 
     def cli(action, cluster, *options):
         result = subprocess.run([str(binary), "safety", action, "--endpoint", endpoint, "--cluster", cluster,
                                  "--ca", str(cert), *options], capture_output=True, text=True, timeout=8)
         assert all(secret not in result.stdout + result.stderr
-                   for secret in (*credential.values(), token, operator_token))
+                   for secret in (*credential.values(), token, operator_token, halt_token))
         return result
 
     def read(cluster, *options):
@@ -165,6 +178,31 @@ def check_permissions(binary, directory, request, credential, endpoint, cert):
     receipt = json.loads(drained.stdout)
     assert receipt["State"] == {"Fence": {"Incarnation": "test-drain", "Epoch": 5}, "Mode": "DRAIN_SCHEDULING"}
     assert json.loads(read(drain_cluster, *flags).stdout)["state"] == receipt["State"]
+    halt_args = ("--id", "operator-halt", "--actor", "halt-operator",
+                 "--reason", "isolated RBAC verification", "--incarnation", "test-drain", "--epoch", "5")
+    for rejected in (cli("halt", drain_cluster, *flags, *halt_args),
+                     cli("halt", drain_cluster, *operator_flags, *halt_args),
+                     cli("halt", "tenant-ab", "--token-file", str(halt_path), *halt_args)):
+        assert rejected.returncode == 1 and not rejected.stdout and "HTTP 403" in rejected.stderr
+    assert json.loads(read(drain_cluster, *flags).stdout)["state"] == receipt["State"]
+    halted = cli("halt", drain_cluster, "--token-file", str(halt_path), *halt_args)
+    assert halted.returncode == 0, halted.stderr
+    accepted = {"Fence": {"Incarnation": "test-drain", "Epoch": 6}, "Mode": "HALT_IMMEDIATE"}
+    assert json.loads(halted.stdout)["State"] == accepted
+    scoped = read(drain_cluster, *flags, "--stop-id", "operator-halt")
+    assert scoped.returncode == 0, scoped.stderr
+    observed = json.loads(scoped.stdout)
+    assert observed["state"] == accepted and observed["sessions"] == [{"worker": worker}]
+    ack_record = {"key": b64((drain_prefix + "halts/operator-halt/ack/probe-node/tape/probe-session").encode()),
+                  "value": b64(json.dumps({"Worker": worker, "Fence": accepted["Fence"],
+                                          "QueueDrained": True}).encode())}
+    try:
+        request("/v3/kv/put", ack_record, token=halt_token)
+    except HTTPError as error:
+        assert error.code == 403
+    else:
+        raise AssertionError("a halt requester could write a Worker acknowledgment")
+    assert read(drain_cluster, *flags, "--stop-id", "operator-halt").stdout == scoped.stdout
     root = request("/v3/auth/authenticate", {"name": "root", "password": credential["root"]})["token"]
     request("/v3/auth/user/revoke", {"name": "inspector", "role": roles["inspector"]}, token=root)
     revoked = read("tenant-a", *flags)
@@ -175,6 +213,7 @@ def check_permissions(binary, directory, request, credential, endpoint, cert):
     assert denied.returncode == 1 and denied.stdout == "", "token renewal restored revoked access"
     assert fresh not in denied.stderr
     print("AT-028 HTTPS etcd: observer cannot drain; scoped operator drains only its own cluster; "
+          "halt requires a separate authorized role; that role cannot write a Worker ACK; "
           "revoked access refused and no token in output")
 
 
