@@ -28,7 +28,7 @@ python3 -m unittest tests.poc_s3.test_at007_corpus
 ```
 
 
-使用真实隔离 FDB 和目录模拟介质运行小样签名 S3 回归。探针先上传并归档三个对象，移除 Staging 文件并重启网关，核对冷读拒绝，召回后将收到的字节交给独立语料校验。环境依赖与 [S3 主探针](README.md) 一致。
+使用真实隔离 FDB 和目录模拟介质运行签名 S3 回归。探针覆盖 4 KiB、1 MiB、2 MiB、4 MiB、8 MiB 和 211 字节尾段。签名上传后归档并清空 Staging，重建网关后核对冷态 HEAD 和 GET。全部对象召回后，用独立语料校验逐对象核对字节和 SHA-256，同时检查逻辑对象 ID、已提交位置、ETag 和长度跨阶段一致。依赖见 [requirements.txt](requirements.txt)。
 
 ```sh
 export LD_LIBRARY_PATH=/path/to/fdb

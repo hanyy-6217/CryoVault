@@ -27,35 +27,58 @@ with (Path(sys.argv[1]) / sys.argv[2]).open("rb") as data:
 """
 
 
+# Exercise all five directory/size categories within the PoC request limit.
+SAMPLE_SIZES = (4 << 10, 1 << 20, 2 << 20, 4 << 20, 8 << 20)
+
+
 def put_all(flow, client, media, corpus):
+    archived = {}
     for ordinal in range(corpus.count):
         key = corpus.key(ordinal)
         request = {"Bucket": BUCKET, "Key": key}
         contents = b"".join(corpus.payload(ordinal))
         digest = base64.b64encode(hashlib.sha256(contents).digest()).decode()
-        assert client.put_object(**request, Body=contents, ChecksumSHA256=digest)["ResponseMetadata"]["HTTPStatusCode"] == 200
-        assert client.head_object(**request)["ContentLength"] == corpus.length(ordinal)
+        uploaded = client.put_object(**request, Body=contents, ChecksumSHA256=digest)
+        assert uploaded["ResponseMetadata"]["HTTPStatusCode"] == 200
+        head = client.head_object(**request)
+        assert head["ContentLength"] == corpus.length(ordinal) and head["ETag"] == uploaded["ETag"]
+        obj, pending, _ = flow.state(key)
+        assert pending["state"] == "PENDING"
         flow.archive(key, media, lambda: None)
-        obj, placement, _ = flow.state(key)
-        assert placement["state"] == "COMMITTED"
+        committed, placement, _ = flow.state(key)
+        assert obj == committed and placement["state"] == "COMMITTED"
+        archived[key] = (committed, placement, uploaded["ETag"])
         (flow.work / "staging" / obj["id"]).unlink()
+    assert len({obj["id"] for obj, _, _ in archived.values()}) == corpus.count
     assert len(flow.archive_events()) == corpus.count
     assert not list((flow.work / "staging").iterdir())
+    assert not list((flow.work / "restore").iterdir())
+    return archived
 
 
-def recall_all(flow, client, destination, corpus):
+def recall_all(flow, client, destination, corpus, archived):
     for ordinal in range(corpus.count):
         key = corpus.key(ordinal)
         request = {"Bucket": BUCKET, "Key": key}
+        obj, placement, etag = archived[key]
+        cold_obj, cold_placement, _ = flow.state(key)
+        assert (cold_obj, cold_placement) == (obj, placement)
+        cold_head = client.head_object(**request)
+        assert cold_head["ETag"] == etag and cold_head["ContentLength"] == obj["size"]
         acceptance.expect_error("InvalidObjectState", lambda: client.get_object(**request))
         assert client.restore_object(**request, RestoreRequest={"Days": 1})["ResponseMetadata"]["HTTPStatusCode"] == 202
         flow.restore_thread.join(10)
-        assert not flow.restore_thread.is_alive() and flow.state(key)[2]["state"] == "READY"
+        assert not flow.restore_thread.is_alive()
+        recalled_obj, recalled_placement, restored = flow.state(key)
+        assert (recalled_obj, recalled_placement) == (obj, placement) and restored["state"] == "READY"
         target = destination / key
         target.parent.mkdir(parents=True, exist_ok=True)
-        with client.get_object(**request)["Body"] as body, target.open("xb") as output:
+        response = client.get_object(**request)
+        with response["Body"] as body, target.open("xb") as output:
+            assert response["ETag"] == etag and response["ContentLength"] == obj["size"]
             while chunk := body.read(1024 * 1024):
                 output.write(chunk)
+    assert len(flow.archive_events()) == corpus.count
 
 
 def main():
@@ -71,19 +94,21 @@ def main():
         media = work / "media"
         media.mkdir()
         secret = ("at007-" + secrets.token_hex(8), secrets.token_hex(32))
-        corpus = at007_corpus.Corpus(2 * 1024 * 1024 + 211, 1024 * 1024, at007_corpus.DEFAULT_SEED)
+        corpus = at007_corpus.Corpus(sum(SAMPLE_SIZES) + 211, at007_corpus.OBJECT_BYTES,
+                                     at007_corpus.DEFAULT_SEED, SAMPLE_SIZES)
         flow = Flow(db, work, "corpus-s3", "AT007-SIMULATED")
         with gateway(flow, secret) as endpoint, closing(acceptance.sdk(endpoint, secret)) as client:
-            put_all(flow, client, media, corpus)
+            archived = put_all(flow, client, media, corpus)
         flow = Flow(db, work, "corpus-s3", "AT007-SIMULATED")
         flow.restore_volume = media
         flow.restore_gate.set()
         destination = work / "verify"
         with gateway(flow, secret) as endpoint, closing(acceptance.sdk(endpoint, secret)) as client:
-            recall_all(flow, client, destination, corpus)
+            recall_all(flow, client, destination, corpus, archived)
         result = at007_corpus.verify(corpus, [sys.executable, "-c", READ_RECALLED, str(destination)])
         print(json.dumps({**result, "archive_events": len(flow.archive_events()),
-                          "cold_refusals": corpus.count}, sort_keys=True))
+                          "cold_refusals": corpus.count, "retained_identities": len(archived),
+                          "object_sizes": [corpus.length(i) for i in range(corpus.count)]}, sort_keys=True))
 
 
 if __name__ == "__main__":
