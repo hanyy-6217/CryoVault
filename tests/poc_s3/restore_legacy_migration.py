@@ -81,6 +81,20 @@ def exercise(flow):
         "complete": seed_legacy(flow, "complete", override={"state": "READY", "expires": FIXTURE_TIME + 1}),
     }
     flow.budget.require("reserve", "keep-recovery", kind=RECOVERY, size=20)
+    head = flow.key("object", "verified")
+    original_head = flow.database[head]
+    claim = flow.try_restore_lock
+
+    def claim_after_head_disappears(job_id):
+        lock = claim(job_id)
+        del flow.database[head]
+        return lock
+
+    with patch.object(flow, "try_restore_lock", side_effect=claim_after_head_disappears):
+        assert flow.enqueue_legacy_restore("verified") == "changed"
+    assert flow.database[flow.key("restore", seed["verified"][0]["id"])] == encoded(seed["verified"][2])
+    flow.database[head] = original_head
+
     obj, archive, _ = seed["raced"]
     reference = flow.key("volume_ref", flow.volume, archive["attempt"])
     pending = flow.key("restore_pending", obj["id"])
@@ -134,6 +148,10 @@ def exercise(flow):
 
     pending = flow.key("restore_pending", seed["verified"][0]["id"])
     row, = flow.database.get_range(pending, pending + b"\x00", limit=1)
+    with patch.object(flow, "try_restore_lock", side_effect=claim_after_head_disappears):
+        assert flow.resume_pending_restore(row) is None
+    assert flow.database[pending] == row.value and flow.restore_thread is None
+    flow.database[head] = original_head
     guard = flow.key("guard", flow.volume)
     flow.database[guard] = b"DRAINING"
     assert flow.resume_pending_restore(row) is None and flow.restore_thread is None
@@ -150,7 +168,7 @@ def exercise(flow):
         expect_error("InvalidObjectState", lambda: client.get_object(Bucket=BUCKET, Key="raced"))
     assert not flow.media_reads and charges(flow) == (3 * len(DATA), 20)
     return {"pages": pages, "scan": dict(totals), "resumed_jobs": 3, "media_reads": 0, "native_write_conflict": 1020,
-            "draining_volume_dispatched": False,
+            "draining_volume_dispatched": False, "lost_head_dispatched": False,
             "injected_unknown_commit_outcomes": ["not_confirmed", "committed"], "retained_recall_bytes": 3 * len(DATA)}
 
 

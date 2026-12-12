@@ -320,6 +320,12 @@ class Flow:
                 tr[self.key("guard", self.volume)].value == b"ACTIVE" and
                 tr[self.key("volume_ref", self.volume, archive["attempt"])].value == b"HELD")
 
+    def restore_binding_matches(self, tr, name, obj, archive):
+        try:
+            return self.read_version(tr, name) == (obj, archive)
+        except (KeyError, TypeError, ValueError, S3Error):
+            return False
+
     def start_restore(self, name, obj, archive, key, intent, job, *, pending_key=None):
         if not self.valid_restore_identity(job):
             return None
@@ -331,7 +337,7 @@ class Flow:
         handed_off = False
         try:
             tr = self.transaction()
-            if tr[key].value != intent or self.read_version(tr, name) != (obj, archive):
+            if tr[key].value != intent or not self.restore_binding_matches(tr, name, obj, archive):
                 return None
             if pending_key is not None and (tr[pending_key].value != intent or
                                             not self.restore_source_bound(tr, archive)):
@@ -402,7 +408,8 @@ class Flow:
         try:
             tr = self.transaction()
             if (tr[key].value != prior or tr[pending].value is not None or
-                    self.read_version(tr, name) != (obj, archive) or not self.restore_source_bound(tr, archive)):
+                    not self.restore_binding_matches(tr, name, obj, archive) or
+                    not self.restore_source_bound(tr, archive)):
                 return "changed"
             upgraded = encoded({**job, "name": name, "volume": self.volume})
             self.write_restore_admission(tr, obj, upgraded)
