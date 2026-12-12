@@ -23,6 +23,8 @@
 
 ### CR4-001 · Bundle 原子发布与物理索引隔离
 
+送审草案见 [CR4-001 DB-LLD](db-lld-cr4-001.md)和 [POC-4 验证方案](poc-4-validation-plan.md)。
+
 - **主责与联审。** DB-LLD 牵头，归档、SCHED-LLD、S3-LLD、Reclaim-LLD、DR-LLD 参与。先交付权威提交标记与派生状态定义、读路径可见性、Attempt 键域与幂等、GC 所有权和 Volume Guard 并发边界。
 - **PoC-4 · 第一优先。** 在隔离 FDB 环境验证大 Bundle 分批预写与最终微事务，记录最终事务读写集合、大小与耗时。覆盖提交结果未知、失败重试、同键并发覆盖、GC 与发布竞争，以及发布和卷进入 `DRAINING` 的竞争。
 - **送审证据。** 最终发布事务只变更必要的权威提交标记，工作量不随 Bundle 对象数增长。预写期间仍可读取原已发布版本，未提交物理索引不可见，旧 Attempt 的重试或 GC 无法破坏有效记录。只有可确认的 `COMMITTED` 才返回幂等成功。
