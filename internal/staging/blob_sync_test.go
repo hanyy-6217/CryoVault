@@ -55,7 +55,7 @@ func TestStoreSyncsVerifiedExistingInodeBeforeAcknowledgement(t *testing.T) {
 					t.Fatalf("sync targeted the discarded candidate rather than the retained inode: %v", err)
 				}
 				return tc.sync(t, file, destination)
-			})
+			}, (*os.File).Sync)
 			if synced != 1 || got != (Blob{}) || err == nil {
 				t.Fatalf("unsafe acknowledgement or missing retained sync: receipt=%+v err=%v syncs=%d", got, err, synced)
 			}
@@ -86,6 +86,57 @@ func TestStoreSyncsVerifiedExistingInodeBeforeAcknowledgement(t *testing.T) {
 			}
 			if inode, err := os.Stat(destination); err != nil || !os.SameFile(inode, current) {
 				t.Fatalf("retry changed the inode rather than reusing it: %v", err)
+			}
+		})
+	}
+}
+
+func TestStoreFirstPublishVerifiesDigestNameAfterDirectorySync(t *testing.T) {
+	for _, replaceName := range []bool{true, false} {
+		name := "replace digest inode"
+		if !replaceName {
+			name = "remove digest name"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			expected := syncTestReceipt()
+			destination := filepath.Join(dir, expected.SHA256)
+			directory, err := os.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer directory.Close()
+
+			syncs := 0
+			got, err := storeAt(dir, directory, strings.NewReader("abc"), &expected, func(*os.File) error {
+				t.Fatal("first publication unexpectedly used the duplicate sync path")
+				return nil
+			}, func(file *os.File) error {
+				syncs++
+				if err := os.Rename(destination, destination+".shifted"); err != nil {
+					t.Fatal(err)
+				}
+				if replaceName {
+					if err := os.WriteFile(destination, []byte("abc"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return file.Sync()
+			})
+			if syncs != 1 || got != (Blob{}) || err == nil {
+				t.Fatalf("unsafe acknowledgement after digest binding changed: receipt=%+v err=%v syncs=%d", got, err, syncs)
+			}
+			if replaceName && !strings.Contains(err.Error(), "changed during verification") {
+				t.Fatalf("unexpected replacement error: %v", err)
+			}
+			if !replaceName && !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected missing digest error: %v", err)
+			}
+			if data, err := os.ReadFile(destination + ".shifted"); err != nil || string(data) != "abc" {
+				t.Fatalf("the original bytes were not retained: %q, %v", data, err)
+			}
+			if pending, err := filepath.Glob(filepath.Join(dir, ".incoming-*")); err != nil || len(pending) != 0 {
+				t.Fatalf("first publication left tentative files: %v, %v", pending, err)
 			}
 		})
 	}

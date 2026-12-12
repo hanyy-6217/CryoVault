@@ -1,0 +1,24 @@
+{
+  "before_fix": [
+    "same-content digest inode replacement acknowledged",
+    "missing digest name acknowledged"
+  ],
+  "build_go_version": "go version go1.24.6 linux/amd64",
+  "exit_status": 0,
+  "node": "node94",
+  "run_directory": "/home/.cv-staging-digest.TellWxE3",
+  "runs": {
+    "TestDurableBudgetAfterRenameSyncError": 12,
+    "TestDurableBudgetSIGKILLAfterRenameBeforeSync": 12,
+    "TestStoreDirectoryReplacementDoesNotLeakTentativeFile": 12,
+    "TestStoreFirstPublishVerifiesDigestNameAfterDirectorySync": 12,
+    "TestStoreSyncsVerifiedExistingInodeBeforeAcknowledgement": 12
+  },
+  "source_sha256": {
+    "internal/staging/blob.go": "3ef4e862ff627a22f1d91384eed55dad1c8d949c34e35f47cbe14c2e72a27562",
+    "internal/staging/blob_sync_test.go": "01c2704c9f713db8f9e95b19ea500847d3456fcbb3bc7b35a851a1e4ce27aeb6",
+    "internal/staging/budget.go": "369775710f6e2920bf95ee943619025176f4201d24cb3ce75ea121b18b23e603"
+  },
+  "test_binary_sha256": "f8717b2dc4592029987017744e32ba558ebd5ed1ed17ebb4b375ec3e224caab5",
+  "test_log_sha256": "d6a2769a97d1031a15bb01298b6d8ec06311613045cf3c1f432afd0e504cb80a"
+}

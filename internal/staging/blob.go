@@ -51,16 +51,21 @@ func store(dir string, source io.Reader, expected *Blob) (Blob, error) {
 		return Blob{}, err
 	}
 	defer directory.Close()
-	return storeAt(dir, directory, source, expected, (*os.File).Sync)
+	return storeAt(dir, directory, source, expected, (*os.File).Sync, (*os.File).Sync)
 }
 
-func storeAt(dir string, directory *os.File, source io.Reader, expected *Blob, syncExisting func(*os.File) error) (Blob, error) {
+func storeAt(dir string, directory *os.File, source io.Reader, expected *Blob, syncExisting, syncDirectory func(*os.File) error) (Blob, error) {
 	dirFD := int(directory.Fd())
 	temp, err := createTemporary(dirFD, ".incoming-")
 	if err != nil {
 		return Blob{}, err
 	}
-	defer unix.Unlinkat(dirFD, temp.Name(), 0)
+	candidateNamed := true
+	defer func() {
+		if candidateNamed {
+			_ = unix.Unlinkat(dirFD, temp.Name(), 0)
+		}
+	}()
 	defer temp.Close()
 
 	digest := sha256.New()
@@ -85,26 +90,31 @@ func storeAt(dir string, directory *os.File, source io.Reader, expected *Blob, s
 			return Blob{}, err
 		}
 	}
-	if err := temp.Sync(); err != nil {
+	var candidate unix.Stat_t
+	if err := unix.Fstat(int(temp.Fd()), &candidate); err != nil {
 		return Blob{}, err
 	}
-	if err := temp.Close(); err != nil {
+	if candidate.Size != blob.Size {
+		return Blob{}, ErrBlobMismatch
+	}
+	if err := temp.Sync(); err != nil {
 		return Blob{}, err
 	}
 
 	if err := checkDirectory(dir, directory); err != nil {
 		return Blob{}, err
 	}
-	var retained *verifiedBlob
+	published := &verifiedBlob{file: temp, info: candidate}
 	if err := unix.Linkat(dirFD, temp.Name(), dirFD, blob.SHA256, 0); err != nil {
 		if !errors.Is(err, os.ErrExist) {
 			return Blob{}, fmt.Errorf("publish staging blob %s: %w", blob.SHA256, err)
 		}
-		retained, err = openVerifiedBlobAt(dirFD, blob)
+		retained, err := openVerifiedBlobAt(dirFD, blob)
 		if err != nil {
 			return Blob{}, err
 		}
 		defer retained.file.Close()
+		published = retained
 		// The inode we keep may come from a preexisting writer. Syncing the
 		// candidate and directory does not make that inode's data durable.
 		if err := syncExisting(retained.file); err != nil {
@@ -114,16 +124,18 @@ func storeAt(dir string, directory *os.File, source io.Reader, expected *Blob, s
 	if err := unix.Unlinkat(dirFD, temp.Name(), 0); err != nil {
 		return Blob{}, fmt.Errorf("remove staging candidate %s: %w", temp.Name(), err)
 	}
-	if err := directory.Sync(); err != nil {
+	candidateNamed = false
+	if err := syncDirectory(directory); err != nil {
 		return Blob{}, err
 	}
 	if err := checkDirectory(dir, directory); err != nil {
 		return Blob{}, err
 	}
-	if retained != nil {
-		if err := retained.verifyName(dirFD); err != nil {
-			return Blob{}, err
-		}
+	if err := published.verifyName(dirFD, blob.SHA256); err != nil {
+		return Blob{}, err
+	}
+	if err := temp.Close(); err != nil {
+		return Blob{}, err
 	}
 	return blob, nil
 }
@@ -183,7 +195,7 @@ func verifyExistingAt(dirFD int, expected Blob) error {
 		return err
 	}
 	defer verified.file.Close()
-	return verified.verifyName(dirFD)
+	return verified.verifyName(dirFD, expected.SHA256)
 }
 
 type verifiedBlob struct {
@@ -219,11 +231,10 @@ func openVerifiedBlobAt(dirFD int, expected Blob) (*verifiedBlob, error) {
 	return &verifiedBlob{file: file, info: info}, nil
 }
 
-// Verify the digest name still refers to the inode that was hashed and,
-// where required, synced. Concurrent successful publishers can remove a
-// temporary hard link to that inode, which changes ctime but preserves data.
-func (v *verifiedBlob) verifyName(dirFD int) error {
-	name := v.file.Name()
+// Verify the digest name still refers to the inode that supplied the verified
+// bytes. Adding or removing a temporary link can change ctime without
+// changing the content.
+func (v *verifiedBlob) verifyName(dirFD int, name string) error {
 	var current unix.Stat_t
 	if err := unix.Fstatat(dirFD, name, &current, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return fmt.Errorf("check existing staging blob %s: %w", name, err)

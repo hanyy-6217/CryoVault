@@ -294,7 +294,7 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 	} else if b.ledger == nil {
 		blob, err = StoreVerified(b.dir, source, expected)
 	} else {
-		blob, err = storeAt(b.dir, b.ledger.dir, source, &expected, (*os.File).Sync)
+		blob, err = storeAt(b.dir, b.ledger.dir, source, &expected, (*os.File).Sync, (*os.File).Sync)
 	}
 
 	b.mu.Lock()
