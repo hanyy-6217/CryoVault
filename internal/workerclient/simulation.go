@@ -130,6 +130,19 @@ func (s *SimulationSession) checkAdmission(ctx context.Context, control register
 	if err := control.CheckRegisteredWorker(ctx, admission.Fence, s.id); err != nil {
 		return err
 	}
+	// The source authority can still advertise RUNNING after its device
+	// entrance was isolated. Check the actual session before journaling a
+	// new command. The Worker still rechecks its gate on command arrival.
+	status, err := s.Status(ctx)
+	if err != nil {
+		return err
+	}
+	if status.Fence != admission.Fence {
+		return safety.ErrMismatch
+	}
+	if status.EntranceClosed {
+		return safety.ErrDenied
+	}
 	if !time.Now().Before(admission.Deadline) {
 		return safety.ErrExpired
 	}

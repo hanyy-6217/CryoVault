@@ -17,6 +17,12 @@ python3.11 -m tests.poc_safety.run_go_mirror /path/to/fdb /path/to/etcd \
     /tmp/cryovault-worker-stop.test --worker-bin /tmp/cryovault-workers
 ```
 
-`InvokeJournaled` 为模拟命令增加持久意图。首次派发前同步本地日志，将操作身份绑定逻辑 Worker、角色、Stop Epoch、命令和时长。成功回执可以重读；RPC 结果丢失时保留 UNKNOWN，同 ID 的重试及替换会话都不会再次下发。日志应由同一部署保管到操作 ID 的复用禁期结束。生产设备确认仍需独立证据。
+`InvokeJournaled` 为模拟命令增加持久意图。首次派发前同步本地日志，将操作身份绑定逻辑 Worker、角色、Stop Epoch、命令和时长。成功回执可以重读；RPC 结果丢失时保留 UNKNOWN，同 ID 的重试及替换会话都不会再次下发。日志应由同一部署保管到操作 ID 的复用禁期结束。准入核对 etcd、FDB 和会话登记后，还会在建立新意图前读取实际 Worker 的身份、纪元和入口状态。Worker 接收命令时再次核对。生产设备确认仍需独立证据。
 
 FDB 依赖和镜像说明见 [原生 FDB 适配器](../safety/fdbmirror/README.md)。生产命令仍需真实设备队列、fencing 及签名授权接入。
+
+## AT‑046 旧站点仍在线
+
+上述联调同时启动两套隔离的 etcd/FDB。源站先完成真实的双签名模拟恢复。目标载入源站的 FDB 准入状态与结果凭据，以及 etcd 的历史审批和结果记录；目标自身以新 incarnation 进入 `RECOVERY_READONLY`。旧镜像滞后和同步期间均验证旧 incarnation、旧 epoch 和当前只读纪元的派工拒绝。重放仍有效的旧签名请求，以及直接使用旧站点仍可读的成功回执，均无法推进新权威状态。
+
+源站保留 `RUNNING` 且仍返回原恢复回执。实际 C++ 模拟 Worker 在旧站点状态未变时关闭队列入口，使后续请求在写入本地意图前失败。两站各自检查日志中零新增意图。启动新 incarnation 的引导与物理隔离均由夹具模拟。生产故障域、旧站点硬件隔离及完整跨站快照恢复须按对应门禁复验。

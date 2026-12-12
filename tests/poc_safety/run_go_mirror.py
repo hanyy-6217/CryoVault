@@ -60,7 +60,8 @@ def main():
     with etcd(args.etcd_binary.resolve(), with_process=True) as (service, coordinator), local_cluster(
             args.fdb_release.resolve(), with_process=True) as (_, process):
         scopes = (
-            (("worker-integration", "scope-inc"), ("worker-drain-integration", "drain-inc"))
+            (("worker-integration", "scope-inc"), ("worker-drain-integration", "drain-inc"),
+             ("disaster-site-integration", "source-inc"))
             if args.worker_bin else (("mirror-integration", "mirror-inc-a"),)
         )
         for cluster, incarnation in scopes:
@@ -78,8 +79,12 @@ def main():
             subprocess.run(go_test, env=env, check=True, timeout=30)
         else:
             env["CRYOVAULT_TEST_WORKER_BIN"] = str(args.worker_bin.resolve())
-            with etcd_process_control(coordinator) as fd:
+            with (etcd_process_control(coordinator) as fd, etcd(args.etcd_binary.resolve()) as restored,
+                  local_cluster(args.fdb_release.resolve(), with_process=True) as (_, restored_fdb)):
                 env["CRYOVAULT_TEST_ETCD_FAULT_FD"] = str(fd)
+                env["CRYOVAULT_TEST_RESTORED_ETCD_URL"] = restored.url
+                env["CRYOVAULT_TEST_RESTORED_FDB_CLUSTER"] = restored_fdb.args[
+                    restored_fdb.args.index("-C") + 1]
                 subprocess.run(go_test, env=env, pass_fds=(fd,), check=True, timeout=30)
 
 
