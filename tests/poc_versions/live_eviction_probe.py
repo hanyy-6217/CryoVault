@@ -2,11 +2,13 @@
 
 import argparse
 from contextlib import closing
+import fcntl
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import secrets
+import stat
 import tempfile
 
 import fdb
@@ -27,20 +29,27 @@ REPETITIONS = 20
 
 
 class Tiered(VersionFlow):
-    def __init__(self, db, directory, label):
-        directory.mkdir()
+    def __init__(self, db, directory, label, *, reopen=False):
+        if not reopen:
+            directory.mkdir()
         super().__init__(db, directory, label, "SIMULATED")
         self.staged = directory / "staging" / BLOB
         self.stage_guard = self.key("source", "staging", BLOB)
         self.stage_ref = self.key("ref", "staging", BLOB, NAME, VERSION)
         self.policy = self.key("protection-policy", BLOB)
         self.ticket = self.key("eviction", NAME, VERSION)
+        self.generation = self.key("cache-generation", BLOB)
+        self.backend_ticket = self.key("backend-eviction", NAME, VERSION)
+        self.completion = self.key("cache-eviction-complete", NAME, VERSION)
         self.bundles = [Probe(db, f"eviction-{label}-{slot}") for slot in range(len(DOMAINS))]
         self.media = [directory / f"{domain}.bin" for domain in DOMAINS]
+        if reopen:
+            return
         assert self.add(NAME, BODY) == VERSION
         assert self.add(NAME, CURRENT) == "2"
         save_exclusive(self.staged, BODY, durable=True)
         db[self.policy] = tuples.pack((1, 2))
+        db[self.generation] = tuples.pack((1,))
         for slot, bundle in enumerate(self.bundles):
             bundle.begin_attempt()
             save_exclusive(self.media[slot], BODY, durable=True)
@@ -101,13 +110,51 @@ class Tiered(VersionFlow):
         if alternate is None:
             return None
         ticket, selected = alternate
+        original = self.staged.lstat()
+        if not stat.S_ISREG(original.st_mode):
+            return None
+        generation, = tuples.unpack(tr[self.generation].value)
         tr[self.stage_guard] = b"EVICTING"
         tr[self.ticket] = ticket
+        tr[self.backend_ticket] = tuples.pack((generation, original.st_dev, original.st_ino, ticket))
         for slot in selected:
             tr[self.dependency(slot)] = ticket
         return tr
 
-    def finish_eviction(self):
+    def quarantine_path(self, backend_ticket):
+        return self.staged.with_name("evicted-" + sha256(backend_ticket).hexdigest())
+
+    @staticmethod
+    def matches_cache_file(path, device, inode):
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            metadata = os.fstat(stream.fileno())
+            return (stat.S_ISREG(metadata.st_mode) and (metadata.st_dev, metadata.st_ino) == (device, inode)
+                    and sha256(stream.read(len(BODY) + 1)).hexdigest() == BLOB)
+
+    def move_cache_file(self, backend_ticket, after_rename, after_sync):
+        _, device, inode, _ = tuples.unpack(backend_ticket)
+        quarantine = self.quarantine_path(backend_ticket)
+        directory = os.open(self.staged.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            if os.path.lexists(quarantine):
+                if os.path.lexists(self.staged) or not self.matches_cache_file(quarantine, device, inode):
+                    return False
+            else:
+                if not os.path.lexists(self.staged) or not self.matches_cache_file(self.staged, device, inode):
+                    return False
+                self.staged.rename(quarantine)
+                if after_rename is not None:
+                    after_rename()
+            os.fsync(directory)
+            if after_sync is not None:
+                after_sync()
+        finally:
+            os.close(directory)
+        return True
+
+    def finish_eviction(self, *, after_rename=None, after_sync=None):
         tr = self.transaction()
         alternate = self.protection(tr)
         if (alternate is None or tr[self.stage_guard].value != b"EVICTING" or
@@ -116,21 +163,21 @@ class Tiered(VersionFlow):
                 tr[self.key("retention", NAME, VERSION)].value is not None):
             return False
         ticket, slots = alternate
-        assert tr[self.ticket].value == ticket
-        assert all(tr[self.dependency(slot)].value == ticket for slot in slots)
-        assert tr[self.stage_ref].value == b"LIVE"
-        # Remove only the dedicated test cache file. Check both independent
-        # replica files before the unlink and sync the local directory after it.
+        backend_ticket = tr[self.backend_ticket].value
+        if (backend_ticket is None or tr[self.ticket].value != ticket or
+                any(tr[self.dependency(slot)].value != ticket for slot in slots) or
+                tr[self.stage_ref].value != b"LIVE" or tr[self.completion].value is not None):
+            return False
+        generation, _, _, authorized = tuples.unpack(backend_ticket)
+        if authorized != ticket or tr[self.generation].value != tuples.pack((generation,)):
+            return False
         for slot in slots:
             self.checked_bytes(self.media[slot], {"size": len(BODY), "sha256": BLOB})
-        self.staged.unlink(missing_ok=True)
-        directory = os.open(self.staged.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if not self.move_cache_file(backend_ticket, after_rename, after_sync):
+            return False
         tr[self.stage_guard] = b"COLD"
         del tr[self.stage_ref]
+        tr[self.completion] = backend_ticket
         commit(tr)
         return True
 

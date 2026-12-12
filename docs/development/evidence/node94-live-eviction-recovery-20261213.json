@@ -1,0 +1,29 @@
+{
+  "blocked_cases": {
+    "missing_backend_evidence_blocked": true,
+    "same_digest_replacement_preserved": true,
+    "stale_generation_blocked": true
+  },
+  "fdb_version": "7.4.8",
+  "interruption_cases": [
+    {
+      "child_exit": 70,
+      "phase": "after-rename",
+      "quarantine_retained": true,
+      "receipt_recovered": true,
+      "version_preserved": true
+    },
+    {
+      "child_exit": 71,
+      "phase": "after-sync",
+      "quarantine_retained": true,
+      "receipt_recovered": true,
+      "version_preserved": true
+    }
+  ],
+  "node": "node94",
+  "source_sha256": {
+    "tests/poc_versions/live_eviction_probe.py": "c98ee57abd3f6926d17a01c87f3b1583e826ccbb52fcd5cf5c97ae9038fda5cb",
+    "tests/poc_versions/live_eviction_recovery_probe.py": "4cc3ac14be6268e413404ba7e9c55b0d21fb5e04efb545949e82ae547965db72"
+  }
+}
