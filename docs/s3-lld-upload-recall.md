@@ -34,7 +34,7 @@ python3.11 -m tests.poc_s3.acceptance /path/to/fdb
 python3.11 -m tests.poc_s3.faults /path/to/fdb
 ```
 
-真机运行由 `--hardware` 启用，须传入设备路径、预期 WWID、设备句柄集合以及授权卷条码和槽位，详见 `--help`。装带前读取 IBM LTO TapeAlert Response 以检查 Drive temperature 告警，装带后再次检查 LTFS 写入状态。[node94 联调结果](acceptance-progress.md#s3-上传到召回--单对象联调)
+真机运行由 `--hardware` 启用，须传入设备路径、预期 WWID、设备句柄集合以及授权卷条码和槽位，详见 `--help`。夹具在启动 LTFS 前复查驱动、机械手绑定及完整 TapeAlert Response，拒绝无法确认的读取和未授权的活动告警。真正访问挂载内容前再次复核，并在写入同步前复核健康状态。已有湿度例外选项仅用于明确授权的单次试验，且只匹配单一 `23h` 告警。[node94 联调结果](acceptance-progress.md#s3-上传到召回--单对象联调) · [IBM TapeAlert 标志](https://www.ibm.com/docs/en/ts4300-tape-library?topic=flags-tapealert-supported-by-drive)
 
 故障探针使用目录模拟介质，分别覆盖索引同步失败、清单损坏与内容损坏。单次 PUT 限于 32 MiB，命名空间是预置的独立桶，测试密钥每次重新生成。签名 SDK 流程测试单 Range、无效 Range、冷态拒读和模拟时钟推进后的权限收回。独立 [Multipart 与 LIST 探针](../tests/poc_s3/multipart.py) 验证签名分页、完成与取消竞争、完成前中断及应答丢失。探针最多支持 16 个分段，单上传当前分段的逻辑上限为 32 MiB。替换、取消及未发布的测试文件由测试目录统一清理，生产物理容量回收另行验收。生产鉴权、共享 Staging 故障及网关跨节点接管属于后续验收。
 

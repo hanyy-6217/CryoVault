@@ -1,0 +1,48 @@
+{
+  "scope": [
+    "CV-005",
+    "AT-007 hardware fixture"
+  ],
+  "source_commit": "5ba7bc775ebea4d1019598a6c2756fd702876f8e",
+  "source_sha256": {
+    "tests/poc_s3/tape.py": "330ec701dcbc64134dd1bb414e12f3c6d0627788b839409b227e72802d35ea5a",
+    "tests/hardware/test_tape_mount_preflight.py": "c08cde16cdb66db38fef28c5bd0e60f98569c3879d517203fdf8e76003ca505f"
+  },
+  "baseline": {
+    "commit": "87713a1",
+    "injected_alert": "23h",
+    "old_preload_result": "permitted by temperature-only guard"
+  },
+  "node94": {
+    "start_utc": "2026-12-12T19:21:01Z",
+    "root": "/home/.cv-ltfs-preflight.omQAjE9f",
+    "fixture_cases": 21,
+    "exit_code": 0,
+    "fixtures_log_sha256": "2485a4a9fd62d59a98e582a218456b79944738db19fb40c739ed90893c2fa4b5",
+    "live_read_only_log_sha256": "5d9d2bc75e2aba67540870159a960624df07153d334d258456602c65c2226a0d",
+    "bindings": [
+      {
+        "drive": "/dev/sg5",
+        "changer": "/dev/sg6",
+        "active_alert": "23h",
+        "result": "preflight refused"
+      },
+      {
+        "drive": "/dev/sg9",
+        "changer": "/dev/sg10",
+        "active_alert": "23h",
+        "result": "preflight refused"
+      }
+    ],
+    "tape_mounts": 0,
+    "payload_writes": 0
+  },
+  "verified": [
+    "drive and changer binding stability",
+    "blocking humidity, temperature and interface alerts before mount setup",
+    "refusing a malformed health read",
+    "refusing a second flag with the existing scoped humidity override",
+    "blocking access on a newly active flag immediately after simulated mount"
+  ],
+  "related": "node94-drive-readiness-1917-20261213.json"
+}
