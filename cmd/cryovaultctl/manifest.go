@@ -59,7 +59,7 @@ func verifyManifestExtents(evidence io.Reader, args []string) (extentVerificatio
 	if err != nil {
 		return extentVerification{}, err
 	}
-	segments, err := openManifestSegments(*dir)
+	segments, err := openManifestDirectory(*dir)
 	if err != nil {
 		return extentVerification{}, err
 	}
@@ -87,7 +87,7 @@ func extractManifestExtent(evidence io.Reader, args []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	segments, err := openManifestSegments(*dir)
+	segments, err := openManifestDirectory(*dir)
 	if err != nil {
 		return nil, err
 	}

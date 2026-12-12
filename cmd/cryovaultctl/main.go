@@ -23,6 +23,7 @@ const usage = `Usage:
   cryovaultctl manifest verify-extents --segment-dir DIR [--max-bytes N] PAGE... < evidence.json
   cryovaultctl manifest extract-extent --segment-dir DIR --ordinal N PAGE... < evidence.json
   cryovaultctl manifest extract-object --segment-dir DIR --object-evidence FILE PAGE... < evidence.json
+  cryovaultctl manifest extract-object-volumes --volume-evidence FILE --volume-dir DIR ... < object.json
   cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID] [--format json|prometheus] [--ca PATH] [--cert PATH --key PATH]`
 
 func main() {
@@ -59,6 +60,11 @@ func main() {
 		}
 	case len(args) >= 2 && args[0] == "manifest" && args[1] == "extract-object":
 		result, err = extractManifestObject(os.Stdin, args[2:])
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+	case len(args) >= 2 && args[0] == "manifest" && args[1] == "extract-object-volumes":
+		result, err = extractManifestObjectVolumes(os.Stdin, args[2:])
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}

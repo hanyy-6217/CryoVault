@@ -16,11 +16,15 @@ func openManifestPage(string) (io.ReadCloser, error) {
 	return nil, errManifestOpen
 }
 
-func openObjectEvidence(string) (io.ReadCloser, error) {
+func openDetachedEvidenceFile(string) (io.ReadCloser, error) {
 	return nil, errManifestOpen
 }
 
-func openManifestSegments(string) (*os.File, error) {
+func openVolumePage(*os.File, string) (io.ReadCloser, error) {
+	return nil, errManifestOpen
+}
+
+func openManifestDirectory(string) (*os.File, error) {
 	return nil, errManifestOpen
 }
 

@@ -22,18 +22,26 @@ func openManifestPage(path string) (io.ReadCloser, error) {
 	return file, nil
 }
 
-func openObjectEvidence(path string) (io.ReadCloser, error) {
-	file, _, err := openManifestFile(unix.AT_FDCWD, path, "object evidence file", maxManifestEvidenceBytes)
+func openDetachedEvidenceFile(path string) (io.ReadCloser, error) {
+	file, _, err := openManifestFile(unix.AT_FDCWD, path, "evidence file", maxManifestEvidenceBytes)
 	if err != nil {
 		return nil, err
 	}
 	return file, nil
 }
 
-func openManifestSegments(path string) (*os.File, error) {
+func openVolumePage(directory *os.File, path string) (io.ReadCloser, error) {
+	file, _, err := openManifestFile(int(directory.Fd()), path, "page file", manifest.MaxEncodedPageBytes)
+	if err != nil {
+		return nil, err
+	}
+	return file, nil
+}
+
+func openManifestDirectory(path string) (*os.File, error) {
 	fd, err := unix.Open(path, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, fmt.Errorf("locate segment directory %q: %w", path, err)
+		return nil, fmt.Errorf("locate manifest directory %q: %w", path, err)
 	}
 	return os.NewFile(uintptr(fd), path), nil
 }

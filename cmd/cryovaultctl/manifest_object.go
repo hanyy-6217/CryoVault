@@ -26,7 +26,7 @@ func extractManifestObject(evidence io.Reader, args []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	source, err := openObjectEvidence(*objectFile)
+	source, err := openDetachedEvidenceFile(*objectFile)
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +34,7 @@ func extractManifestObject(evidence io.Reader, args []string) ([]byte, error) {
 	if err := errors.Join(readErr, source.Close()); err != nil {
 		return nil, err
 	}
-	segments, err := openManifestSegments(*dir)
+	segments, err := openManifestDirectory(*dir)
 	if err != nil {
 		return nil, err
 	}
@@ -45,12 +45,27 @@ func extractManifestObject(evidence io.Reader, args []string) ([]byte, error) {
 }
 
 func readManifestObjectEvidence(reader io.Reader) (manifest.ObjectExpectation, error) {
+	var ordinals []*uint32
+	object, err := readObjectEvidenceFields(reader, "chunk_ordinals", &ordinals)
+	if err != nil {
+		return object, err
+	}
+	object.ChunkOrdinals = make([]uint32, len(ordinals))
+	for index, ordinal := range ordinals {
+		if ordinal == nil {
+			return object, fmt.Errorf("object evidence chunk ordinal %d must not be null", index)
+		}
+		object.ChunkOrdinals[index] = *ordinal
+	}
+	return object, nil
+}
+
+func readObjectEvidenceFields(reader io.Reader, chunkField string, chunkValue any) (manifest.ObjectExpectation, error) {
 	var object manifest.ObjectExpectation
 	var key, digest string
-	var ordinals []*uint32
 	fields := map[string]any{
 		"bucket_id": &object.BucketID, "object_key": &key, "version_id": &object.VersionID, "copy_slot": &object.CopySlot,
-		"length": &object.Length, "sha256": &digest, "chunk_ordinals": &ordinals,
+		"length": &object.Length, "sha256": &digest, chunkField: chunkValue,
 	}
 	if err := readDetachedEvidence(reader, "object", fields); err != nil {
 		return object, err
@@ -60,13 +75,6 @@ func readManifestObjectEvidence(reader io.Reader) (manifest.ObjectExpectation, e
 		return object, fmt.Errorf("object evidence key must be nonempty canonical Base64")
 	}
 	object.ObjectKey = decoded
-	object.ChunkOrdinals = make([]uint32, len(ordinals))
-	for index, ordinal := range ordinals {
-		if ordinal == nil {
-			return object, fmt.Errorf("object evidence chunk ordinal %d must not be null", index)
-		}
-		object.ChunkOrdinals[index] = *ordinal
-	}
 	if len(digest) != sha256.Size*2 {
 		return object, fmt.Errorf("object evidence hash must be a lowercase SHA-256")
 	}

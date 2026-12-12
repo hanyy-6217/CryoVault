@@ -57,3 +57,14 @@ cryovaultctl manifest extract-object --segment-dir /path/to/read-only-spool \
   --object-evidence /path/to/object.json /path/to/page-9.json /path/to/page-10.json \
   < /path/to/evidence.json
 ```
+
+`manifest extract-object-volumes` 重组来自 2 至 16 个独立卷序列的小对象。每卷传入一组 `--volume-evidence` 和 `--volume-dir`，两个参数按出现顺序配对。卷证据沿用独立页证据 JSON。每个本地卷副本用 `pages/page-N.json` 存放页号 N 的候选清单，用 `segments/段ID` 存放该卷的本地原始段。这个目录约定仅用于本地救援输入。
+
+标准输入为独立对象证据，字段沿用单卷形式，但以 `chunks` 替代 `chunk_ordinals`。`chunks` 按逻辑 Chunk 索引从零排列，每项包含 `bundle_id`、`attempt_id`、`volume_uuid`、`volume_generation` 和 `ordinal`。卷输入顺序与 Chunk 顺序可不同，同名段和相同成员序号按卷独立解析。工具先验证所有卷的页面与归属，再核对各范围和整对象摘要。输出仍为候选数据；实际介质身份、版本存续和导入授权依据源站独立权威证据。
+
+```sh
+cryovaultctl manifest extract-object-volumes \
+  --volume-evidence /path/to/volume-b.json --volume-dir /path/to/spool-b \
+  --volume-evidence /path/to/volume-a.json --volume-dir /path/to/spool-a \
+  < /path/to/object.json
+```
