@@ -1,0 +1,73 @@
+{
+  "scope": [
+    "CV-010",
+    "CV-014",
+    "AT-014",
+    "AT-054"
+  ],
+  "source_commit": "5393d7ed57c01a64c44fb9ece6ffb4cb35057b33",
+  "source_sha256": {
+    "tests/poc_s3/s3_flow.py": "b5f3a760b358102ab0b0f7b4601411aa8cd95b28eee5995ba912c6c3264b55ee",
+    "tests/poc_s3/restore_pressure.py": "784b5d6a3dcd359af9b53865113914865e9475dc96c6669cd74aa068ecd184f2",
+    "tests/poc_s3/restore_admission_native.py": "e78aeded2e81fd115622f1e50afb869194bbe88fa6a634ffaae26654a6b58fa9"
+  },
+  "baseline": {
+    "commit": "68db896",
+    "control": "original admission committed, then returned injected 1021",
+    "http_status": 503,
+    "dispatch_started": false
+  },
+  "node94": {
+    "start_utc": "2026-12-12T19:15:31Z",
+    "root": "/home/.cv-recall-unknown.gevr3vZV",
+    "foundationdb": "7.4.8",
+    "botocore": "1.42.20",
+    "scope": "directory media and disposable loopback FDB",
+    "budget_bridge_sha256": "c2cc413351247a0455cc8714ef692e8b09da25ebead1e4b52bb2b35f9cf8fc2e",
+    "signed_log_sha256": "36ddd98dcaf5215544c2e6b17e60abd1659f1e8c0462b0d68b36b3375c47f791",
+    "native_log_sha256": "01e40fbc43fa3284189def2e94a006fe18c953355e9afbf1054c53330f358b6a",
+    "acceptance_log_sha256": "7d5074e3c8169b926e32ec64c11d49ae7d2b98e44206573ae79570c60136d91e",
+    "exits": [
+      0,
+      0,
+      0
+    ],
+    "real_1021_samples": {
+      "attempts": 120,
+      "committed": 13,
+      "pending": 7
+    }
+  },
+  "developer_machine": {
+    "real_1021_samples": {
+      "attempts": 120,
+      "committed": 16,
+      "pending": 6
+    },
+    "signed_and_native_exit_codes": [
+      0,
+      0
+    ]
+  },
+  "checks": {
+    "delayed_admission_and_completion_conflict": 1020,
+    "authority_unavailable": {
+      "http_status": 503,
+      "dispatches": 0,
+      "reserved_bytes": 26
+    },
+    "retry_exhausted": {
+      "attempts": 4,
+      "dispatches": 0,
+      "reserved_bytes": 26
+    },
+    "superseded_completion_preserved": true,
+    "committed_or_retried_completion_media_reads": 1,
+    "signed_acceptance_bytes": 2097152
+  },
+  "unverified": [
+    "cross-process reacquisition",
+    "shared Staging",
+    "physical tape volumes"
+  ]
+}
