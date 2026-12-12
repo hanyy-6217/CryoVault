@@ -1,0 +1,21 @@
+{
+  "host": "node94",
+  "fdb_version": "7.4.8",
+  "scenario": "two isolated SSD FDB processes on one host",
+  "checkpoint_read_version": 23849903,
+  "checkpoint_sha256": "e1cf53c1258308f7a262fda7495264dcbaa385dd1197df57c649db7d04678d2f",
+  "clock": "monotonic_ns relative to first source commit attempt",
+  "source_commit_brackets_ns": {
+    "11": [0, 3925740],
+    "13": [3993461, 8162253],
+    "16": [11961775, 16178260],
+    "18": [18329513, 22441632],
+    "21": [356298035, 360611930]
+  },
+  "source_loss_bracket_ns": [465416305, 496891698],
+  "source_final_ack_fdb_version": 39331767,
+  "recovery_points": {
+    "missing_migration_page": {"logical": 13, "readable_bytes": 13},
+    "complete_log_with_local_only_staging": {"logical": 18, "readable_bytes": 16}
+  }
+}
