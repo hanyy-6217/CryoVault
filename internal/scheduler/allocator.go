@@ -47,7 +47,8 @@ type Policy struct {
 
 // Plan is an alternative complete claim. Authorized is set after the caller
 // checks the fault domain, compatibility, quota and operation-level guards
-// against InventoryRevision.
+// against InventoryRevision. The caller authorizes OutgoingVolume explicitly
+// for a switch from an occupied drive and leaves it empty otherwise.
 // A nonresident volume needs an available changer. Buffer IDs refer to
 // reservations already available to this allocator.
 type Plan struct {
@@ -55,6 +56,7 @@ type Plan struct {
 	Drive             string
 	Changer           string
 	Volume            string
+	OutgoingVolume    string
 	Buffers           []string
 	InventoryRevision uint64
 	Authorized        bool
@@ -130,15 +132,23 @@ func (a *Allocator) assess(now time.Time, request Request, plan Plan) *candidate
 	drive := Resource{Kind: Drive, ID: plan.Drive}
 	state := a.inventory[drive]
 	resident := state.ResidentVolume == plan.Volume
+	outgoing := ""
+	if !resident {
+		outgoing = state.ResidentVolume
+	}
+	if plan.OutgoingVolume != outgoing || (!resident && plan.Changer == "") {
+		return nil
+	}
 	for resource, other := range a.inventory {
-		if resource.Kind == Drive && resource != drive && other.ResidentVolume == plan.Volume {
+		if resource.Kind == Drive && resource != drive &&
+			(other.ResidentVolume == plan.Volume || (outgoing != "" && other.ResidentVolume == outgoing)) {
 			return nil
 		}
 	}
-	if !resident && plan.Changer == "" {
-		return nil
-	}
 	resources := []Resource{drive, {Kind: Volume, ID: plan.Volume}}
+	if outgoing != "" {
+		resources = append(resources, Resource{Kind: Volume, ID: outgoing})
+	}
 	if plan.Changer != "" {
 		resources = append(resources, Resource{Kind: Changer, ID: plan.Changer})
 	}
