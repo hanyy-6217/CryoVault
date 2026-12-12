@@ -53,6 +53,7 @@ func safetyStatus(args []string) (any, error) {
 	var options safetyEndpointFlags
 	options.register(flags)
 	stopID := flags.String("stop-id", "", "active scoped stop ID for per-session acknowledgments")
+	recoveryID := flags.String("recovery-id", "", "recovery ID for authority permit and receipt inspection (JSON)")
 	format := flags.String("format", "json", "output format: json or prometheus")
 	if err := flags.Parse(args); err != nil {
 		return nil, err
@@ -63,6 +64,9 @@ func safetyStatus(args []string) (any, error) {
 	if *format != "json" && *format != "prometheus" {
 		return nil, fmt.Errorf("unsupported safety status output format %q", *format)
 	}
+	if *recoveryID != "" && (*stopID != "" || *format != "json") {
+		return nil, fmt.Errorf("--recovery-id requires JSON output and cannot be used with --stop-id")
+	}
 	authority, closeClient, err := options.open()
 	if err != nil {
 		return nil, err
@@ -70,6 +74,9 @@ func safetyStatus(args []string) (any, error) {
 	defer closeClient()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if *recoveryID != "" {
+		return authority.InspectRecovery(ctx, *recoveryID)
+	}
 	report, err := authority.Inspect(ctx, *stopID)
 	if err != nil {
 		return nil, err

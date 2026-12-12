@@ -483,6 +483,21 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 	if _, err := control.AuthorizeRegisteredRecovery(ctx, request, votes, mirror); err != nil {
 		t.Fatalf("authorize simulated recovery: %v", err)
 	}
+	inspect := func(wanted string, state safety.State) {
+		t.Helper()
+		cli := os.Getenv("CRYOVAULT_TEST_OPERATOR_CLI")
+		if cli == "" {
+			return
+		}
+		out, err := exec.CommandContext(ctx, cli, "safety", "status", "--endpoint", endpoint,
+			"--cluster", cluster, "--recovery-id", request.ID).CombinedOutput()
+		var report safety.RecoveryInspection
+		if err != nil || json.Unmarshal(out, &report) != nil ||
+			report.Request != request || report.AuthorityState != state || report.Status != wanted {
+			t.Fatalf("recovery CLI status %s: %v, %s", wanted, err, out)
+		}
+	}
+	inspect("pending", halted)
 	if _, err := mirror.ReconcileRecovery(ctx, control, request.ID); err == nil {
 		t.Fatal("a pending permit was sufficient to recover the FDB mirror")
 	}
@@ -490,6 +505,7 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 	if err != nil || result.State.Mode != safety.Running || result.State.Fence.Epoch != halted.Fence.Epoch+1 {
 		t.Fatalf("commit authorized recovery: %+v, %v", result, err)
 	}
+	inspect("committed", result.State)
 	fresh := safety.Admission{OperationID: "after-recovery", Action: safety.Read, Fence: result.State.Fence,
 		Deadline: time.Now().Add(8 * time.Second)}
 	if err := safety.Check(ctx, control, mirror, fresh, time.Now); !errors.Is(err, safety.ErrMismatch) {

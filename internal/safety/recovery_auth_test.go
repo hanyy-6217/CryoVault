@@ -200,6 +200,11 @@ func TestEtcdRegisteredRecoveryFencesSignerUpdates(t *testing.T) {
 	if err != nil || view.record.SignerRevision == "" {
 		t.Fatalf("permit omitted its signer revision: %v", err)
 	}
+	pending, err := store.InspectRecovery(ctx, req.ID)
+	if err != nil || pending.Status != "pending" || pending.AuthorityState != halted ||
+		pending.PermitSignerRevision != pending.CurrentSignerRevision || pending.CommittedState != nil {
+		t.Fatalf("pending permit inspection: %+v, %v", pending, err)
+	}
 	if _, err := store.ApplyRegisteredRecovery(ctx, req, sign(req), rotateAndRestore); !errors.Is(err, ErrConflict) {
 		t.Fatalf("signer changes during RUNNING CAS were ignored: %v", err)
 	}
@@ -209,6 +214,11 @@ func TestEtcdRegisteredRecoveryFencesSignerUpdates(t *testing.T) {
 	verifyHalted(t, ctx, store, halted)
 	if _, err := store.ReadRecovery(ctx, req.ID); !errors.Is(err, ErrDenied) {
 		t.Fatalf("superseded permit produced an activation receipt: %v", err)
+	}
+	obsolete, err := store.InspectRecovery(ctx, req.ID)
+	if err != nil || obsolete.Status != "superseded" || obsolete.CommittedState != nil ||
+		obsolete.PermitSignerRevision == obsolete.CurrentSignerRevision {
+		t.Fatalf("obsolete signer policy inspection: %+v, %v", obsolete, err)
 	}
 
 	fresh, _ := requestRecovery(store, stop, halted, "current-registry")
@@ -227,6 +237,23 @@ func TestEtcdRegisteredRecoveryFencesSignerUpdates(t *testing.T) {
 		if err != nil || got.State != fresh.runningState() {
 			t.Fatalf("current registry and permit did not converge: %+v, %v", got, err)
 		}
+	}
+	report, err := store.InspectRecovery(ctx, fresh.ID)
+	if err != nil || report.Status != "committed" || report.CommittedState == nil ||
+		*report.CommittedState != fresh.runningState() {
+		t.Fatalf("current recovery receipt inspection: %+v, %v", report, err)
+	}
+	if _, err := store.ApplyStop(ctx, StopCommand{ID: "after-registry-recovery", Actor: "operator",
+		Reason: "new drain", Fence: fresh.runningState().Fence, Target: DrainScheduling}); err != nil {
+		t.Fatal(err)
+	}
+	report, err = store.InspectRecovery(ctx, fresh.ID)
+	if err != nil || report.Status != "superseded" || report.CommittedState == nil ||
+		report.AuthorityState.Mode != DrainScheduling {
+		t.Fatalf("historical recovery receipt inspection: %+v, %v", report, err)
+	}
+	if _, err := store.ReadRecovery(ctx, fresh.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a historical receipt could still reopen the FDB mirror: %v", err)
 	}
 	t.Log("etcd fenced signer updates during authorization and application; restored keys could not reuse the old permit")
 }

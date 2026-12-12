@@ -65,6 +65,7 @@ type recoveryView struct {
 	result               RecoveryResult
 	permitKV             gatewayKV
 	state                State
+	signerRevision       string
 }
 
 func isSHA256(digest string) bool {
@@ -107,12 +108,27 @@ func (req RecoveryRequest) runningState() State {
 }
 
 func (s *EtcdStops) readRecoveryView(ctx context.Context, id string) (recoveryView, error) {
+	view, err := s.loadRecoveryView(ctx, id, false)
+	if err != nil {
+		return recoveryView{}, err
+	}
+	if view.result != (RecoveryResult{}) && view.result.State != view.state {
+		return recoveryView{}, ErrConflict
+	}
+	return view, nil
+}
+
+func (s *EtcdStops) loadRecoveryView(ctx context.Context, id string, inspectSigners bool) (recoveryView, error) {
 	if !etcdIdentity.MatchString(id) {
 		return recoveryView{}, ErrDenied
 	}
 	prefix := s.prefix + "recovery/" + id + "/"
 	view := recoveryView{permitKey: prefix + "permit", resultKey: prefix + "result"}
-	kvs, err := s.view(ctx, s.prefix+"state", view.permitKey, view.resultKey)
+	keys := []string{s.prefix + "state", view.permitKey, view.resultKey}
+	if inspectSigners {
+		keys = append(keys, s.signerRegistryKey())
+	}
+	kvs, err := s.view(ctx, keys...)
 	if err != nil {
 		return recoveryView{}, err
 	}
@@ -121,6 +137,9 @@ func (s *EtcdStops) readRecoveryView(ctx context.Context, id string) (recoveryVi
 		return recoveryView{}, err
 	}
 	view.permitKV = kvs[1]
+	if inspectSigners {
+		view.signerRevision = kvs[3].Mod
+	}
 	if kvs[1].Mod != "" {
 		if json.Unmarshal(kvs[1].Value, &view.record) != nil {
 			return recoveryView{}, fmt.Errorf("%w: invalid recovery permit", ErrUnavailable)
@@ -142,9 +161,6 @@ func (s *EtcdStops) readRecoveryView(ctx context.Context, id string) (recoveryVi
 		if kvs[1].Mod == "" || json.Unmarshal(kvs[2].Value, &view.result) != nil ||
 			view.result.Request != view.record.Permit.Request || view.result.State != view.result.Request.runningState() {
 			return recoveryView{}, fmt.Errorf("%w: inconsistent recovery receipt", ErrUnavailable)
-		}
-		if view.result.State != view.state {
-			return recoveryView{}, ErrConflict
 		}
 	}
 	return view, nil

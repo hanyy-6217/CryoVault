@@ -25,7 +25,7 @@ const usage = `Usage:
   cryovaultctl manifest extract-extent --segment-dir DIR --ordinal N PAGE... < evidence.json
   cryovaultctl manifest extract-object --segment-dir DIR --object-evidence FILE PAGE... < evidence.json
   cryovaultctl manifest extract-object-volumes --volume-evidence FILE --volume-dir DIR ... < object.json
-  cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID] [--format json|prometheus] [TLS options]
+  cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID | --recovery-id ID] [--format json|prometheus] [TLS options]
   cryovaultctl safety drain --endpoint URL --cluster ID --id ID --actor NAME --reason TEXT --incarnation ID --epoch N [TLS options]
   cryovaultctl safety halt --endpoint URL --cluster ID --id ID --actor NAME --reason TEXT --incarnation ID --epoch N [TLS options]
   TLS options: --token-file PATH --ca PATH --cert PATH --key PATH`
