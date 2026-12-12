@@ -8,6 +8,18 @@ C++ Changer Worker 持有机械手会话，Tape Worker 持有驱动器与 LTFS �
 
 设备稳定身份记录至少包含设备类型、厂商、序列号、WWID 及允许的 FC 发起端。Changer 的逻辑库和 Data Transfer Element 绑定须以实际序列号、LUN 和带库查询结果核对，禁止根据 `/dev/sgN` 序号推断。自动匹配失败时登记人工核对结果。换 HBA、变更 zoning 或更换驱动触发重新盘点及授权审查。
 
+### IBM 3573 驱动元素只读核对
+
+在仓库根目录分别对两条已审核的路径执行工具。传入的 WWID 来自已核对的设备基线。工具只读取驱动与机械手的 sysfs 身份，并在机械手发出带 DVCID 的只读 READ ELEMENT STATUS。输出是真实 SCSI 元素地址，`mtx` 展示的驱动编号仅用于界面定位。元素序列号与型号须匹配驱动的 Linux VPD 与 sysfs，缺失、冲突、截断、设备异常或身份变化时拒绝提供绑定。
+
+```sh
+python3 -m tests.hardware.drive_element /dev/sg6 "$changer_wwid" /dev/sg5 "$drive_wwid"
+python3 -m tests.hardware.drive_element /dev/sg10 "$changer_wwid" /dev/sg9 "$drive_wwid"
+python3 -m unittest -v tests.hardware.test_drive_element
+```
+
+当前解析器覆盖 IBM 3573 本轮验证的无卷标签 ASCII 描述符。将两路的机械手身份、驱动身份及地址逐项比较，再将结果纳入人工审核的绑定。 [IBM TS3100/TS3200 SCSI 参考](https://www.ibm.com/support/pages/system/files/support/ssg/ssgdocs.nsf/0/8fbcc06556e509b28525718d0060ed17/%24FILE/a77sr1ct.pdf#page=76)
+
 ## 所有权与命令结果
 
 1. 取得逻辑租约后核对设备、卷 UUID、代次、拥有权 epoch 和 Stop Epoch。支持 PR 的设备先通过目标硬件对 type 03h 及在途命令行为的验证。前任命令未被可靠隔离、保留状态未知或设备身份失配时禁止授予写会话。

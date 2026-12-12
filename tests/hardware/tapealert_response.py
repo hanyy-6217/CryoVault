@@ -42,7 +42,7 @@ def parse_response(raw):
     ]
 
 
-def observe_drive(device, expected_wwid):
+def observe_scsi_device(device, expected_wwid, peripheral_type):
     if not re.fullmatch(r"/dev/sg[0-9]+", str(device)):
         raise ValueError("expected a SCSI generic path /dev/sgN")
     device_stat = device.lstat()
@@ -50,14 +50,18 @@ def observe_drive(device, expected_wwid):
         raise ValueError("expected a SCSI generic character device")
     generic = Path("/sys/class/scsi_generic") / device.name
     target = (generic / "device").resolve(strict=True)
-    if (target / "type").read_text().strip() != "1":
-        raise ValueError("device is not a sequential-access tape drive")
+    if (target / "type").read_text().strip() != str(peripheral_type):
+        raise ValueError("SCSI peripheral type differs from the expected type")
     observed_dev = f"{os.major(device_stat.st_rdev)}:{os.minor(device_stat.st_rdev)}"
     if (generic / "dev").read_text().strip() != observed_dev:
         raise ValueError("character device does not match sysfs")
     if (target / "wwid").read_text().strip() != expected_wwid:
         raise ValueError("device WWID differs from supplied identity")
     return target, device_stat.st_ino, device_stat.st_rdev
+
+
+def observe_drive(device, expected_wwid):
+    return observe_scsi_device(device, expected_wwid, 1)
 
 
 def collect(device, expected_wwid):
