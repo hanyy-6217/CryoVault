@@ -1,0 +1,28 @@
+{
+  "bundle_manifest_sha256": "fcd4ec06559484af13649c61a18868bb7dcf10eb11c5b8bee25ed4e9e61fb190",
+  "bundle_source_commit": "5009aeecfc208d5507f3dfdad945862a959e1bf0",
+  "checks": {
+    "atomic_publication": [
+      "full directory and manifest become visible in one rename",
+      "racing destination retains its original directory inode",
+      "process interruption leaves no destination before rename and a verified bundle after rename"
+    ],
+    "install_regression": "stage, checksum refusal, status, stale rollback refusal, pre/post-rename interruption and durable retry",
+    "previous_behavior_reproduced": "bin/ visible without manifest.json after worker process interruption"
+  },
+  "exit_code": 0,
+  "local_ctest": {
+    "log": "/var/tmp/cv-atomic-release.a3gOO1c9/build.log",
+    "passed": 2
+  },
+  "node": "node94",
+  "node_directory": "/home/.cv-atomic-release.cDTQfzvR",
+  "old_bundle_manifest_sha256": "5e2a30b4f673be6c0be9fefa9d5817dddc95d84e3cf91cd4136f87bfb25ffce5",
+  "toolchain": {
+    "cmake": "cmake version 3.31.8",
+    "cxx": "c++ (GCC) 11.5.0 20240719 (Red Hat 11.5.0-17)",
+    "go": "go version go1.24.6 linux/amd64",
+    "grpc++": "1.46.7",
+    "protobuf": "libprotoc 3.14.0"
+  }
+}
