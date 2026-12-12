@@ -16,6 +16,15 @@ C++ Changer Worker 持有机械手会话，Tape Worker 持有驱动器与 LTFS �
 4. 停止时关闭派工及设备队列入口。读占用与格式化互斥按 [CR4-001 DB-LLD](db-lld-cr4-001.md#42-在途召回纳入-volume-guard-排空)处理。已在途任务完成、正常中止或可靠隔离后才释放设备资源。正常关闭采用经过验证的 LTFS 卸载及索引同步；禁止用强退或进程退出作为索引已持久化的凭据。
 5. TapeAlert 记录实际告警项、设备及卷身份、观测时间和处置结果。经授权在指定测试卷上执行单次例外时，记录实测环境与原告警。例外不改变生产默认行为及真机验收条件。
 
+在空载驱动上，可用只读响应页采集设备告警。先核对驱动的 WWID 与当前 SCSI 通用路径，再执行以下命令。返回值中的时间、地址、WWID 和告警码可纳入验收记录。缺失、截断及身份变化均拒绝输出成功结果。工具只采集驱动告警；带卷身份由独立的库位盘点和挂载证据关联。
+
+```sh
+python3 tests/hardware/tapealert_response.py /dev/sgN naa.DRIVE_WWID
+python3 -m unittest -v tests.hardware.test_tapealert_response
+```
+
+[IBM LTO TapeAlert Response 日志页](https://www.ibm.com/support/pages/system/files/inline-files/%5BAPPROVED%5D%20LTO%20SCSI%20Reference%20GA32-0928-06.pdf#page=318) · [IBM 告警码](https://www.ibm.com/docs/en/ts4300-tape-library?topic=flags-tapealert-supported-by-drive)
+
 ## LTFS 持久化与结果未知
 
 候选签发条件为实际卷身份、当前设备 epoch、写入校验及已验证的 LTFS 同步完成，凭据内容按 [DB-LLD §4.3](db-lld-cr4-001.md#43-封存须绑定当前-attempt-的实际介质结果)保留。node94 的 IBM LTFS LE 试验以 `leadm tape sync`、平滑卸载和独立工作目录重挂回读取得正常路径证据。恢复断电后的脏卷、未知同步及不同介质版本须单独验证后再确定可依赖的原语。

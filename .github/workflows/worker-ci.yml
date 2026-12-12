@@ -30,6 +30,8 @@ jobs:
           go build -o /tmp/cryovaultctl ./cmd/cryovaultctl
           cmake -S worker -B /tmp/cryovault-workers -DCRYOVAULT_GO_CTL=/tmp/cryovaultctl
           cmake --build /tmp/cryovault-workers --parallel 2
+      - name: Validate TapeAlert Response decoding without devices
+        run: python -m unittest -v tests.hardware.test_tapealert_response
       - name: Verify worker process isolation
         run: ctest --test-dir /tmp/cryovault-workers --output-on-failure
       - name: Verify the configured worker registry against C++ processes

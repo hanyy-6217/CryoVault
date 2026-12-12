@@ -115,3 +115,7 @@
 ### CR4‑002 生命周期与回收竞争增量
 
 - **AT‑023/050 子场景。** node94 隔离 FDB 中，当前版本过期与覆盖竞争复跑 20 次，只生成一个 Delete Marker、事件和回执，历史对象及 legal hold 保留。策略、head 或保留锁变化阻止陈旧淘汰；迟到的引用发布与 Reclaim 领取按两种提交顺序各执行 20 次，失败方出现真实事务冲突，存续 Staging 内容可读。160 次故障采样中，原生 `1021` 对应 16 次已提交、7 次未提交，按原操作身份核对或重试后各有且只有一个淘汰事件。有效共享引用一直阻止两类回收领取。试验只改变隔离元数据。[复现命令](../../tests/poc_versions/README-lifecycle-retry.md)
+
+### TapeAlert 只读采集增量
+
+- **CV‑005 / CR4‑006 子场景。** node94 机械手只读显示驱动空载。TapeAlert Response 在 sg5、sg9 上绑定同一 LTO‑9 WWID 并读到 `23h`，即驱动湿度告警。错误 WWID 被拒绝，畸形日志页和身份变化用例通过。本轮仅作健康取证。[复现命令](../hal-lld.md#所有权与命令结果) · [IBM 告警码](https://www.ibm.com/docs/en/ts4300-tape-library?topic=flags-tapealert-supported-by-drive)
