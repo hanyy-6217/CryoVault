@@ -52,3 +52,7 @@ cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_clu
 go build -o /tmp/cryovaultctl ./cmd/cryovaultctl
 python3 -u -m tests.poc_safety.observe_metrics /tmp/cryovaultctl "$etcd_binary"
 ```
+
+### 跨主机时间取证
+
+跨节点 TLS、凭据有效期及时间型验收记录采样时读 `timedatectl show -p NTPSynchronized`、`chronyc tracking` 与 `chronyc activity`。如果 chronyd 自报本地参考、无来源，记录该状态及相对差值。可将 SSH 返回的目标实时时钟夹在同一次调用前后的本机观测之间，报告时差上下界。单机故障时长使用同一个单调时钟。已有节点提供 NTP 服务时，将同步源配置及其依赖方列入维护窗口评审。
