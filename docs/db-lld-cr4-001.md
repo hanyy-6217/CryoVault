@@ -1,61 +1,83 @@
 # DB-LLD 草案 · CR4-001 Bundle 原子发布与物理索引隔离
 
-适用基线为 CryoVault v6.2.1。本稿供数据库、归档、S3、调度、Reclaim 和 DR 联审。验证入口见 [POC-4 方案](poc-4-validation-plan.md)。门禁仍待关闭。[CR4-001 终审条件](architecture-review-v6.2.1.md#cr4-001)
+适用基线为 CryoVault v6.2.1。本稿供数据库、归档、S3、调度、HAL、Restore、Reclaim 和 DR 联审。第 4 节逐项回应最新 LLD Review 的四个 P0。验证入口见 [POC-4 方案](poc-4-validation-plan.md)。[CR4-001 终审条件](architecture-review-v6.2.1.md#cr4-001)
 
 ## 1. 权威状态与读取边界
 
-- **逻辑对象版本。** `ns_cur`、`ns_ver` 和不可变对象版本记录由对象版本事务维护。S3 已受理、可从 Staging 读取的版本在归档前仍可读。归档意图绑定不可变的版本 ID、输入摘要与目标副本槽，归档预写和发布均不修改 `ns_cur`、`ns_ver`。同名覆盖只由命名空间事务决定先后。历史版本仍按其版本 ID 读取，删除和保护策略归 CR4-002。
-- **磁带副本。** 每个候选位置归属于一个 Attempt。一次 FDB 读事务解析对象版本、目标副本槽、具体 Attempt 和物理索引。仅在该 Attempt 的 Bundle 记录为 `COMMITTED`、且稳定幂等记录指向同一 Attempt 时，候选位置才进入可读集合。仍有完整旧副本或允许回读的 Staging 时按读取契约使用该来源。已发布位置缺失或身份矛盾视为一致性故障并隔离，保留故障证据。
-- **派生字段。** `storage_tier`、汇总保护状态、列表展示和逐对象复制任务可按提交事件异步更新。消费以版本 ID、归档操作 ID 和所选 Attempt 为条件，支持重放，禁止旧事件覆盖新结果。需要允许清理 Staging 或发送上游保护回执时，读取权威版本引用和所需副本的提交证据。异步字段不承担该授权。
-- **原子性的观察点。** 以同一个 FDB read version 观察，Bundle 的成员物理记录同批变为可用。跨多个事务的列表或扫描按各自读点观察。缓存可加速定位，提交、回收和格式化授权以 FDB 为准。
+- **逻辑对象版本。** `ns_cur`、`ns_ver` 和不可变对象版本记录由对象版本事务维护。S3 已受理、可从 Staging 读取的版本在归档前仍可读。归档意图绑定不可变的版本 ID、输入摘要与目标副本槽，归档预写和发布均不修改 `ns_cur`、`ns_ver`。同名覆盖由命名空间事务排序。历史版本按版本 ID 读取，删除和保护策略归 CR4-002。
+- **磁带副本。** 同一 FDB 读点解析对象版本、当前副本槽、`archive` 的获胜 Attempt、`bnd=COMMITTED` 和物理索引。获胜 Attempt、候选位置和副本槽必须一致。完整旧副本或仍允许回读的 Staging 可作为来源。权威位置缺失或身份矛盾时，隔离该候选并保留证据。执行物理读前须按 §4.2 获得读占用。
+- **派生字段。** `storage_tier`、汇总保护状态、列表展示和逐对象复制任务可按提交事件异步更新，详见 §4.4。Staging 回收和上游保护回执校验权威版本引用及所需副本的提交证据。
+- **原子性的观察点。** 同一个 FDB read version 观察，Bundle 成员的物理记录同批变为可用。跨事务列表或扫描按各自读点观察。缓存可加速定位，提交、回收、设备准入和格式化授权以权威记录为准。
 
-本稿对接已经合法受理并拥有不可变来源的逻辑版本。若另有入口要求“写到磁带才首次生成逻辑版本”，该入口的命名空间与失败语义须由 S3/归档联审补齐。
+本稿对接已合法受理且拥有不可变来源的逻辑版本。若另有入口要求写到磁带后才生成逻辑版本，其命名空间和失败语义由 S3 与归档联审。
 
 ## 2. 身份、所有权与键域
 
-下列键为逻辑元组。生产编码、保留周期和大小上限由本稿与 PoC 复核后冻结。
+以下是逻辑键。生产编码、期限和大小上限由联审及 PoC 复核后冻结。
 
 | 记录 | 内容及约束 |
 | --- | --- |
-| `archive(archive_id)` | 请求指纹、任务 ID、当前 Attempt、所有权 epoch、`PENDING / COMMITTED / CANCELLED`。提交后保留获胜 Attempt、Bundle、摘要和结果。每次业务操作使用稳定的 `archive_id`。重复 ID 携带不同指纹时返回冲突。 |
-| `bnd(bundle_id, attempt_id)` | `PREPARING / SEALED / COMMITTED / ABANDONED / REAPING / REAPED`。包含任务和 epoch、封存计划摘要、批次进度、卷身份清单。Attempt 永不重用。 |
-| `rep(bundle_id, attempt_id, version_id, copy_slot)`，`chk(bundle_id, attempt_id, version_id, copy_slot, chunk_no)` | 存放副本和 Chunk 物理位置。记录固定包含来源版本与归属。不同 Attempt 的索引没有重叠键。 |
-| `t_idx(barcode, generation, lba, offset, bundle_id, attempt_id, version_id, copy_slot, chunk_no)` | 保持卷内物理顺序。与对应 Chunk 和清理目录同批入库。即使失败重试复用坐标，Attempt 后缀也隔离索引。 |
-| `slot(version_id, copy_slot)`，`bnd_obj(version_id, copy_slot, bundle_id, attempt_id)` | `slot` 以事务比较认领稳定初始归档意图，阻止不同归档操作竞争同一版本同一槽。`bnd_obj` 是按版本查询的候选入口，选择 `slot` 所指意图的获胜 Attempt。重试沿用意图和槽，以新 Attempt 写候选。已提交槽的位置切换由 Reclaim 专门事务执行。 |
-| `vol_ref(barcode, generation, bundle_id, attempt_id)` | 在该卷发生外部写入前登记。准备期间视为在途占用，提交后持续阻止格式化，直至按权威生命周期释放。 |
-| `attempt_gc(bundle_id, attempt_id, item_no)` | GC 目录，精确记录归该 Attempt 所有的 `t_idx`、`bnd_obj` 等外部键。目录项与数据同事务写入。共享键 `slot`、逻辑目录和对象主记录不在删除列表中。 |
-| `archive_event(事件顺序, archive_id)` | 随发布写入一条 Bundle 级提交事件，带获胜 Attempt、封存摘要和定位成员清单的引用。成员清单按页预写并封存，按 DR/复制消费与恢复保留要求保存。 |
+| `archive(archive_id)` | 稳定请求指纹、任务 ID、当前 Attempt 与任务 epoch，状态为 `PENDING / COMMITTED / CANCELLED`。已提交记录保留唯一获胜 Attempt、Bundle 和封存摘要。 |
+| `archive_reply(archive_id)` | 带有效期的可选响应缓存，由已确认的提交结果派生。其删除不改变 `archive`、`bnd` 或物理位置。 |
+| `bnd(bundle_id, attempt_id)` | `PREPARING / SEALED / COMMITTED / ABANDONED / REAPING / REAPED`。保存任务 epoch、封存计划摘要及批次进度、实际介质清单根、每卷的写入 fence 和凭据摘要。Attempt 永不重用。 |
+| `rep(bundle_id, attempt_id, version_id, copy_slot)`，`chk(bundle_id, attempt_id, version_id, copy_slot, chunk_no)` | 保存副本及 Chunk 位置，绑定不可变版本与物理归属。不同 Attempt 的键互不重叠。 |
+| `t_idx(barcode, generation, lba, offset, bundle_id, attempt_id, version_id, copy_slot, chunk_no)` | 卷内顺序索引，与 Chunk 和 GC 目录同批入库。物理坐标相同的候选由 Attempt 区分。 |
+| `slot(version_id, copy_slot)`，`bnd_obj(version_id, copy_slot, bundle_id, attempt_id)` | `slot` 以事务比较认领归档意图，带位置变更代次。`bnd_obj` 是按版本查询的候选入口，选择该意图的获胜 Attempt。Reclaim 通过比较槽代次切换已提交位置。 |
+| `placement_ref(bundle_id, attempt_id, version_id, copy_slot)` | 按获胜 Bundle 反查仍存在的槽引用。与候选同批预写，随对应 Bundle 一起生效。前移或永久淘汰时，槽变更与反向引用变更同事务提交；读占用和事件保留独立核销。 |
+| `vol_ref(barcode, generation, bundle_id, attempt_id)` | 物理写入前登记，准备期间为在途写占用，提交后阻止格式化，直至权威生命周期允许释放。 |
+| `vol_read(barcode, generation, read_id)` | 物理读占用，绑定卷 UUID、位置及槽代次、Worker 和设备 epoch、任务范围与状态。 |
+| `attempt_gc(bundle_id, attempt_id, item_no)` | 精确列出该 Attempt 所有的索引及反向引用预写。目录项与数据同事务写入。共享的槽、目录及对象主记录不在列表中。 |
+| `archive_event(versionstamp, archive_id)` | 发布事务内写入的 Bundle 级事件。包含事件 ID、版本、获胜 Attempt、封存摘要和不可变清单的根及页数。 |
+| `event_progress(consumer_id, stream_id)` | 消费者最后完成的事件键及正在处理的清单页进度。异地保留确认与本地消费进度分别记录。 |
 
-同一意图更换 Attempt 时，在事务中抢占所有权 epoch 并更新 `archive`，原 Attempt 进入 `ABANDONED`。已提交意图不可换 Attempt。 如需让新意图认领已取消意图的未提交槽，在独立事务读取原意图的取消证明、槽归属和原 Attempt 状态后，以比较更新转移槽。陈旧意图无法重新认领。新的 Worker 获得写入权前还须经过调度与 HAL 的设备 fencing。FDB 的 epoch 使旧 Worker 无法继续修改元数据。
+同一意图更换 Attempt 时，在事务中提高任务 epoch、更新 `archive` 并将原 Attempt 置为 `ABANDONED`。已提交意图不可换 Attempt。新意图认领曾被取消的未提交槽时，同事务核对原意图取消证明、槽归属和原 Attempt 状态。接管者还须完成 HAL 设备 fencing 才能写带。
 
 ## 3. 事务与故障处理
 
 | 阶段 | 权威读取及前置条件 | 写入及结果 |
 | --- | --- | --- |
-| 建立意图和卷预留 | 新事务读取已有 `archive`，核对指纹；逐卷读取 `vol_guard`，匹配条码、UUID 和代次且为 `ACTIVE`。 | 建立意图和 Attempt。每个目标卷在写带前登记 `vol_ref`。未取得预留或设备写入权时不下发写带。 |
-| 分批预写 | 每批用会产生冲突的读校验 `archive` 的当前 Attempt/epoch、`bnd=PREPARING` 和所用卷仍可写。核对逻辑版本与计划记录，创建或确认同意图的 `slot` 认领。 | 由 HAL 在 FDB 事务外完成写入、校验及 LTFS 索引同步。元数据按固定批次 ID、序号和清单摘要提交。同事务写物理索引、反向索引、GC 目录和批次完成进度。重放同一批次须匹配原内容。 |
-| 封存 | 核对不可变计划、所有批次及其摘要、卷身份与校验凭据。每一批必须覆盖计划中唯一且连续的序号；批次追加及进度更新同事务。 | 封存事务将末尾进度、条数和累计摘要与计划核对后置为 `SEALED`。缺批、重叠或摘要不符不能封存。批次校验分段进行；封存阶段读固定大小的进度和计划摘要，后续预写会因读过 `bnd` 而冲突或被拒绝。 |
-| 最终发布 | 常规事务读 `archive`、`bnd`，以及预定清单中每个卷的 `vol_guard` 和 `vol_ref`。匹配请求、当前 Attempt、epoch、封存摘要、预留和卷身份，且所有 Guard 均为 `ACTIVE`。 | **同一个 FDB 事务只写三条记录**：`bnd=COMMITTED`、`archive=COMMITTED` 含获胜结果、一条 `archive_event`。事务不扫描成员，也不写单个对象、索引、`storage_tier` 或逐对象队列。 |
-| 派生消费 | 由提交事件定位封存清单，按页核验版本、获胜 Attempt 与槽。 | 按可重放的逐项标识派生层级展示和复制任务。每个消费进度只在相应写入成功后推进。 |
+| 建立意图和卷预留 | 读取 `archive` 并校验指纹，逐卷以冲突读匹配 `vol_guard` 的条码、UUID、代次、设备 epoch 和 `ACTIVE` 状态。 | 建立意图、Attempt 和每卷 `vol_ref`。预留确认且取得设备所有权后才派发写带。 |
+| 分批预写 | 每批以冲突读校验当前 Attempt、任务 epoch、`bnd=PREPARING`、卷身份与设备 epoch。核对逻辑版本、计划记录和该批实际写入项。 | HAL 在事务外完成写入、校验及索引同步。FDB 按固定批次 ID、序号、实际清单项写物理索引、反向引用、GC 目录和批次进度。重放同一批次须匹配原内容。 |
+| 封存 | 核对完整批次进度、预期对象范围和每卷 HAL 持久化凭据，规则见 §4.3。 | 分段校验写出固定大小的汇总。最终封存原子核对进度、凭据及卷集合，写 `SEALED` 和封存摘要。迟到预写对同一 `bnd` 产生冲突或被拒绝。 |
+| 最终发布 | 以冲突读校验 `archive`、`bnd=SEALED`，逐卷对照 `vol_guard` 和 `vol_ref` 的 UUID、代次及设备 epoch。所有 Guard 为 `ACTIVE`，且绑定封存记录。 | **同一个 FDB 事务只写三条记录**，即 `bnd=COMMITTED`、`archive=COMMITTED` 和一条带提交顺序的 `archive_event`。不扫描成员，不写单个对象、物理索引、`storage_tier` 或逐对象队列。 |
+| 派生消费 | 按提交顺序解析事件和不可变清单，并检查相关版本当前状态。 | 按 §4.4 的游标、清单和幂等规则处理。 |
 
-**大小边界。** 最终事务随目标卷数变化，在固定卷数下与对象、Chunk 和批次数无关。草案用 **16 个卷身份**作为单次发布的 PoC 上限；卷集合在计划封存前确定，超限拒绝该次发布。跨更多卷的大对象和多 Bundle Replica 如何保持完整可用、如何限制活跃引用，留给 DB/SCHED 联审与 CR4-006。不得将只完成一部分的副本计入保护状态。PoC 的建议预算见验证方案，生产上限待评审。
+**大小边界。** 最终事务按目标卷数变化，在固定卷数下与对象数、Chunk 数和批次数无关。单次发布使用 16 卷作为 PoC 上限，卷集合在封存前确定，超限须在发布前拒绝。跨更多卷及多 Bundle Replica 的完整性由 DB/SCHED 联审和 CR4-006 收口。部分完成的副本不能计入保护状态。
 
-**提交结果未知。** 事务外的写带、回执和 GC 不随 FDB 自动重试重复执行。遇到 `commit_unknown_result`、客户端超时或断连，新读事务核对稳定 `archive_id`、请求指纹和获胜 Bundle。只有匹配的 `archive=COMMITTED` 与 `bnd=COMMITTED` 才返回原成功结果，含获胜 Attempt。读到 `PENDING` 时，在状态可用且拥有当前所有权时，用同一 Attempt、同一三键事务补提交；需要更换 Attempt 时，先执行有冲突保护的所有权切换。结果仍不可观测时维持待定并保留来源及占用。单次读到未提交不能授权清理；发布与撤销都必须竞争相同的权威键。提交标记和成功结果保留至业务约定的重试与恢复期限，过期请求禁止重新使用旧操作 ID。
+**提交结果未知。** 遇到 `commit_unknown_result` 或客户端超时，用新事务核对稳定操作 ID、指纹和获胜 Bundle。仍在重试期时，匹配的 `archive=COMMITTED` 与 `bnd=COMMITTED` 返回同一成功结果。仍为 `PENDING` 且持有当前所有权时，以同一 Attempt 重试该事务。更换 Attempt 先走有冲突保护的所有权切换。权威结果或状态不可观测时保留待定、来源和占用。发布与撤销竞争同一权威记录，单次查到未提交不能授权 GC。外部写带、回执或 GC 由各自协议执行。
 
-**Volume Guard。** 发布事务对 Guard 使用有冲突保护的读。`ACTIVE → DRAINING` 写同一个 Guard。若发布先提交，排空后必能看到仍有效的 `vol_ref`，卷不得锁定格式化；若关闭准入先提交，正在发布的事务冲突或校验失败，重新分配时走新 Attempt。排空须覆盖在途 Worker、旧所有权和卷预留。格式化检查以卷代次下的剩余占用为准，结合物理索引及提交状态对账。关闭准入且固定排空代次后可分页验证引用为零，最后在事务内复核 Guard、排空身份与证据。关闭准入期间禁止新增或重新激活对该代次的引用。证据缺失、卷身份未知或引用不一致时阻止格式化。
+## 4. 四个 P0 设计契约
 
-以上冲突与重试用法依据 FoundationDB 的事务指南与已知限制。实际客户端和集群版本须在 PoC 记录中固定。[FoundationDB Developer Guide](https://apple.github.io/foundationdb/developer-guide.html) · [FoundationDB Known Limitations](https://apple.github.io/foundationdb/known-limitations.html)
+### 4.1 已提交位置与幂等响应分别保留
 
-## 4. GC 的状态机与清除权限
+- **可读性证据。** 只要存在引用该位置的有效槽，`archive` 的获胜结果、Bundle 提交标记及查询所需的索引必须保留。存续的历史版本与当前版本使用同一规则。响应缓存的 TTL、命名空间覆盖和 Delete Marker 均不解除这些引用。有效版本是否永久淘汰由 CR4-002 判定。
+- **重试状态。** 操作登记时固定重试截止时间；截止前即使响应缓存缺失，也从权威提交记录重建同一结果。截止后返回已过期状态，禁止重开旧意图。退役后在原操作 ID 下保留精简墓碑，至少能识别已使用的 ID 并拒绝重复创建。操作 ID 非重用规则适用于缓存、业务结果和清理记录。
+- **退役门禁。** 封存后成员集合固定。位置切换或永久淘汰移除相应 `placement_ref` 时，同事务核对槽的来源与代次。已解除的槽引用禁止重新挂载到该已提交 Bundle；如业务需重新发布，使用新意图。对应卷的有效引用与读写占用均核销后，可先释放该卷的物理占用。删除最后一个提交证明之前，须证明反向引用为零、相关在途读和卷占用已解除、所有仍依赖该证明的消费者及恢复保留要求已满足，且已超过重试截止时间。退役逐页核对并受所有权约束；权威记录缺失或核对不一致时保留。
 
-1. **发现。** 超时只触发调查。清理前确认原 Worker 已退出或被可靠隔离、任务已撤销或 epoch 已切换。验证过程中的读失败、结果未知或卷身份未知延后处理。
-2. **撤销与抢占。** 调度事务以非快照读校验任务归属、`archive`、`bnd` 和初始归属 epoch。撤销当前未提交 Attempt 时变更 `archive` 的当前 Attempt/epoch 或取消意图，并将原 Bundle 标为 `ABANDONED`。若已提交或是获胜 Attempt，撤销失败。清理事务只允许已撤销的 Bundle 转入 `REAPING`，并登记 GC owner 与独立 GC epoch。接管清理时增加 GC epoch。
-3. **分批清除。** 每一批在同一事务内读取 `archive`、`bnd`、当前 GC owner/epoch 和目录项。核对内容、键中的 Attempt 归属及提交状态后，仅删除本 Attempt 的精确键，并与清理进度同事务提交。键已缺失可幂等推进；记录存在但归属不符时停止并隔离。写入者已被元数据 epoch 和设备 fencing 阻断，清理目录分页遍历期间无新成员。禁止按 `bundle_id`、卷号、对象 ID 或 LBA 单独清除。
-4. **完成。** 经分批核销和剩余目录校验后置 `REAPED`，保留阻止陈旧 Worker 或迟到重试的墓碑。只在确认活动 Worker、未决提交与有效引用均已解除后释放失败 Attempt 的卷占用；缺失权威记录时保守保留。GC 只清理失败 Attempt 的元数据，不删除带上数据、共享 Staging 或已提交的历史版本。真实介质回收由 Reclaim、有效引用和 Volume Guard 门禁控制。
+### 4.2 在途召回纳入 Volume Guard 排空
 
-## 5. 联审事项
+1. **获取读占用。** 排队时的物理位置仅供候选选择。实际派工前在同一 FDB 事务内，以冲突读核对有效版本、当前槽代次、获胜 Attempt、物理区间及 `vol_guard=ACTIVE`，核对条码、UUID、代次与设备 epoch，登记稳定 `read_id` 的 `HELD` 占用。Reclaim 切换更新同一槽代次；切换先提交时，旧位置不能取得新占用，任务须重选副本。已取得占用的读取仍可使用已固定的范围。
+2. **Worker 准入。** Worker 在目标设备命令队列内核对占用属于本 Worker/epoch，并验证实际装载卷的 UUID、代次及当前设备所有权，随后提交 `HELD → RUNNING` 的条件更新。该事务同时复查 Guard 为 `ACTIVE`。仅在确认该更新后下发物理读。同一 `read_id` 在同一 Worker epoch 只允许一个命令队列持有；接管或下发结果未知时，先确认旧队列已终止或隔离，再以新 `read_id` 重新准入。若 Guard 已排空或任一身份无法确认，取消派工并重选。先于 `DRAINING` 授权的 `RUNNING` 读由既有占用保护，释放前必须完成或被可靠阻断。
+3. **释放与接管。** 正常读的全部命令完成后，Worker 先关闭对应命令队列入口，再记录完成和释放占用。取消、进程崩溃或租约失效时，先阻止该 Worker 或派工令牌下发新命令，再取得设备命令已排空、终止或可靠隔离的证据。超时、客户端退出或仅观察到租约失效都不能释放占用。迟到任务和重试须重新取得授权。
+4. **格式化锁定。** `ACTIVE → DRAINING` 写 Guard，使新的读占用、`RUNNING` 授权和发布发生冲突或被拒绝。Reclaim 即使已经切换位置并释放旧有效引用，也不能释放旧卷的在途读占用。固定排空 ID 与卷代次后，按页核对生命周期引用、读占用、写预留和 HAL 队列排空证据。只有引用与占用均归零且证据齐备，才能在事务中复核相同 Guard、排空 ID 和卷身份并写入格式化锁。期间无新增或重新激活旧代次引用的路径。缺证据、代次冲突或状态未知时保持阻塞。
 
-- S3 和归档确认版本受理与 Staging 回读边界，CR4-002 补齐永久淘汰后物理轨迹与副本槽保留、清退规则。
-- SCHED 和 DR 确认 Bundle 级提交事件如何驱动复制和异地重放，审核清单保留与消费水位。若保留参考稿的逐对象事务内入队语义，须在发布事务维持有界的前提下给出等价交付契约。
-- HAL 和 Reclaim 确认卷 UUID、代次、fencing、排空证据以及格式化结果未知后的三条分支。PoC 的模拟格式化结果不作为真机接管证据。
-- DB 确认卷数上限、批次编码预算、幂等与墓碑保留期，以及跨更多卷的 Replica 模型。完成 POC-4 并评审对应证据后方可关闭本门禁。
+### 4.3 封存须绑定当前 Attempt 的实际介质结果
+
+1. **凭据签发者及内容。** 仅当前设备所有者的 HAL Worker 可经受认证的内部通道提交凭据。每个目标卷在全部计划写入、逐项校验与 LTFS 索引同步成功后签发一次最终凭据。凭据绑定归档 ID、Bundle、Attempt、任务 epoch、设备 ID 和设备 epoch、卷条码/UUID/代次、索引同步标识、实际成员数、字节数与实际介质清单摘要。Worker 生成介质清单时使用规范编码，按计划成员序号记录版本、槽、Chunk 序号、物理定位、长度及内容校验值。摘要取自本次已持久化的实际清单。同步部分成功、结果未知或核对失败时无最终凭据。
+2. **预写与核验。** DB 将物理索引逐项与计划身份、期望长度和校验值对照。每卷对索引实际落库的成员按固定顺序累计摘要和计数，批次完成证明与对应索引同事务入库。封存核验每卷预写摘要、数量和字节数与 HAL 凭据相同，且所有卷的成员恰好覆盖计划范围。正确的计划摘要无法替代持久化凭据。重复凭据只有在所有绑定字段一致时可幂等接受，否则隔离该 Attempt。
+3. **封存与发布竞争。** 封存与最终发布以冲突读检查 `archive` 的任务 epoch、每卷 Guard 的 UUID、代次及设备 epoch。HAL 与调度在接管时先阻止旧设备命令，提升 FDB Guard 的设备 epoch 后才允许新所有者写入。旧凭据即使在 `SEALED` 后才被识别为过期，也不能通过最终发布。凭据已签发的范围保持不可变。若设备 epoch 在发布前已变更，撤销旧 Attempt 并按新 Attempt 获得新凭据。验收所需的凭据和摘要在封存前写入，最终事务仍只写三条权威记录。
+
+### 4.4 事件顺序、检查点、消费与裁剪
+
+1. **提交顺序。** `archive_event` 的排序字段使用该事务的 FDB versionstamp，按完整事件键顺序扫描。事件 ID 在重试前确定，由事件类型与业务操作 ID 构成。相同操作重试先查权威提交结果。Versionstamp 允许自然间隔，消费者按已持久化的源清单和边界证明覆盖范围。事件中记录清单摘要、页数和成员数，定位封存后不可变的清单。 [FoundationDB Versionstamped Keys](https://apple.github.io/foundationdb/api-c.html#c.FDB_MUTATION_TYPE_SET_VERSIONSTAMPED_KEY)
+2. **读取窗口与检查点。** 每轮先取得固定源 FDB read version 作为上界，读取上次完成位置之后、提交版本不高于上界的事件。分页可使用新的事务，已发布的事件与清单不可变，且必须被消费者水位保留，直至该窗口处理完成。DR 检查点记录经验证的一致快照版本 C、事件流身份和清单摘要。重放从提交版本大于 C 的第一条事件开始，整个 C 版本归入快照。消费者启动和每次打开窗口时核验已持久化的流身份与裁剪下界；游标落在裁剪下界之前时，必须从仍受支持的检查点重新初始化。快照边界和事件导出范围不能证明时，暂停重放并报告缺口。删除、迁移、格式化的事件类型与重放语义由 CR4-003 衔接。
+3. **本地消费。** 先校验事件对应的清单全部可读且根、页数与成员数一致，再按页应用。复制任务使用稳定的业务任务键，如版本、目标副本槽与保护策略代次，按当前权威状态创建或确认同一义务。页内以有界事务推进成员进度，业务写入和相应进度原子提交。被比较条件判定为过期的派生写入，需持久化其终态判定。整条事件的所有成员处理完成后，才推进最后完成事件键。崩溃后从最后已提交进度恢复；重复或乱序输入不能越过最早未完成事件。
+4. **异地完整性与裁剪。** 导出按源顺序生成带前序边界、结束边界、事件数及内容摘要的有序清单。异地先持久化全部事件及其引用的全部清单页，随后核对内容摘要和上一边界，再持久化本批完整确认。单条事件提前到达、缺页、缺前序范围或哈希不匹配时，只缓存可用部分，不推进确认水位，也不把该范围作为可重放输入。源端仅在所有必需消费者完成且异地连续确认后，按仍受支持的最老恢复检查点和保留期限清理事件与清单。裁剪前在事务中复核已确认水位、保留策略版本及检查点边界。异地确认的是持久化输入，恢复应用进度独立记录，不能代替媒体对账或全局解禁。
+
+## 5. GC 与复审
+
+1. **发现与抢占。** 超时触发调查。撤销前读取 `archive`、`bnd` 和任务归属，确认旧 Worker 已退出或可靠隔离。发布已获胜时拒绝撤销；撤销获胜时改变任务 epoch 或取消意图，并把未提交 Attempt 置为 `ABANDONED`。GC 仅对该状态抢占并写入 `REAPING`、GC owner 与 GC epoch。接管时递增 GC epoch。
+2. **分批清除。** 每批用同一事务复核归属、提交状态、GC owner/epoch 和目录项，只删除同一 Attempt 的精确键，并原子推进进度。键已缺失可幂等核销。归属不符时停止并隔离。禁止按单独的 Bundle ID、卷号、对象 ID 或 LBA 清除。核对无残留后置 `REAPED`，保留墓碑。只有在途设备占用、未决提交和有效引用都已解除才可释放失败 Attempt 的卷占用。已提交记录按 §4.1 退役，介质回收按 Reclaim 门禁执行。
+3. **复审证据。** HAL、Restore、Reclaim 联审凭据与读排空。DB、SCHED、DR 联审事件确认、检查点、恢复依赖及裁剪。S3、DB、Reclaim 联审永久淘汰与引用解除。本稿提出关闭条件，实际结果与结论在 POC-4 联审后登记。跨更多卷的 Replica 模型、生产期限与预算仍待对应模块确认。
+
+事务冲突和结果未知行为须以拟交付 FDB 版本实测。 [FoundationDB Developer Guide](https://apple.github.io/foundationdb/developer-guide.html) · [FoundationDB Known Limitations](https://apple.github.io/foundationdb/known-limitations.html)
