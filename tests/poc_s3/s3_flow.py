@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -57,12 +58,13 @@ class S3Error(Exception):
 
 
 class Flow:
-    def __init__(self, database, work, run_id, volume):
+    def __init__(self, database, work, run_id, volume, clock=time.time):
         self.database = database
         self.prefix = ("cryovault-s3-acceptance", run_id)
         self.tape_prefix = "cryovault-s3-poc-" + run_id
         self.volume = volume
         self.work = work
+        self.clock = clock
         for name in ("staging", "restore"):
             (work / name).mkdir(exist_ok=True)
         self.restore_volume = None
@@ -168,7 +170,7 @@ class Flow:
         obj, archive = self.read_version(tr, name)
         data = tr[self.key("restore", obj["id"])].value
         restore = json.loads(data) if data else {"state": "NONE"}
-        if restore["state"] == "READY" and restore["expires"] <= time.time():
+        if restore["state"] == "READY" and restore["expires"] <= self.clock():
             restore = {"state": "EXPIRED"}
         return obj, archive, restore
 
@@ -189,7 +191,7 @@ class Flow:
         current = json.loads(data) if data else {"state": "NONE"}
         if current["state"] == "RUNNING":
             raise S3Error(409, "RestoreAlreadyInProgress")
-        if current["state"] == "READY" and current["expires"] > time.time():
+        if current["state"] == "READY" and current["expires"] > self.clock():
             return 200
         job = {"id": secrets.token_hex(16), "state": "RUNNING"}
         tr[self.key("restore", obj["id"])] = encoded(job)
@@ -210,7 +212,7 @@ class Flow:
                     raise RuntimeError("tape manifest mismatch")
             raw = self.checked_bytes(path, obj)
             save_exclusive(self.work / "restore" / job["id"], raw, durable=True)
-            result = {**job, "state": "READY", "expires": time.time() + days * 86400}
+            result = {**job, "state": "READY", "expires": self.clock() + days * 86400}
         except (OSError, RuntimeError, S3Error) as error:
             print(f"Restore failed: {error}", flush=True)
         tr = self.transaction()
@@ -261,6 +263,23 @@ def authenticate(handler, body):
             raise ValueError("signature mismatch")
     except (KeyError, ValueError, TypeError):
         raise S3Error(403, "SignatureDoesNotMatch") from None
+
+
+def requested_range(header, size):
+    match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", header)
+    if not match or not size or not any(match.groups()):
+        raise S3Error(416, "InvalidRange")
+    first, last = match.groups()
+    if not first:
+        suffix = int(last)
+        if suffix == 0:
+            raise S3Error(416, "InvalidRange")
+        return max(0, size - suffix), size - 1
+    start = int(first)
+    end = min(int(last), size - 1) if last else size - 1
+    if start > end:
+        raise S3Error(416, "InvalidRange")
+    return start, end
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -322,7 +341,16 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, headers={"ETag": '"' + obj["etag"] + '"'})
         elif self.command == "GET":
             obj, data = flow.get(name)
-            self.reply(200, data, {"ETag": '"' + obj["etag"] + '"'})
+            headers = {"ETag": '"' + obj["etag"] + '"', "Accept-Ranges": "bytes"}
+            ranges = self.headers.get_all("Range", [])
+            if len(ranges) > 1:
+                raise S3Error(416, "InvalidRange")
+            if ranges:
+                first, last = requested_range(ranges[0], len(data))
+                headers["Content-Range"] = f"bytes {first}-{last}/{len(data)}"
+                self.reply(206, data[first:last + 1], headers)
+            else:
+                self.reply(200, data, headers)
         elif self.command == "HEAD":
             obj, archive, restore = flow.state(name)
             headers = {"ETag": '"' + obj["etag"] + '"', "Content-Length": str(obj["size"])}

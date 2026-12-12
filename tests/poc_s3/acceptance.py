@@ -40,6 +40,19 @@ def expect_error(code, call):
         raise AssertionError(f"expected S3 error {code}")
 
 
+def check_ranges(client, request, data):
+    for value, first, last in (("bytes=0-63", 0, min(63, len(data) - 1)),
+                               ("bytes=-16", max(0, len(data) - 16), len(data) - 1),
+                               (f"bytes={len(data) - 1}-", len(data) - 1, len(data) - 1)):
+        response = client.get_object(**request, Range=value)
+        assert response["ResponseMetadata"]["HTTPStatusCode"] == 206
+        assert response["ContentRange"] == f"bytes {first}-{last}/{len(data)}"
+        with response["Body"] as body:
+            assert body.read() == data[first:last + 1]
+    for value in (f"bytes={len(data)}-", "bytes=-0", "bytes=3-0", "bytes=0-0,2-2"):
+        expect_error("InvalidRange", lambda: client.get_object(**request, Range=value))
+
+
 def verify(db, work, tape, size):
     run_id = secrets.token_hex(8)
     secret = ("poc-" + secrets.token_hex(8), secrets.token_hex(32))
@@ -63,6 +76,7 @@ def verify(db, work, tape, size):
         assert s3.head_object(**request)["ContentLength"] == len(data)
         with s3.get_object(**request)["Body"] as body:
             assert hashlib.sha256(body.read()).digest() == digest.digest()
+        check_ranges(s3, request, data)
         print("Signed PutObject, HeadObject, staging GetObject and negative checks passed", flush=True)
 
         with tape.mounted(read_only=False) if tape else nullcontext(simulated_media) as target:
@@ -71,13 +85,15 @@ def verify(db, work, tape, size):
             assert len(flow.archive_events()) == 1
         assert s3.head_object(**request)["StorageClass"] == "GLACIER"
         expect_error("InvalidObjectState", lambda: s3.get_object(**request))
+        expect_error("InvalidObjectState", lambda: s3.get_object(**request, Range="bytes=0-0"))
         obj, archive, _ = flow.state(request["Key"])
         assert archive["state"] == "COMMITTED"
         (work / "staging" / obj["id"]).unlink()
         assert not list((work / "staging").iterdir())
 
     # Recreate the gateway with the committed FDB state, without a hot object.
-    recovered = Flow(db, work, run_id, volume_id)
+    now = time.time()
+    recovered = Flow(db, work, run_id, volume_id, clock=lambda: now)
     with tape.mounted(read_only=True) if tape else nullcontext(simulated_media) as target:
         recovered.restore_volume = target
         with gateway(recovered, secret) as endpoint, closing(sdk(endpoint, secret)) as s3:
@@ -103,6 +119,11 @@ def verify(db, work, tape, size):
                 downloaded = body.read()
             assert downloaded == data
             assert hashlib.sha256(downloaded).digest() == digest.digest()
+            check_ranges(s3, request, data)
+            now += 86400
+            assert "Restore" not in s3.head_object(**request)
+            expect_error("InvalidObjectState", lambda: s3.get_object(**request, Range="bytes=0-0"))
+            print("Signed Range checks and recall expiry passed", flush=True)
             print(f"Signed RestoreObject → GetObject: {len(data)} bytes, SHA-256 {digest.hexdigest()}", flush=True)
             print(f"Committed tape object: {archive['name']}", flush=True)
 
