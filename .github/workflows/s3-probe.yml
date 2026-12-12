@@ -43,9 +43,14 @@ permissions:
   contents: read
 
 jobs:
-  isolated-s3:
+  probes:
+    name: acceptance (${{ matrix.suite }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [s3, p0, infrastructure]
     env:
       FDB_VERSION: '7.4.8'
     steps:
@@ -72,13 +77,18 @@ jobs:
           done
           chmod +x fdbserver.x86_64 fdbcli.x86_64
           ln -s libfdb_c.x86_64.so libfdb_c.so
+      - name: Build Staging budget bridge
+        if: matrix.suite != 'infrastructure'
+        run: go build -o "$RUNNER_TEMP/staging-budget-bridge" ./tests/poc_s3/budget_bridge
       - name: Check metadata capacity sampling and recovery trace parsing
+        if: matrix.suite == 's3'
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           export LD_LIBRARY_PATH="$dir"
           python -u -m tests.poc3.capacity_probe "$dir" --objects 1000
           python -m unittest -v tests.poc3.test_zone_trace
       - name: Signed S3 workflow and fault assertions
+        if: matrix.suite == 's3'
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           export LD_LIBRARY_PATH="$dir"
@@ -88,10 +98,10 @@ jobs:
           python -u -m tests.poc_s3.tenant_probe "$dir"
           python -u -m tests.poc_s3.multipart "$dir"
           python -u -m tests.poc_s3.multipart_recovery "$dir"
-          go build -o "$RUNNER_TEMP/staging-budget-bridge" ./tests/poc_s3/budget_bridge
           python -u -m tests.poc_s3.staging_pressure "$dir" "$RUNNER_TEMP/staging-budget-bridge"
           python -u -m tests.poc_s3.restore_pressure "$dir" "$RUNNER_TEMP/staging-budget-bridge"
       - name: CR4-001 publication and lifecycle faults
+        if: matrix.suite == 'p0'
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           export LD_LIBRARY_PATH="$dir"
@@ -106,6 +116,7 @@ jobs:
           python -u -m tests.poc4.multivolume_gc_probe "$dir"
           python -u -m tests.poc4.multivolume_guard_probe "$dir"
       - name: Version deletion and disaster recovery proofs
+        if: matrix.suite == 'p0'
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           export LD_LIBRARY_PATH="$dir"
@@ -123,18 +134,22 @@ jobs:
           python -u -m tests.poc5.protection_probe "$dir"
           python -u -m tests.poc5.repair_probe "$dir"
       - name: Bounded replica data plane
+        if: matrix.suite == 's3'
         run: python -m unittest -v tests.poc_dataplane.test_stream
       - name: Verify replication restart against native FDB checkpoint
+        if: matrix.suite == 's3'
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           LD_LIBRARY_PATH="$dir" python -u -m tests.poc_dataplane.fdb_checkpoint "$dir"
       - name: Validate AT-007 synthetic corpus planning and readback
+        if: matrix.suite == 's3'
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           export LD_LIBRARY_PATH="$dir"
           python -m unittest -v tests.poc_s3.test_at007_corpus
           python -u -m tests.poc_s3.at007_s3_smoke "$dir"
       - name: Short mixed-load endurance and resume check
+        if: matrix.suite == 's3'
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           export LD_LIBRARY_PATH="$dir"
@@ -165,6 +180,7 @@ jobs:
           test ! -s "$RUNNER_TEMP/endurance-invalid.json"
           test ! -e "$report/cycles/00000002.json"
       - name: Verify mirrored Stop Epoch and scoped ACKs
+        if: matrix.suite == 'infrastructure'
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           etcd_binary=$(bash .github/scripts/test-etcd.sh)
@@ -179,7 +195,19 @@ jobs:
             go test -race -tags foundationdb -c -o "$dir/mirror.test" ./internal/safety/fdbmirror
           python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/mirror.test"
       - name: Verify native FoundationDB backup and restore
+        if: matrix.suite == 'infrastructure'
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           LD_LIBRARY_PATH="$dir" python -u -m tests.poc_recovery.backup_restore_probe "$dir" "$dir/client-sdk"
           LD_LIBRARY_PATH="$dir" python -u -m tests.poc_recovery.backup_replay_probe "$dir" "$dir/client-sdk"
+
+  isolated-s3:
+    needs: probes
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require every acceptance suite to pass
+        env:
+          PROBES_RESULT: ${{ needs.probes.result }}
+        run: test "$PROBES_RESULT" = success
