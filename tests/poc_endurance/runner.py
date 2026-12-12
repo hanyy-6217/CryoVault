@@ -27,9 +27,11 @@ from tests.poc_s3 import acceptance, faults, s3_flow
 from tests.poc_s3.s3_flow import BUCKET, Flow, gateway
 
 
-FORMAT = 1
+FORMAT = 2
 SIZES = (4096, 64 * 1024, 1024 * 1024)
 DEFAULT_CAP = 256 * 1024 * 1024
+FAULT_SIGNALS = ["failed_media_sync", "corrupt_media_manifest", "corrupt_media_payload"]
+LATENCY_OPERATIONS = ["PUT", "HEAD", "GET", "RANGE", "ARCHIVE", "RESTORE_REQUEST", "GET_RESTORED"]
 
 
 def utc():
@@ -133,18 +135,50 @@ def record_path(root, name):
     return path
 
 
-def prior_cycles(root, verify):
+def verify_cycle(root, index, report, args):
+    lanes = report["lanes"]
+    expected_faults = FAULT_SIGNALS if index % args.fault_every == 0 else []
+    if (len(lanes) != args.workers or report["fault_signals"] != expected_faults or
+            report["completed_pending_tasks"] != 0 or report["remaining_python_threads"] != 0):
+        raise ValueError(f"cycle {index} has incomplete workload evidence")
+    attempts = set()
+    for number, lane in enumerate(lanes):
+        expected_size = per_lane_size(index, number)
+        expected_digest = hashlib.sha256(payload(args.seed, index, number)).hexdigest()
+        calls = lane["latency_samples"]
+        if (type(lane["lane"]) is not int or lane["lane"] != number or lane["size"] != expected_size or
+                lane["sha256"] != expected_digest or
+                any(lane[key] != 1 for key in ("durable_event_count", "blocked_duplicate_archives",
+                                              "expected_cold_refusals")) or
+                [call["operation"] for call in calls] != LATENCY_OPERATIONS or
+                any(not math.isfinite(call["milliseconds"]) or call["milliseconds"] < 0 for call in calls)):
+            raise ValueError(f"invalid evidence for cycle {index} lane {number}")
+        archive = record_path(root, lane["archive"])
+        restore = record_path(root, lane["restore"])
+        attempt = archive.parent.parent.parent
+        lane_path = attempt / f"lane-{number}"
+        if (attempt.parent != root / "attempts" or not attempt.name.startswith(f"cycle-{index:08d}-") or
+                archive.parent != lane_path / "media" or restore.parent != lane_path / "restore"):
+            raise ValueError(f"cycle {index} lane {number} refers to another workload")
+        attempts.add(attempt)
+        for path in (archive, restore):
+            if path.stat().st_size != expected_size or file_hash(path) != expected_digest:
+                raise ValueError(f"retained payload disagrees with cycle {index} lane {number}: {path}")
+        manifest = record_path(root, str(archive.with_name(archive.name + ".manifest").relative_to(root)))
+        if file_hash(manifest) != lane["manifest_sha256"]:
+            raise ValueError(f"retained manifest disagrees with cycle {index} lane {number}: {manifest}")
+    if len(attempts) != 1:
+        raise ValueError(f"cycle {index} mixes independent attempts")
+
+
+def prior_cycles(root, args):
     count = 0
     for index, source in enumerate(sorted((root / "cycles").glob("*.json"))):
         report = read_json(source)
         if source.name != f"{index:08d}.json" or report["cycle"] != index:
             raise ValueError(f"noncontiguous cycle checkpoint: {source}")
-        if verify:
-            for lane in report["lanes"]:
-                for kind in ("archive", "restore"):
-                    path = record_path(root, lane[kind])
-                    if path.stat().st_size != lane["size"] or file_hash(path) != lane["sha256"]:
-                        raise ValueError(f"retained {kind} data disagree with cycle {index}: {path}")
+        if args.resume:
+            verify_cycle(root, index, report, args)
         count += 1
     return count
 
@@ -275,8 +309,9 @@ def exercise_lane(db, root, attempt, cycle, number, seed):
 
     sync_directory(work)
 
+    manifest = archive_path.with_name(archive_path.name + ".manifest")
     return {
-        "lane": number, "size": len(data), "sha256": digest,
+        "lane": number, "size": len(data), "sha256": digest, "manifest_sha256": file_hash(manifest),
         "archive": str(archive_path.relative_to(root)), "restore": str(restore_path.relative_to(root)),
         "durable_event_count": 1, "blocked_duplicate_archives": 1, "expected_cold_refusals": 1, "latency_samples": calls,
     }
@@ -290,7 +325,7 @@ def inject_faults(db, attempt):
     flow = Flow(db, work, f"{attempt.name}-faults", "AT030-MOCK")
     faults.verify_failed_seal(flow, media)
     faults.verify_bad_media(flow, media)
-    return ["failed_media_sync", "corrupt_media_manifest", "corrupt_media_payload"]
+    return FAULT_SIGNALS
 
 
 def exercise_cycle(db, server, root, attempt, index, args):
@@ -329,7 +364,7 @@ def exercise_cycle(db, server, root, attempt, index, args):
 
 def run(args):
     with report_root(args) as root:
-        count = prior_cycles(root, verify=args.resume)
+        count = prior_cycles(root, args)
         usage = artifact_usage(root / "attempts")
         session = root / "sessions" / f"session-{secrets.token_hex(8)}.json"
         started = utc()
