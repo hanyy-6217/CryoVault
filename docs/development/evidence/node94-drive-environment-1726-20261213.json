@@ -1,0 +1,30 @@
+{
+  "node": "node94",
+  "observed_at": "2026-12-12T17:26:24+00:00",
+  "source_sha256": "5d50e5a7f4debf1abdd3da65d3eaa497e4fc4a07a1dbb2885609d8cde121995f",
+  "readings": [
+    {
+      "device": "/dev/sg5",
+      "scsi_address": "3:0:2:0",
+      "wwid": "naa.5000e111eb4a80f1",
+      "alert_codes": ["23h"],
+      "deck_relative_humidity_pct": 5,
+      "deck_temperature_c": 37,
+      "component_temperatures_c": {"0010h": 77},
+      "reservation_held": false,
+      "reservation_generation": "0x86"
+    },
+    {
+      "device": "/dev/sg9",
+      "scsi_address": "3:0:3:0",
+      "wwid": "naa.5000e111eb4a80f1",
+      "alert_codes": ["23h"],
+      "deck_relative_humidity_pct": 5,
+      "deck_temperature_c": 37,
+      "component_temperatures_c": {"0010h": 77},
+      "reservation_held": false,
+      "reservation_generation": "0x86"
+    }
+  ],
+  "changer": {"device": "/dev/sg6", "drive_empty": true, "authorized_test_cartridge": "RC0018L9", "storage_slot": 7}
+}
