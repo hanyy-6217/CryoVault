@@ -1,0 +1,30 @@
+{
+  "acceptance": [
+    "C07",
+    "CV-020",
+    "AT-042",
+    "AT-043"
+  ],
+  "environment": "node94, isolated etcd 3.6.17 and FoundationDB 7.4.8 with C++ simulator Workers",
+  "source_commit": "a6f65d68e08807973dfa7a6a1f0c1080141ab999",
+  "run_directory": "/var/tmp/cv-recovery-status.wmlol0YH",
+  "started_at_utc": "2026-12-12T23:41:01Z",
+  "finished_at_utc": "2026-12-12T23:41:18Z",
+  "sha256": {
+    "cv-recovery-status-ctl": "d8e65e9b71c86877a08cff659cc310b7d56feae2f1f426e3eddf6f389fabd5d0",
+    "cv-recovery-status-worker.test": "4a3ca9b131c95f12eeb488822b909a676ac6bad8c08e333b9d90514d697591d0",
+    "cv-recovery-status-safety.test": "0bafe6321d17ed3cc442364f81e99cbe2588d77b00f25a82fc7b77f1a2243274",
+    "authority.log": "77ddffc38c740d40352c0ad913bda360cb24954d0404937494a4a26f27d47eac",
+    "worker.log": "bf9a78426cdf15555ac2223d5eaed740ba34398c147442e39283f2721dfd8224"
+  },
+  "exit_codes": [
+    0,
+    0
+  ],
+  "observed": {
+    "cli_pending_and_committed": true,
+    "superseded_permit_after_signer_update": true,
+    "historical_receipt_visible_after_new_stop": true,
+    "historical_receipt_denied_for_mirror_reopening": true
+  }
+}

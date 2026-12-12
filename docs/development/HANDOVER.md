@@ -95,3 +95,12 @@ cryovaultctl safety halt --endpoint "$etcd_endpoint" --cluster "$cryovault_clust
 ```
 
 命令回执确认权威状态已进入 HALT_IMMEDIATE。跟踪协调器、FDB 镜像和逐会话 ACK，使用 `safety status --stop-id "$stop_id"` 查看同一停止的可观测状态。提交结果未知时沿用原 ID、原因和 fence 核对回执。最终 HALTED 仍由协调器依据 Worker 排空或已验证的隔离证据确认。[node94 联调](evidence/node94-c07-scoped-halt-202231e-20261213.json)
+
+## 核对双签恢复回执
+
+```sh
+cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
+  --recovery-id "$recovery_id" --ca "$etcd_ca" --token-file "$etcd_observer_token_file"
+```
+
+此查询在一个 etcd 读事务中返回权威状态、恢复请求、签署人指纹和许可修订。状态 `pending` 表示许可尚未提交，`expired` 表示许可已过期，`superseded` 表示登记修订或权威状态已替换该许可或回执，`committed` 表示回执仍匹配当前权威状态。返回历史回执供审计。FDB 镜像状态和 Worker 派工资格需另行核对。[node94 运行证据](evidence/node94-c07-recovery-status-a6f65d6-20261213.json)

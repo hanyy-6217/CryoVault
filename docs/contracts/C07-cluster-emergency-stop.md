@@ -50,3 +50,5 @@ CRYOVAULT_TEST_ETCD=/path/to/etcd go test -race ./internal/safety -run TestEtcdW
 `AuthorizeRegisteredRecovery` 和 `ApplyRegisteredRecovery` 使用由身份授权方管理的 etcd 键 `/cryovault/safety/{cluster}/recovery-signers`。记录是 `RecoverySigner` 列表，公钥使用 Go JSON 的 Base64 字节表示，`Scope` 必须等于所在集群，键须持久化。签核和恢复提交都在 CAS 中比较登记表修订号。许可记录其签署人修订，任何再次发布都会按新修订处理，即使重新发布原公钥也须使用新的恢复 ID。确认已经生效的恢复结果可通过 `ReadRecovery` 查询，用于后续镜像对账。
 
 管理登记表的凭据与发起恢复的凭据分离。撤销全部签署人时保留空登记记录。已有兼容调用会在其写事务中确认该登记键仍为空缺。生产身份发布、真实设备审查和接入控制仍需联合评审。[node94 验收](../development/evidence/node94-c07-registered-recovery-715243b-20261213.json)
+
+`cryovaultctl safety status --recovery-id` 通过 `InspectRecovery` 读取权威状态、许可、回执和当前登记表修订。当前和历史结果均可审计，镜像恢复继续使用要求当前结果有效的 `ReadRecovery`。[恢复状态查询](../development/HANDOVER.md#核对双签恢复回执)
