@@ -1,0 +1,37 @@
+{
+  "acceptance": ["CV-010", "AT-014", "AT-021", "AT-054"],
+  "environment": "node94, independent FoundationDB 7.4.8, loopback signed S3 and local directory-backed media",
+  "source_commit": "1e582cffe3f1e050f051109bf7cb2fad8d41604f",
+  "source_sha256": {
+    "tests/poc_s3/s3_flow.py": "f1ebf46601ff26da602a309631420f25ffd39f9d12d1c6712bbd2ead567c0caf",
+    "tests/poc_s3/restore_pressure.py": "3d27ee82f541718cebc29e38c9190e5e1658d6de19e12ea7cf36b9fb09cdc19f",
+    "tests/poc_s3/restore_process_recovery.py": "ee174806b73145d73a3e99c0fbab620fe8eb5a4e5ed8e5305e60432714562261"
+  },
+  "run_directory": "/var/tmp/cv-restore-process-recovery.i5PRQdo3",
+  "started_at_utc": "2026-12-12T19:43:03Z",
+  "finished_at_utc": "2026-12-12T19:43:26Z",
+  "test_commands": [
+    "python3.11 -u -m tests.poc_s3.restore_process_recovery /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb",
+    "python3.11 -u -m tests.poc_s3.restore_pressure /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb /var/tmp/cv-restore-process-recovery.i5PRQdo3/bridge"
+  ],
+  "exit_codes": {"restart": 0, "pressure": 0},
+  "log_sha256": {
+    "restart.log": "94b907a90edad89c656f033559696c4e732a7b83f4357e13ad4a0b24c07673e8",
+    "pressure.log": "e308585a9b856519ad18a0fbbb8f9ffd6868b86ba90206b9187f898ddab52fb0"
+  },
+  "case_results": [
+    {"exit_point": "admitted", "media_reads_on_restart": 1, "payload_damaged": false, "result": "READY", "same_job_verified": true},
+    {"exit_point": "materialized", "media_reads_on_restart": 0, "payload_damaged": false, "result": "READY", "same_job_verified": true},
+    {"exit_point": "materialized", "media_reads_on_restart": 0, "payload_damaged": true, "result": "FAILED", "same_job_verified": false},
+    {"exit_point": "admitted", "media_reads_on_restart": 0, "original_intent_retained": true, "result": "RUNNING", "source_replaced": true}
+  ],
+  "baseline_control": {
+    "source_commit": "e88e01ce3405c5395a64cbe518e6ac29884c04c8",
+    "development_directory": "/var/tmp/cv-restore-process-baseline.zANDcP4t",
+    "process_exit_code": 71,
+    "signed_retry_status_codes": [409, 409],
+    "dispatched_jobs": 0
+  },
+  "development_readback": {"archive_events": 3, "verified_bytes": 68161747, "peak_rss_kib": 140740,
+  "ordered_readback_sha256": "374408b19c6538a90d40a421ab986caa84ff3c5f123bb7a9548abf3be12d8e0b"}
+}

@@ -48,3 +48,7 @@ node94 的运行根为 `/var/tmp/cv-endurance-900.9HcAIpIu`。驱动按 `duratio
 ## AT‑030 八通道隔离活动
 
 node94 活动使用 `f715b4b`，运行目录为 `/home/.cv-at030-8lane.DsnKcWds`。八通道运行满 1,200 秒，`runner.exit` 与 `summary.exit` 均为 0。增强汇总位于 `/home/.cv-endurance-bindings.HnlQMTQo/eight-lane-summary.json`，与原报告的既有统计字段一致。保留原始活动目录供复查。[运行证据](evidence/node94-at030-eight-lane-1200s-20261213.json)
+
+## 隔离网关召回进程接续
+
+node94 的 `/var/tmp/cv-restore-process-recovery.i5PRQdo3` 保存进程退出与预算压力两份日志。验证时保持同一 FDB 测试集群和本地工作根。意图仍为 RUNNING 时，签名重试在本地取得原任务文件锁，再核对来源和 FDB 意图。旧记录缺少来源或恢复时长时继续保留待对账。试验期间保留 `restore-dispatch` 的锁文件路径，避免不同进程锁定不同 inode。[运行证据](evidence/node94-restore-process-recovery-1e582cf-20261213.json)
