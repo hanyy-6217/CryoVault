@@ -15,6 +15,8 @@ from tests.poc_endurance.runner import (
 
 PROCESSES = ("driver", "fdb")
 RESOURCES = ("rss_kib", "threads", "fd")
+
+
 def number(value, *, integer=False):
     if integer:
         return type(value) is int and value >= 0
@@ -22,13 +24,22 @@ def number(value, *, integer=False):
 
 
 def summarize_session(root, rows, start, end, name, session, args):
+    cycles = end - start
+    # Equal, non-overlapping chronological windows show whether quiescent
+    # resource use shifted between the start and finish of one process session.
+    width = max(1, cycles // 10) if cycles >= 2 else 0
+    windows = (
+        {"first": {"first_cycle": start, "cycles": width, "resources": {}},
+         "last": {"first_cycle": end - width, "cycles": width, "resources": {}}}
+        if width else {}
+    )
     result = {"report": name, "status": session["status"], "started_utc": session["started_utc"],
-              "ended_utc": session["ended_utc"], "first_cycle": start, "completed_cycles": end - start,
+              "ended_utc": session["ended_utc"], "first_cycle": start, "completed_cycles": cycles,
               "end_time_basis": session.get("end_time_basis", "recorded_by_owner"),
               "source_commit": session.get("source_commit"), "wall_cycle_seconds": 0.0,
               "verified_objects": 0, "verified_payload_bytes": 0, "fault_signals": 0,
               "archive_events": 0, "duplicate_archive_denials": 0, "cold_read_denials": 0,
-              "resources": {}, "latency_ms": {}}
+              "resources": {}, "resource_windows": windows, "latency_ms": {}}
     samples = {operation: [] for operation in LATENCY_OPERATIONS}
     for index in range(start, end):
         path = rows[index]
@@ -54,6 +65,10 @@ def summarize_session(root, rows, start, end, name, session, args):
                     raise ValueError(f"invalid latency at cycle {index}")
                 samples[call["operation"]].append(call["milliseconds"])
         merge_resources(result["resources"], row["resources"], args.workers)
+        if width and index < start + width:
+            merge_resources(windows["first"]["resources"], row["resources"], args.workers)
+        elif width and index >= end - width:
+            merge_resources(windows["last"]["resources"], row["resources"], args.workers)
     result["wall_cycle_seconds"] = round(result["wall_cycle_seconds"], 3)
     result["latency_ms"] = {operation: latency_stats(values) for operation, values in samples.items() if values}
     return result

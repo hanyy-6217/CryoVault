@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -50,6 +51,38 @@ def expect_locked(report):
         raise AssertionError("live runner did not hold the report lock")
     finally:
         os.close(descriptor)
+
+
+def reject_rehashed_manifest(report, release, env):
+    checkpoint = report / "cycles" / "00000000.json"
+    original_checkpoint = checkpoint.read_bytes()
+    row = json.loads(original_checkpoint)
+    lane = row["lanes"][0]
+    archive = report / lane["archive"]
+    manifest = archive.with_name(archive.name + ".manifest")
+    original_manifest = manifest.read_bytes()
+    changed = original_manifest.replace(b"AT030-MOCK", b"AT030-FAKE")
+    assert len(changed) == len(original_manifest) and changed != original_manifest
+    try:
+        manifest.write_bytes(changed)
+        lane["manifest_sha256"] = hashlib.sha256(changed).hexdigest()
+        runner.write_json(checkpoint, row)
+        try:
+            summarize.summarize(report)
+        except ValueError as error:
+            assert "manifest placement" in str(error)
+        else:
+            raise AssertionError("summary accepted another volume with a matching file digest")
+        resumed = subprocess.run(
+            [sys.executable, "-u", "-m", "tests.poc_endurance.runner", str(release), str(report),
+             "--resume", "--workers", "2", "--cycles", "4"],
+            capture_output=True, text=True, timeout=20, env=env,
+        )
+        assert resumed.returncode != 0 and "manifest placement" in resumed.stderr, resumed.stderr
+        assert len(list((report / "cycles").glob("*.json"))) == 3
+    finally:
+        manifest.write_bytes(original_manifest)
+        checkpoint.write_bytes(original_checkpoint)
 
 
 def exercise(release, work, phase):
@@ -141,9 +174,15 @@ def exercise(release, work, phase):
     assert (old["status"], old["completed_cycles"], new["first_cycle"], new["completed_cycles"]) == (
         "owner_lost", durable, durable, 3 - durable)
     assert old["verified_objects"] + new["verified_objects"] == 6
+    if phase == "before":
+        reject_rehashed_manifest(report, release, env)
+        windows = new["resource_windows"]
+        assert (windows["first"]["first_cycle"], windows["last"]["first_cycle"]) == (1, 2)
+        assert all(window["cycles"] == 1 for window in windows.values())
     return {"phase": phase, "durable_before_resume": durable, "last_verified_cycle_count": 3,
             "verified_objects": 6, "retained_attempt_bytes": retained["bytes"],
             "fdb_exited_after_killing_only_runner": observed_daemon_exit,
+            "rehashed_wrong_volume_rejected": phase == "before",
             "end_time_basis": old["end_time_basis"]}
 
 

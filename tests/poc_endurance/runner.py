@@ -13,6 +13,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import re
 import secrets
 import stat
 import subprocess
@@ -137,6 +138,27 @@ def record_path(root, name):
     return path
 
 
+def verify_manifest(path, archive, attempt, number, lane, data):
+    with path.open("rb") as source:
+        raw = source.read(4097)
+    if len(raw) > 4096 or hashlib.sha256(raw).hexdigest() != lane["manifest_sha256"]:
+        raise ValueError(f"invalid retained manifest digest: {path}")
+    manifest = json.loads(raw)
+    if not isinstance(manifest, dict) or raw != s3_flow.encoded(manifest):
+        raise ValueError(f"invalid retained manifest encoding: {path}")
+    placement = manifest.get("attempt")
+    if (not isinstance(placement, str) or re.fullmatch(r"[0-9a-f]{32}", placement) is None or
+            manifest.get("profile") != "cryovault-s3-poc" or manifest.get("volume") != "AT030-MOCK" or
+            manifest.get("name") != archive.name or
+            archive.name != f"cryovault-s3-poc-{attempt.name}-{number}-{placement}.bin"):
+        raise ValueError(f"retained manifest placement disagrees with the cycle lane: {path}")
+    obj = manifest.get("object")
+    if (not isinstance(obj, dict) or obj.get("size") != len(data) or obj.get("sha256") != lane["sha256"] or
+            obj.get("etag") != hashlib.md5(data, usedforsecurity=False).hexdigest() or
+            not isinstance(obj.get("id"), str) or re.fullmatch(r"[0-9a-f]{32}", obj["id"]) is None):
+        raise ValueError(f"retained manifest object disagrees with the cycle lane: {path}")
+
+
 def verify_cycle(root, index, report, args):
     lanes = report["lanes"]
     expected_faults = FAULT_SIGNALS if index % args.fault_every == 0 else []
@@ -145,8 +167,9 @@ def verify_cycle(root, index, report, args):
         raise ValueError(f"cycle {index} has incomplete workload evidence")
     attempts = set()
     for number, lane in enumerate(lanes):
-        expected_size = per_lane_size(index, number)
-        expected_digest = hashlib.sha256(payload(args.seed, index, number)).hexdigest()
+        data = payload(args.seed, index, number)
+        expected_size = len(data)
+        expected_digest = hashlib.sha256(data).hexdigest()
         calls = lane["latency_samples"]
         if (type(lane["lane"]) is not int or lane["lane"] != number or lane["size"] != expected_size or
                 lane["sha256"] != expected_digest or
@@ -167,8 +190,7 @@ def verify_cycle(root, index, report, args):
             if path.stat().st_size != expected_size or file_hash(path) != expected_digest:
                 raise ValueError(f"retained payload disagrees with cycle {index} lane {number}: {path}")
         manifest = record_path(root, str(archive.with_name(archive.name + ".manifest").relative_to(root)))
-        if file_hash(manifest) != lane["manifest_sha256"]:
-            raise ValueError(f"retained manifest disagrees with cycle {index} lane {number}: {manifest}")
+        verify_manifest(manifest, archive, attempt, number, lane, data)
     if len(attempts) != 1:
         raise ValueError(f"cycle {index} mixes independent attempts")
 
