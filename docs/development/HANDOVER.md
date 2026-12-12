@@ -32,3 +32,7 @@ cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_clu
 ## 已完成的 900 秒 AT‑030 隔离试验
 
 node94 的运行根为 `/var/tmp/cv-endurance-900.9HcAIpIu`。驱动按 `duration_complete` 退出，`report/sessions` 和 `summary.json` 已核对。独立复验读回 298 轮并生成相同汇总。试验时用源码归档部署，没有仓库元数据。结果文件记录了原始活动清单及与 `011d26f` 核对一致的源码摘要。历史试验保留在原目录，正式 168 小时验收另用验收环境启动新活动。[证据](evidence/node94-endurance-900s-20261213.json)
+
+## 当前签名链路与安装包检查点
+
+`7afd6e6` 的 S3 回归使用 node94 的 `/var/tmp/cv-s3-current.Fo8RhSxN`，隔离目录保存验收及六对象读回日志。开发包在 `/var/tmp/cv-release-7afd6e6.5uiWFyR8` 验证，测试使用独立临时安装根。[S3 证据](evidence/node94-s3-current-regression-20261213.json) · [开发包证据](evidence/node94-worker-release-7afd6e6-20261213.json)

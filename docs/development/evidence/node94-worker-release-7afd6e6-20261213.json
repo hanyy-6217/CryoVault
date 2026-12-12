@@ -1,0 +1,21 @@
+{
+  "abi_report_sha256": "fe885768ddae54c05f16c623dceaf3ab14219d0531f794bf10e0c7d2cf83db39",
+  "manifest_sha256": "5e2a30b4f673be6c0be9fefa9d5817dddc95d84e3cf91cd4136f87bfb25ffce5",
+  "native_ctest_passed": 2,
+  "node94_checks": [
+    "manifest digest",
+    "ABI report byte equality",
+    "private install and rollback",
+    "process interruption and durable retry"
+  ],
+  "node94_run_directory": "/var/tmp/cv-release-7afd6e6.5uiWFyR8",
+  "source_build_directory": "/var/tmp/cv-release-current.VSpl1Qcz",
+  "source_commit": "7afd6e6291b15595e39cb1846d5e8212809196db",
+  "toolchain": {
+    "cmake": "cmake version 3.31.8",
+    "cxx": "c++ (GCC) 11.5.0 20240719 (Red Hat 11.5.0-17)",
+    "go": "go version go1.24.6 linux/amd64",
+    "grpc++": "1.46.7",
+    "protobuf": "libprotoc 3.14.0"
+  }
+}

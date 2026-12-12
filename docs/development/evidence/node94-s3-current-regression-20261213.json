@@ -1,0 +1,33 @@
+{
+  "fdb_version": "7.4.8",
+  "media_backend": "simulated directory",
+  "node": "node94",
+  "run_directory": "/var/tmp/cv-s3-current.Fo8RhSxN",
+  "signed_mixed_corpus": {
+    "archive_events": 6,
+    "cold_refusals": 6,
+    "corpus_id": "e6ddad077528b5c0a023ae68b0ca44ca3e0aec84ed5162a7aee86d293a4f20a6",
+    "object_sizes": [
+      4096,
+      1048576,
+      2097152,
+      4194304,
+      8388608,
+      211
+    ],
+    "ordered_readback_sha256": "e34163fa02447fadb83015a8c615e0827a2dc93ca026024892870f7081fca3d0",
+    "retained_identities": 6,
+    "status": "synthetic_corpus_bytes_verified",
+    "verified_bytes": 15732947,
+    "verified_objects": 6
+  },
+  "signed_single_object": {
+    "recalled_bytes": 8388608,
+    "sha256": "7a0748fc6b8a5b2a8f1d54676a8d4f63e875ac990d5a1979fe2ca684514a2649"
+  },
+  "source_commit": "7afd6e6291b15595e39cb1846d5e8212809196db",
+  "source_sha256": {
+    "tests/poc_s3/acceptance.py": "1b9d0257da39a567e49bb1b4c5d3f2b5e19badbb9d911e623db6f9d6e4c29ecd",
+    "tests/poc_s3/at007_s3_smoke.py": "270cae5e47c281cc3ea210a1e13c7788228609b7468f1e74dafa8c201a86d39a"
+  }
+}

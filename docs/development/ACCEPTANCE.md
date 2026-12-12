@@ -367,3 +367,6 @@
 - **node94 真机写入准入复查。** 2026‑12‑13 01:26（UTC+8）两路 LTO‑9 均报告 `23h` 和 5% 相对湿度。驱动空载且无保留，`RC0018L9` 仍在库位 7。本轮只读核对环境、驱动保留与卷位。[复测证据](evidence/node94-drive-environment-1726-20261213.json)
 
 - **CV‑005 / CR4‑006 驱动健康指标。** 开发机 15 项硬件解析与诊断测试通过。node94 对同一 WWID 的两路设备独立导出指标，两路各有 64 个 TapeAlert 标记，`23h` 均为 1，deck 温度 37 °C、相对湿度 5%。错误 WWID 退出非零且输出文件为空。实际操作只读取日志页。[实测证据](evidence/node94-tape-health-metrics-20261213.json) · [采集说明](worker-operations.md#磁带驱动健康监控)
+
+- **S3 签名链路及 AT‑007 小样复验。** 从 `7afd6e6` 在开发机及 node94 运行 `tests.poc_s3.acceptance` 和 `tests.poc_s3.at007_s3_smoke`。签名单对象上传、冷态拒读及召回通过。六个合成对象全部归档，清除缓存并重启网关后逐对象召回，核对共 15,732,947 字节和六个逻辑身份，两机得到相同的有序读回摘要。存储使用隔离 FDB 与目录模拟介质，1 TB 真带验收仍待执行。[node94 证据](evidence/node94-s3-current-regression-20261213.json)
+- **CV‑002 / AT‑029 当前开发包。** `7afd6e6` 在 Rocky Linux 9 构建通过两项 CTest。node94 比对 ABI 报告逐字节相同，并通过私有根安装切换、回滚、重命名中断与补同步。未启动实际设备指令。[构建及验证记录](evidence/node94-worker-release-7afd6e6-20261213.json)
