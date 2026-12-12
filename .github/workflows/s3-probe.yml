@@ -8,6 +8,8 @@ on:
       - 'tests/poc_s3/**'
       - 'tests/poc4/**'
       - 'tests/poc_recovery/**'
+      - 'tests/poc_versions/**'
+      - 'tests/poc5/**'
       - '.github/workflows/s3-probe.yml'
   pull_request:
     paths:
@@ -15,6 +17,8 @@ on:
       - 'tests/poc_s3/**'
       - 'tests/poc4/**'
       - 'tests/poc_recovery/**'
+      - 'tests/poc_versions/**'
+      - 'tests/poc5/**'
       - '.github/workflows/s3-probe.yml'
 
 permissions:
@@ -59,3 +63,13 @@ jobs:
           python -u -m tests.poc4.fault_probe "$dir"
           python -u -m tests.poc4.lifecycle_probe "$dir"
           python -u -m tests.poc4.fdb_probe "$dir" --races-only
+      - name: Version deletion and disaster recovery proofs
+        run: |
+          dir="$RUNNER_TEMP/cryovault-fdb"
+          export LD_LIBRARY_PATH="$dir"
+          python -u -m tests.poc_versions.s3_version_probe "$dir"
+          python -u -m tests.poc_versions.fdb_reference_probe "$dir"
+          python -u -m tests.poc_recovery.replay_probe
+          python -u -m tests.poc_recovery.fdb_watermark_probe "$dir"
+          python -u -m tests.poc_recovery.disaster_probe "$dir"
+          python -u -m tests.poc5.replica_probe "$dir"

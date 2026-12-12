@@ -341,8 +341,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def gateway(flow, credentials):
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+def gateway(flow, credentials, handler=Handler):
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         server.expected_host = f"127.0.0.1:{server.server_port}"
         server.url = f"http://{server.expected_host}"
         server.flow = flow

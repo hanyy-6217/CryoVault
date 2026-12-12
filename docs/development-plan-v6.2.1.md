@@ -9,13 +9,13 @@
 | 模块 | 边界与设计交付 | 冻结前需对齐的依赖 |
 | --- | --- | --- |
 | 数据库与对象元数据 | **DB-LLD**。PostgreSQL 控制面 ER、DDL 和迁移，FDB 对象版本、Bundle/Attempt、物理索引、任务队列、Volume Guard、有效引用与灾备事件事务。 | 与 S3、归档、Reclaim、DR 联审权威状态与事务边界。POC-4 验证提交和并发屏障，POC-3 校准生产配置。 |
-| 控制面与调度 | **SCHED-LLD**，结合 DB-LLD 的控制面章节。Go 编排、etcd 协调、Patroni 严格同步、Job/Task/Attempt、设备分配、优先级、防饥饿和磁带驻留。 | DB-LLD 的队列和状态机，HAL-LLD 的设备所有权与接管契约，Staging 配额和容量预留。 |
+| 控制面与调度 | **[SCHED-LLD](scheduling-lld.md)**，结合 DB-LLD 的控制面章节。Go 编排、etcd 协调、Patroni 严格同步、Job/Task/Attempt、设备分配、优先级、防饥饿和磁带驻留。 | DB-LLD 的队列和状态机，HAL-LLD 的设备所有权与接管契约，Staging 配额和容量预留。 |
 | 磁带与机械臂 | **[HAL-LLD](hal-lld.md)**。独立 C++ Changer Worker / Tape Worker、SCSI-3 PR、无 PR 时静态绑定与人工接管、TapeAlert、LTFS 安全停止及格式化结果未知处理。 | SCHED-LLD 的任务与设备所有权，DB-LLD 的 Volume Guard，DR-LLD 的卷身份与代次；POC-1/2 验证实际设备行为。 |
 | S3 网关与共享 Staging | **[S3-LLD](s3-lld-upload-recall.md)**，与调度、回收共同评审 Staging 专章。协议兼容、版本化删除与可见性、上传与召回缓存、配额隔离、容量预留及水位控制。 | DB-LLD 的逻辑版本和有效引用；归档提交、首份落盘与完整保护的状态边界；与 Reclaim-LLD 对齐物理回收资格。 |
 | 归档、召回与多副本 | **DB-LLD / SCHED-LLD** 联合交付数据路径章节。Bundle 发布、`q_arc`/`q_rep`、跨带 Bundle 与 Replica 关系、召回及 1 对 N 复制。 | CR4-001 的提交和重试契约、HAL 持久化信号、Staging 以及控制面调度。POC-5 验证单驱动器分段和跨节点流式复制。 |
 | Reclaim 与卷格式化 | **Reclaim-LLD / HAL-LLD**。引用判定、副本位置切换、Volume Guard、卷代次变化与结果未知后的补提交、受控重试或隔离。 | CR4-001 的发布与索引归属、CR4-002 的有效引用、CR4-003 的迁移与格式化事件，加上 CR4-006 的格式化分支。 |
 | 灾备与离线救援 | **DR-LLD**。异地事件持久化、Checkpoint + Event Replay、Manifest 与卷身份对账、全损 RPO、全局只读解除。 | DB-LLD 的权威事务与事件，S3/Reclaim 的淘汰和位置变更语义，HAL-LLD 的卷身份和代次。QA-PLAN 负责恢复验收。 |
-| 安全、运维、交付与验收 | **SEC-LLD / OPS-LLD / DELIVERY-DOC / QA-PLAN**。访问控制与审计、监控、部署与回滚、兼容测试、故障注入和系统验收。 | 从首轮 P0 联审同步定义证据；生产拓扑与硬件配置采用 POC-3，端到端验收采用已评审的模块契约。 |
+| 安全、运维、交付与验收 | **SEC-LLD / OPS-LLD / DELIVERY-DOC / [QA-PLAN](qa-plan-v6.2.1.md)**。访问控制与审计、监控、部署与回滚、兼容测试、故障注入和系统验收。 | 从首轮 P0 联审同步定义证据；生产拓扑与硬件配置采用 POC-3，端到端验收采用已评审的模块契约。 |
 
 ## 2. 三个 P0 的交付安排
 
@@ -62,7 +62,18 @@
 - **POC-1 / POC-2。** 有目标设备和专用介质时，开展 PR/Fencing、LTFS 持久化与脏卷恢复验证，为 HAL-LLD 和格式化结果未知分支提供证据。
 - **POC-3。** 并行准备三节点容灾环境与真实 KV 负载。完整集群单节点容灾按 CR4-004 验证，容量压测在计入版本、物理索引、队列与事件的 KV 模型明确后开展。完成 CR4-005 后再冻结生产硬件配置。
 - **POC-5。** 在 HAL 的读写边界、Staging 分段与配额、Replica 位置模型明确后，验证单驱动器分段、跨节点流式复制和端到端校验。
-- **CR4-006。** HAL、DB、调度与灾备 LLD 各自维护继承项映射。在相关 P0 联审时核对共用契约，并在各 LLD 交付时逐项确认其余继承项。
+- **CR4-006。** 按下表核对设计继承范围。共用契约随 P0 联审确认，各模块保留其专项实测条件。
+
+| 继承项 | 评审入口 |
+| --- | --- |
+| 无 PR 静态绑定与人工接管 | [HAL 所有权与命令结果](hal-lld.md#所有权与命令结果) |
+| Staging 配额、预约与水位 | [调度容量预约](scheduling-lld.md#staging-预约与单驱动复制) |
+| 优先级、防饥饿与卷驻留 | [调度顺序](scheduling-lld.md#顺序驻留及防饥饿) |
+| `q_arc`、跨带 Bundle 与 Replica | [调度任务与队列](scheduling-lld.md#任务与队列) |
+| 格式化结果未知的补提交、重试、隔离 | [HAL 持久化与结果未知](hal-lld.md#ltfs-持久化与结果未知) |
+| 带内 Manifest、离线救援与全损恢复 | [灾备核验与解禁](cr4-003-recovery-lld.md#3-只读核验与解禁)及下游 QA-PLAN |
+| TapeAlert 与 LTFS 安全停止 | [HAL 所有权与命令结果](hal-lld.md#所有权与命令结果) |
+| 既有原则继续适用 | [终审差异台账](architecture-review-v6.2.1.md)，联审逐项确认未明确废弃的设计原则 |
 
 ### 后续实施的依赖顺序
 

@@ -25,7 +25,7 @@ VOLUMES = 16
 
 
 @contextmanager
-def local_cluster(release, *, with_process=False):
+def local_cluster(release, *, with_process=False, storage_engine="memory"):
     with tempfile.TemporaryDirectory(prefix="cryovault-fdb-") as run:
         path = Path(run)
         with socket.socket() as reservation:
@@ -46,7 +46,7 @@ def local_cluster(release, *, with_process=False):
         try:
             subprocess.run(
                 [str(release / "fdbcli.x86_64"), "-C", str(config),
-                 "--exec", "configure new single memory"],
+                 "--exec", f"configure new single {storage_engine}"],
                 check=True, timeout=25,
             )
             db = fdb.open(str(config))

@@ -36,4 +36,11 @@ S3 事务登记逻辑状态，Staging GC 和 Reclaim 由 DB 层读取同一权�
 | 同键覆盖、归档发布、删除和 GC 强制交换提交顺序 | 当前 head 不回退；迟到发布不恢复已淘汰版本；已有读任务受占用保护；GC 和 Reclaim 对相同证据得出一致的有效引用结果。 |
 | 淘汰或 GC 提交成功后丢响应，再重放 | 通过稳定 ID 确认原结果；墓碑、计量和删除副作用各只有一次，未知状态不领取许可。 |
 
-评审前补齐所选 S3 API 的错误码矩阵、生命周期可用范围、事务编码及 DR 重放事件字段。验收须使用隔离数据和模拟介质核对安全不变量，正式实现仍受 CR4-002 门禁约束。
+| PoC 协议分支 | 对外行为 |
+| --- | --- |
+| 当前为 Delete Marker 的无版本 GET | `404 NoSuchKey`，包含 `x-amz-delete-marker: true`。 |
+| GET 明确指定 Delete Marker 的版本 ID | `405 MethodNotAllowed`，包含标记和修改时间响应头。 |
+| GET 查找不到指定数据版本 | `404 NoSuchVersion`。 |
+| 受保留或 legal hold 保护的指定版本永久删除 | `403 AccessDenied`，原版本与数据引用保留。 |
+
+以上为版本启用时的 PoC 验收范围。[S3 Delete Marker 协议](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeleteMarker.html)。生命周期策略规则、生产事务编码及 DR 重放事件字段随模块联审冻结。[实测记录](acceptance-progress.md#删除与灾备的专项验证)
