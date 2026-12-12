@@ -100,5 +100,29 @@
     "source_commit": "f42efc8cbcc89967ab58fd6bfa71fdcb1bb1f1f3",
     "run_directory": "/var/tmp/cv-restore-background-baseline.2zH3tHo6",
     "outcome": "original process exit 71; five signed HEAD requests still reported ongoing; GET rejected; zero dispatch"
+  },
+  "multipart_smoke": {
+    "started_at_utc": "2026-12-12T20:01:46Z",
+    "finished_at_utc": "2026-12-12T20:02:10Z",
+    "exit_code": 0,
+    "command": "python3.11 -u -m tests.poc_s3.at007_multipart_smoke /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb",
+    "log_sha256": "d0241380c3db184ead4f277448e375739b0978a8ccec1caa28c1be770b089999",
+    "report": {
+      "archive_events": 3,
+      "corpus_id": "acdf18f497aeb6698705ac43bfe24b685ee8d52db1d027f9919a76ce438aadb5",
+      "io_timeout_seconds": 120,
+      "multipart_objects": 1,
+      "object_sizes": [
+        4096,
+        1048576,
+        67109075
+      ],
+      "ordered_readback_sha256": "374408b19c6538a90d40a421ab986caa84ff3c5f123bb7a9548abf3be12d8e0b",
+      "peak_rss_kib": 140812,
+      "rss_limit_kib": 262144,
+      "status": "synthetic_corpus_bytes_verified",
+      "verified_bytes": 68161747,
+      "verified_objects": 3
+    }
   }
 }

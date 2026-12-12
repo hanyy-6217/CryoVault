@@ -55,4 +55,4 @@ node94 的 `/var/tmp/cv-restore-process-recovery.i5PRQdo3` 保存进程退出与
 
 使用真实本地预算账本时，接续前以召回任务 ID、预期大小和 SHA‑256 校验该预约的持久收据。未写入的有效预约可读取原归档源；结果未知或收据校验失败则保留计费和证据。node94 的 `/var/tmp/cv-recall-ledger-recovery.jEKkhfJ3` 保留六轮日志和签名压力复验。[账本重启证据](evidence/node94-recall-ledger-recovery-f73f611-20261213.json)
 
-隔离网关用 `gateway(..., recover_pending=True)` 启用周期性恢复。按已绑定的本地卷、逻辑对象、归档 Attempt 和原预约复核后派工。早期未写入队列的记录仍沿用签名重试和原对账规则。node94 的 `/var/tmp/cv-restore-background.BBn1Te5Z` 保留五轮结果、签名压力和原生提交未知日志。[后台接续证据](evidence/node94-restore-background-b0193c6-20261213.json)
+隔离网关用 `gateway(..., recover_pending=True)` 启用周期性恢复。夹具绑定本地卷后，以 `flow.restore_gate.set()` 表示读取路径就绪，再按逻辑对象、归档 Attempt 和原预约复核后派工。早期未写入队列的记录仍沿用签名重试和原对账规则。node94 的 `/var/tmp/cv-restore-background.BBn1Te5Z` 保留五轮结果、签名压力、原生提交未知和三对象归档及读回日志。[后台接续证据](evidence/node94-restore-background-b0193c6-20261213.json)
