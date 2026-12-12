@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import sys
 import tempfile
 import time
 from unittest.mock import patch
@@ -25,6 +26,8 @@ from tests.poc_s3.s3_flow import (BUCKET, MAX_DATA, Flow, Handler, S3Error, enco
 
 MIN_PART = 5 * 1024 * 1024
 MAX_PARTS = 16
+PART_DB_ATTEMPTS = 4
+RETRYABLE_PART_ERRORS = {1007, 1020, 1021, 1031}
 
 
 def etag(data):
@@ -57,27 +60,52 @@ class Multipart(Flow):
         size = len(data)
         part = self.key("part", upload, number)
         total_key = self.key("part-bytes", upload)
-        snapshot = self.transaction()
-        self.open_upload(snapshot, name, upload)
-        previous = snapshot[part].value
+        previous = self.read_part_snapshot(name, upload, part, total_key, size)
         if previous:
             prior_id, prior_size, prior_etag, prior_digest = tuples.unpack(previous)
             if (prior_size, prior_etag, prior_digest) == (size, digest, strong):
                 self.checked_bytes(self.parts / prior_id, {"size": prior_size, "sha256": prior_digest})
                 return digest
-        self.updated_part_total(snapshot, total_key, previous, size)
 
         file_id = secrets.token_hex(16)
         save_exclusive(self.parts / file_id, data, durable=True)
+        candidate = tuples.pack((file_id, size, digest, strong))
+        for attempt in range(PART_DB_ATTEMPTS):
+            try:
+                self.commit_part(name, upload, part, total_key, previous, candidate, size)
+                return digest
+            except fdb.FDBError as error:
+                if error.code not in RETRYABLE_PART_ERRORS or attempt == PART_DB_ATTEMPTS - 1:
+                    raise
+                print(f"Retrying multipart part commit after FDB {error.code}", file=sys.stderr)
+
+    def read_part_snapshot(self, name, upload, part, total_key, size):
+        for attempt in range(PART_DB_ATTEMPTS):
+            try:
+                tr = self.transaction()
+                self.open_upload(tr, name, upload)
+                previous = tr[part].value
+                self.updated_part_total(tr, total_key, previous, size)
+                return previous
+            except fdb.FDBError as error:
+                if error.code not in RETRYABLE_PART_ERRORS or attempt == PART_DB_ATTEMPTS - 1:
+                    raise
+                print(f"Retrying multipart part snapshot after FDB {error.code}", file=sys.stderr)
+
+    def commit_part(self, name, upload, part, total_key, previous, candidate, size):
         tr = self.transaction()
         self.open_upload(tr, name, upload)
-        if tr[part].value != previous:
+        current = tr[part].value
+        if current == candidate:
+            # A previous commit had an unknown outcome. Its exact file is
+            # already recorded and accounted for in the same transaction.
+            return
+        if current != previous:
             raise S3Error(409, "OperationAborted")
         total = self.updated_part_total(tr, total_key, previous, size)
-        tr[part] = tuples.pack((file_id, size, digest, strong))
+        tr[part] = candidate
         tr[total_key] = tuples.pack((total,))
         tr.commit().wait()
-        return digest
 
     def updated_part_total(self, tr, total_key, previous, size):
         total, = tuples.unpack(tr[total_key].value or tuples.pack((0,)))
@@ -385,6 +413,26 @@ def exercise(db, root):
             part_response = s3.upload_part(**slow, UploadId=slow_upload, PartNumber=1, Body=b"slow")
         assert part_response["ETag"] == '"' + etag(b"slow") + '"'
         s3.abort_multipart_upload(**slow, UploadId=slow_upload)
+
+        recovering = {"Bucket": BUCKET, "Key": "test/part-durable-retry"}
+        recover_upload = s3.create_multipart_upload(**recovering)["UploadId"]
+        submit = flow.commit_part
+        injected = [1007, 1021]
+
+        def retry_part(*args):
+            if injected:
+                code = injected.pop(0)
+                if code == 1021:
+                    submit(*args)
+                raise fdb.FDBError(code)
+            submit(*args)
+
+        old_files = set(flow.parts.iterdir())
+        with patch.object(flow, "commit_part", side_effect=retry_part) as attempts:
+            result = s3.upload_part(**recovering, UploadId=recover_upload, PartNumber=1, Body=b"retry")
+        assert result["ETag"] == '"' + etag(b"retry") + '"' and attempts.call_count == 3
+        assert len(set(flow.parts.iterdir()) - old_files) == 1
+        assert flow.database[flow.key("part-bytes", recover_upload)] == tuples.pack((5,))
 
         changing = {"Bucket": BUCKET, "Key": "test/part-replaced-during-assembly"}
         upload_id = s3.create_multipart_upload(**changing)["UploadId"]
