@@ -3,6 +3,8 @@
 
 import argparse
 import contextlib
+import ctypes
+import errno
 import fcntl
 import hashlib
 import json
@@ -23,6 +25,8 @@ BINARIES = ("cryovaultctl", "cryo-tape-worker", "cryo-changer-worker")
 ROOT_MARKER = "cryovault-development-worker-install-v1\n"
 DIGEST = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
+AT_FDCWD = -100
+RENAME_NOREPLACE = 1
 
 
 def require(condition, message):
@@ -48,6 +52,34 @@ def sync_path(path):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def sync_bundle(bundle):
+    for binary in BINARIES:
+        sync_path(bundle / "bin" / binary)
+    sync_path(bundle / "manifest.json")
+    sync_path(bundle / "bin")
+    sync_path(bundle)
+
+
+def rename_new(source, destination):
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:
+        rename = libc.renameat2
+    except AttributeError:
+        raise OSError(errno.ENOSYS, "atomic bundle publication requires renameat2") from None
+    rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    rename.restype = ctypes.c_int
+    if rename(AT_FDCWD, os.fsencode(source), AT_FDCWD, os.fsencode(destination), RENAME_NOREPLACE):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), destination)
+
+
+def publish_bundle(bundle, destination):
+    sync_bundle(bundle)
+    rename_new(bundle, destination)
+    sync_path(destination.parent)
+    sync_path(bundle.parent)
 
 
 def load_manifest(bundle):
@@ -233,11 +265,7 @@ def build_bundle(output_dir, ref, image):
                            check=True)
         else:
             compile_snapshot(source, work / "cmake", bundle, commit, epoch, "native-linux")
-        # Claim the caller's destination exclusively instead of replacing an
-        # empty directory that another process may have created during build.
-        output_dir.mkdir(mode=0o700)
-        os.rename(bundle / "bin", output_dir / "bin")
-        os.rename(bundle / "manifest.json", output_dir / "manifest.json")
+        publish_bundle(bundle, output_dir)
 
 
 def initialize(root):
@@ -282,11 +310,7 @@ def stage(root, bundle):
             candidate = Path(name) / "bundle"
             shutil.copytree(bundle, candidate, symlinks=True)
             require(preflight(candidate) == release_id, "copied bundle differs from preflight ID")
-            for binary in BINARIES:
-                sync_path(candidate / "bin" / binary)
-            sync_path(candidate / "manifest.json")
-            sync_path(candidate / "bin")
-            sync_path(candidate)
+            sync_bundle(candidate)
             ensure_new(destination)
             os.rename(candidate, destination)
             sync_path(releases)

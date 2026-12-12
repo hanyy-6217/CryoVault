@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Exercise atomic release output with an interrupted build and a racing creator."""
+
+import errno
+from hashlib import sha256
+from importlib.util import module_from_spec, spec_from_file_location
+import json
+import os
+from pathlib import Path
+import platform
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+SPEC = spec_from_file_location("worker_dist", Path(__file__).with_name("worker-dist.py"))
+DIST = module_from_spec(SPEC)
+SPEC.loader.exec_module(DIST)
+
+
+def fixture(bundle):
+    binaries = bundle / "bin"
+    binaries.mkdir(parents=True)
+    files = {}
+    for binary in DIST.BINARIES:
+        data = binary.encode()
+        path = binaries / binary
+        path.write_bytes(data)
+        path.chmod(0o700)
+        files[binary] = sha256(data).hexdigest()
+    manifest = {"schema": 1, "source_commit": "a" * 40, "linux_machine": platform.machine(), "binaries": files}
+    (bundle / "manifest.json").write_text(json.dumps(manifest))
+
+
+class BuildPublicationTests(unittest.TestCase):
+    def test_no_consumer_sees_an_incomplete_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            built = root / "built"
+            rename = DIST.rename_new
+            synchronized = []
+            sync = DIST.sync_path
+
+            def sync_and_record(path):
+                sync(path)
+                synchronized.append(path)
+
+            def observe(source, destination):
+                self.assertFalse(destination.exists())
+                self.assertEqual(set(synchronized), {source, source / "manifest.json", source / "bin",
+                                                      *(source / "bin" / binary for binary in DIST.BINARIES)})
+                before = source.stat()
+                expected = DIST.load_manifest(source)
+                rename(source, destination)
+                self.assertTrue(os.path.samestat(before, destination.stat()))
+                self.assertEqual(DIST.load_manifest(destination), expected)
+
+            def compile_fixture(_source, _build, bundle, *_metadata):
+                fixture(bundle)
+
+            with patch.object(DIST, "compile_snapshot", side_effect=compile_fixture), \
+                    patch.object(DIST, "rename_new", side_effect=observe) as called, \
+                    patch.object(DIST, "sync_path", side_effect=sync_and_record):
+                DIST.build_bundle(built, "HEAD", None)
+            called.assert_called_once()
+            self.assertEqual(synchronized[-2], root)
+            self.assertEqual(synchronized[-1].parent, root)
+            self.assertTrue(built.is_dir())
+
+    def test_late_empty_destination_keeps_its_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate, destination = root / "bundle", root / "output"
+            fixture(candidate)
+            release_id = DIST.load_manifest(candidate)
+            rename = DIST.rename_new
+
+            def arrive_first(source, target):
+                target.mkdir(mode=0o700)
+                identity = target.stat()
+                try:
+                    rename(source, target)
+                finally:
+                    self.assertTrue(os.path.samestat(identity, target.stat()))
+                    self.assertEqual(list(target.iterdir()), [])
+
+            with patch.object(DIST, "rename_new", side_effect=arrive_first):
+                with self.assertRaises(OSError) as failure:
+                    DIST.publish_bundle(candidate, destination)
+            self.assertEqual(failure.exception.errno, errno.EEXIST)
+            self.assertEqual(DIST.load_manifest(candidate), release_id)
+
+    def test_process_exit_at_publication_leaves_no_output_or_a_whole_bundle(self):
+        for published in (False, True):
+            with self.subTest(published=published), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                candidate, destination = root / "bundle", root / "output"
+                fixture(candidate)
+                expected = DIST.load_manifest(candidate)
+                rename = DIST.rename_new
+                pid = os.fork()
+                if not pid:
+                    def interrupted(source, target):
+                        if published:
+                            rename(source, target)
+                        os._exit(91)
+
+                    DIST.rename_new = interrupted
+                    try:
+                        DIST.publish_bundle(candidate, destination)
+                    finally:
+                        os._exit(92)
+                _, status = os.waitpid(pid, 0)
+                self.assertEqual(os.waitstatus_to_exitcode(status), 91)
+                if published:
+                    self.assertEqual(DIST.load_manifest(destination), expected)
+                    self.assertFalse(candidate.exists())
+                else:
+                    self.assertFalse(destination.exists())
+                    self.assertEqual(DIST.load_manifest(candidate), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()
