@@ -84,8 +84,16 @@ func TestCleaningRequiresStockEmptyDriveAndFreshReconciliation(t *testing.T) {
 		t.Fatal("loaded cleaner released claimed resources")
 	}
 	inventory[drive] = scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthReady}
+	otherDrive := resource(scheduler.Drive, "d2")
+	originalOtherDrive := inventory[otherDrive]
+	inventory[otherDrive] = scheduler.ResourceState{Available: true, ResidentVolume: "cleaner"}
 	a.UpdateInventory(a.BeginInventoryObservation(), 7, inventory)
-	if try(7, ordinary) == nil {
+	if try(7, ordinary) != nil {
+		t.Fatal("cleaner still loaded in another drive released the cleaning resources")
+	}
+	inventory[otherDrive] = originalOtherDrive
+	a.UpdateInventory(a.BeginInventoryObservation(), 8, inventory)
+	if try(8, ordinary) == nil {
 		t.Fatal("verified empty drive with retired cleaner should accept work")
 	}
 }

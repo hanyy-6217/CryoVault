@@ -208,7 +208,7 @@ func observedSwitch(drive Resource, claim *Claim, inventory map[Resource]Resourc
 			if location.Kind != Drive || state.ResidentVolume != resource.ID {
 				continue
 			}
-			if located || !state.Available {
+			if claim.cleaningUses != 0 || located || !state.Available {
 				return false
 			}
 			located = true

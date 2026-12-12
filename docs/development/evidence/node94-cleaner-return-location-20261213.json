@@ -1,0 +1,40 @@
+{
+  "baseline": "c2ee060092bbf9aca97cc7efe08104f7a00bd64a",
+  "scope": [
+    "CV-013",
+    "AT-020"
+  ],
+  "environment": {
+    "host": "node94",
+    "architecture": "x86_64",
+    "observed_utc": "2026-12-12T18:20:22Z",
+    "run_dir": "/home/.cv-cleaner-guard.5zrBmD67",
+    "device_model": "in-process scheduler inventory fixture"
+  },
+  "build": {
+    "command": "go test -race -c -o scheduler.test ./internal/scheduler",
+    "go_version": "go1.24.6 linux/amd64",
+    "binary_sha256": "78b8b52fe5e00eb27225ffbf8484bab3fcf97ccbec05576ccf90d3d71211e4b0",
+    "source_sha256": {
+      "internal/scheduler/allocator.go": "2ee370c4ea36a6496c8f7211610e3a4c9d4aed4fdf45773d56be450da8873e3a",
+      "internal/scheduler/tape_health_test.go": "7f365f2a061c1ffc09a04f7d384b889f49ac4318e0386397e7ab52826acad3ca"
+    }
+  },
+  "before_fix": {
+    "command": "go test ./internal/scheduler -run '^TestCleaningRequiresStockEmptyDriveAndFreshReconciliation$' -count=1",
+    "exit_code": 1,
+    "failure": "cleaner still loaded in another drive released the cleaning resources"
+  },
+  "after_fix": {
+    "command": "./scheduler.test -test.count=40 -test.v",
+    "exit_code": 0,
+    "top_level_passes": 560,
+    "log": "results.log",
+    "log_sha256": "4bef5f8c01c4fbbd4e5b433dd81cdfbe03e041a9222ad3da5485ce25a2c0dd45",
+    "assertions": [
+      "Reject dispatch while the used cleaner is observed in a different drive.",
+      "Accept dispatch after a fresh observation reconciles the cleaner outside all drives."
+    ]
+  },
+  "physical_cleaning_executed": false
+}
