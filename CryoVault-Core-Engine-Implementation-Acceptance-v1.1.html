@@ -1,0 +1,2544 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CryoVault 核心引擎研发实施与验收规范 v1.1</title><style>*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;font:15px/1.8 system-ui,-apple-system,"Microsoft YaHei","PingFang SC",sans-serif;color:#243448;background:#f3f6fa}a{color:#155d96}aside{position:fixed;inset:0 auto 0 0;width:282px;background:#132639;color:#e8eef6;overflow:auto;padding:28px 18px}aside .brand{font-size:23px;font-weight:750;letter-spacing:.04em}aside .sub{font-size:12px;color:#a8bfd1;margin-bottom:22px}nav a{display:block;color:#d1deea;text-decoration:none;font-size:13px;line-height:1.6;padding:7px 9px;border-left:2px solid transparent}nav a:hover,nav a.active{color:white;background:#27445e;border-color:#73b9e5}main{max-width:1350px;margin-left:282px;padding:40px 56px 60px}header{background:#fff;border:1px solid #d7e2eb;border-top:5px solid #19628d;padding:30px 34px;margin-bottom:22px;border-radius:8px}header .eyebrow{font-size:12px;color:#376784;letter-spacing:.12em;font-weight:700}h1{font-size:32px;line-height:1.4;letter-spacing:-.02em;margin:10px 0}header p{color:#52667a;margin:0}.actions{margin-top:16px;display:flex;gap:10px}button{font:inherit;font-size:13px;cursor:pointer;border:1px solid #a8c1d5;border-radius:5px;padding:6px 12px;background:white;color:#24516f}article{background:white;border:1px solid #d7e2eb;border-radius:8px;padding:26px 34px}h2{margin:48px 0 18px;padding-bottom:8px;border-bottom:2px solid #dbe5ed;color:#173b58;font-size:24px;line-height:1.4}h3{margin-top:30px;color:#234c68;font-size:18px;line-height:1.5}p{margin:12px 0}blockquote{margin:18px 0;padding:12px 18px;background:#eef5fa;border-left:4px solid #377ba5;color:#3b5366}blockquote p{margin:0}li{margin:5px 0}strong{color:#183d58}code{font-family:Consolas,"SFMono-Regular",monospace;font-size:.9em;background:#eef3f8;padding:2px 4px;border-radius:3px;overflow-wrap:anywhere}pre{background:#15283a;color:#e4edf7;border-radius:7px;padding:18px;overflow:auto;line-height:1.65;tab-size:4}pre code{background:none;color:inherit;padding:0;font-size:12.5px;overflow-wrap:normal}.table-wrap{overflow-x:auto;margin:15px 0 22px}table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.65}th{background:#214d6b;color:white;text-align:left;font-weight:600}td,th{padding:10px 12px;border:1px solid #d7e2eb;vertical-align:top;min-width:75px}tr:nth-child(even) td{background:#f4f8fb}figure{margin:22px 0;border:1px solid #d7e2eb;padding:18px;border-radius:7px}figcaption{font-weight:650;color:#214d6b;margin-bottom:15px}.diagram{text-align:center;max-width:780px;margin:auto}.layer{border:1px solid #9fb5c6;border-radius:6px;padding:12px;background:#f4f8fb}.layer.core{background:#eaf3fa;border-color:#6e9cbc}.layer.worker{background:#eff2fa;border-color:#a6b1cf}.modules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:8px}.modules span{background:#fff;border:1px solid #b3c9d8;border-radius:4px;padding:8px;font-size:13px}.storage span{background:#edf7f3;border-color:#a2c5b6}.connector{font-size:13px;color:#59768b;padding:5px}footer{font-size:12px;color:#60768a;text-align:center;padding:25px 0} @media(max-width:900px){aside{position:static;width:auto;padding:18px}nav{display:grid;grid-template-columns:repeat(2,1fr)}main{margin:0;padding:16px}article,header{padding:20px}h1{font-size:25px}h2{font-size:21px}}@media(max-width:480px){.modules{grid-template-columns:1fr}nav{grid-template-columns:1fr}article{padding:13px}main{padding:8px}}@media print{aside,.actions{display:none}body{background:white;font-size:11pt}main{margin:0;padding:0;max-width:none}header,article{border:none;padding:0}h2,h3{break-after:avoid}table{font-size:9pt}tr{break-inside:avoid}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f7;color:#122638}figure{break-inside:avoid}th{-webkit-print-color-adjust:exact;print-color-adjust:exact}a{color:inherit}}</style></head><body><aside><div class="brand">CryoVault</div><div class="sub">ENGINEERING SPECIFICATION · v1.1</div><nav aria-label="文档目录"><a href="#section-2">1. 总体目标与范围</a><a href="#section-5">2. 总体架构与部署</a><a href="#section-8">3. 技术选型与决策门禁</a><a href="#section-12">4. 权威状态与元数据设计</a><a href="#section-18">5. Staging 设计</a><a href="#section-21">6. 磁带介质格式与 HAL</a><a href="#section-25">7. 归档与原子发布</a><a href="#section-30">8. 召回与 S3 接口</a><a href="#section-31">9. 磁带调度与多驱动</a><a href="#section-36">10. HA 与设备隔离</a><a href="#section-38">11. 版本删除、回收与灾难恢复</a><a href="#section-45">12. 工程实现、接口与运维</a><a href="#section-50">13. 研发里程碑与实施任务</a><a href="#section-54">14. 验收规范与测试矩阵</a><a href="#section-58">15. 评审追踪、待决策事项与最终交付</a></nav></aside><main><header><div class="eyebrow">CORE ENGINE / IMPLEMENTATION &amp; ACCEPTANCE</div><h1>CryoVault 核心引擎研发实施与验收规范 v1.1</h1><p>候选实施与验收规范 · 评审修订 · 2026-12-12 · IBM TS4300 / LTO8 / LTO9</p><div class="actions"><button onclick="window.print()">打印 / 导出 PDF</button><button onclick="document.getElementById('section-1').scrollIntoView()">开始阅读</button></div></header><article>
+<p><strong>版本：v1.1 · 评审修订稿（待复审）</strong><br/>
+<strong>适用范围：IBM TS4300、LTO8/LTO9、单节点至三节点部署、S3 磁带归档</strong><br/>
+<strong>编制日期：2026-12-12</strong></p>
+<blockquote>
+<p>本规范基于 CryoVault v6.2.1 上轮设计评审及接手研发方案，面向实现与验收。不是现有仓库代码或真机验证报告。PG 17 + FDB + etcd 为本版唯一生产技术路线；LTFS 持久化原语、物理隔离机制、数据库部署版本与硬件性能阈值须经专项 PoC 验证；未通过门禁不得进入相应生产能力。本规范不直接覆盖已冻结的原项目契约，冲突须通过 ADR 明确裁决。</p>
+</blockquote>
+<h3 id="section-1">v1.1 修订记录与阅读规则</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>变更</th>
+<th>本版决定</th>
+<th>实施位置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R11-01</td>
+<td>冻结 PG 17 + FDB + etcd，取消 PG-only；三级容量为目标而非实测上限</td>
+<td>§3、§4、ADR-001/002</td>
+</tr>
+<tr>
+<td>R11-02</td>
+<td>ns_cur/ns_ver 与物理 bnd 原子发布解耦；存储、保护、可用性独立</td>
+<td>§4、§5、§7</td>
+</tr>
+<tr>
+<td>R11-03</td>
+<td>Volume Guard 冲突读、双向冲突与格式化 UNKNOWN 核验</td>
+<td>§6、§7、§11</td>
+</tr>
+<tr>
+<td>R11-04</td>
+<td>跨节点流转发为可选路径，默认持久 Staging；资源预留与断点恢复</td>
+<td>§2、§9、§12</td>
+</tr>
+<tr>
+<td>R11-05</td>
+<td>分级紧急停止、持久 Stop Epoch、未确认节点隔离</td>
+<td>§10、§12</td>
+</tr>
+<tr>
+<td>R11-06</td>
+<td>RECOVERY_READONLY 四维对账、分级核验、按范围恢复</td>
+<td>§11</td>
+</tr>
+<tr>
+<td>R11-07</td>
+<td>完善跨系统一致性、删除竞争、保护故障域及 DR 销毁水位；新增验收</td>
+<td>§4–§15</td>
+</tr>
+<tr>
+<td>本轮评审修订</td>
+<td>继承冻结拓扑，补齐归档赢家、命令准入、有效引用、灾备确认及编码门禁。</td>
+<td>§2–§4、§7、§10–§15</td>
+</tr>
+</tbody>
+</table></div>
+<p>v1.1 为合并修订稿，继承 v1.0 未被替换的要求。本文内以明确的安全契约与权威矩阵为准；图、示例参数、伪代码用于解释，不替代契约。本次修订以<a href="docs/architecture-review-v6.2.1.md">v6.2.1 终审</a>和提交 <code>66f8e32</code> 的 DB-LLD / POC-4 为依据。契约变更须经 CV-001 裁决。PoC 与硬件验收状态为 NOT_RUN。</p>
+<h2 id="section-2">1. 总体目标与范围</h2>
+<p>CryoVault 是面向冷数据的磁带归档系统，以 S3 兼容入口和管理 API 提供可靠接收、磁带归档、检索、召回、多副本保护、生命周期管理与灾难恢复。研发顺序为：证明介质可靠性 → 单节点闭环 → S3 接入 → 多驱动与多副本 → 三节点 HA → 回收与灾备 → 产品交付。</p>
+<h3 id="section-3">1.1 产品要求</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>基线要求</th>
+<th>验收口径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>数据安全</td>
+<td>在承诺故障模型内已确认接收的数据零丢失</td>
+<td>故障后可完整召回，校验一致</td>
+</tr>
+<tr>
+<td>介质</td>
+<td>IBM TS4300 / LTO8、LTO9，复用受支持 LTFS</td>
+<td>实测读写、换带、索引同步及恢复</td>
+</tr>
+<tr>
+<td>并发</td>
+<td>每驱动同一时刻一个独占物理 I/O 会话；多驱动可并行</td>
+<td>按可用驱动及 FC、Staging 带宽实际约束，不设虚构固定集群上限</td>
+</tr>
+<tr>
+<td>保护</td>
+<td>1:N 异步独立副本</td>
+<td>满足介质、带库或站点策略才标记 PROTECTED</td>
+</tr>
+<tr>
+<td>元数据</td>
+<td>1 亿、10 亿、100 亿对象分档评估</td>
+<td>实测索引、分页、容量、恢复与在线扩展</td>
+</tr>
+<tr>
+<td>HA</td>
+<td>三节点控制面，单节点故障后受控接管</td>
+<td>无双写，数据不丢；RTO 由实测冻结</td>
+</tr>
+<tr>
+<td>可移植</td>
+<td>介质格式版本化，独立救援工具</td>
+<td>无原业务数据库可重建介质可证明的索引</td>
+</tr>
+<tr>
+<td>运维</td>
+<td>安装升级、告警、审计、容量和故障处置</td>
+<td>明确操作手册、升级回滚与风险边界</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="section-4">1.2 不变量与故障模型</h3>
+<ul>
+<li>I1：PUT 成功意味着数据与逻辑版本均达到已承诺的持久性；不等于已写入磁带。</li>
+<li>I2：任何有效物理位置均指向身份正确、已封存且具有持久化证据的介质内容。</li>
+<li>I3：任何设备在同一时刻最多一个具备物理写能力的所有者；数据库租约本身不能提供物理隔离。</li>
+<li>I4：逻辑版本删除不可因重试、归档发布、事件重放或介质扫描而复活。</li>
+<li>I5：清理任何数据源前，证明剩余数据满足保留、保护与恢复契约；未知即拒绝。</li>
+<li>I6：所有跨系统副作用可对账、重试或隔离；不在数据库事务内执行磁带 I/O。</li>
+<li>I7：不通过改写测试、降低断言或模拟器替代真机证据来关闭安全门禁。</li>
+</ul>
+<p>M1 单节点只承诺进程崩溃、重启及符合已验证存储条件的故障恢复；不宣称单机永久损坏可用性。M4 的单节点损坏承诺依赖数据库、共享 Staging 和设备接管路径均满足单故障容忍。全站点丢失只在已启用且验证的异地保护策略下承诺明确 RPO/RTO。网络分区优先一致性和介质安全，允许暂停写入。多重同时故障、未保护副本所在全部介质损坏等超出已承诺边界时应报告风险，而非声称无条件零丢失。</p>
+<h2 id="section-5">2. 总体架构与部署</h2>
+<p>采用模块化 Go Core、独立 C++ Changer Worker、独立 C++ Tape Worker、持久化元数据与高可用共享 Staging。Changer Worker 持有机械手会话，Tape Worker 持有驱动器和 LTFS 会话，两者通过调度协调。管理 API 与 S3 请求共享领域服务但不共享权限入口。</p><figure class="architecture"><figcaption>图 1 · 核心组件与物理数据路径</figcaption><div class="diagram"><div class="layer entry">S3 Client　·　CLI / Web UI　·　Management API</div><div class="connector">↓</div><div class="layer core"><strong>Go Core · 模块化核心服务</strong><div class="modules"><span>Gateway / Namespace</span><span>Archive / Recall</span><span>Scheduler / Resource</span><span>Protection / Recovery</span><span>Policy / Reclaim / Safety</span><span>Observability</span></div></div><div class="connector">↓　　事务 / 持久化 / 协调　　↓</div><div class="modules storage"><span>Metadata Store<br/><small>PG 17 + FoundationDB</small></span><span>Shared Staging<br/><small>不可变数据与预算</small></span><span>Coordination<br/><small>etcd / Lease / Epoch</small></span></div><div class="connector">↓　gRPC 控制 · Staging / Worker 数据流　↓</div><div class="layer worker"><strong>独立 C++ Worker 进程 · HAL</strong><div class="modules"><span>Tape Worker · Drive 1</span><span>Tape Worker · Drive 2</span><span>Changer Worker · Medium Changer</span></div></div><div class="connector">↓　FC / SCSI / LTFS　↓</div><div class="layer entry">IBM TS4300　·　LTO8 / LTO9　·　Medium Changer</div></div></figure>
+<pre><code class="language-text"> S3 Client       CLI / Web UI       Admin / Monitoring
+     |                 |                    |
+     +-----------------+--------------------+
+                       |
+ +---------------------v--------------------------------------+
+ | Go Core (可多实例)                                          |
+ | Gateway | Namespace | Archive | Recall | Scheduler         |
+ | Protection | Resource | Recovery | Reclaim | Safety        |
+ +-----------+--------------------+-----------------+---------+
+             |                    |                 |
+       PG 17 + FDB          Staging Store      etcd / Epoch
+       权威事务与事件         持久数据缓存        协调与状态
+             |                    |                 |
+             +----------+---------+-----------------+
+                        | gRPC 控制 / Staging 数据路径
+ +----------------------v-------------------------------------+
+ | 独立 C++ Worker 进程，分别持有设备会话                       |
+ | Tape Worker 1 | Tape Worker 2 | Changer Worker              |
+ +------------+----------------+-------------------+----------+
+              |                |                   |
+         FC / SCSI / LTFS    LTO Drive       Medium Changer
+</code></pre>
+<h3 id="section-6">2.1 模块职责与禁止事项</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>模块</th>
+<th>职责</th>
+<th>不得承担</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gateway</td>
+<td>签名、鉴权、协议、限流、请求追踪</td>
+<td>直接操作磁带、绕过 Namespace</td>
+</tr>
+<tr>
+<td>Namespace</td>
+<td>Bucket、Key、版本、删除标记、List</td>
+<td>直接发布物理位置</td>
+</tr>
+<tr>
+<td>Archive</td>
+<td>Bundle 构建、Attempt、封存、提交</td>
+<td>自行分配设备或格式化卷</td>
+</tr>
+<tr>
+<td>Recall</td>
+<td>位置选择、合并召回、校验、缓存</td>
+<td>读取未发布位置</td>
+</tr>
+<tr>
+<td>Scheduler</td>
+<td>资源分配、优先级、亲和性、抢占边界</td>
+<td>将任务完成等同物理持久化</td>
+</tr>
+<tr>
+<td>Protection</td>
+<td>副本策略、修复、故障域与保护回执</td>
+<td>仅以副本计数决定安全清理</td>
+</tr>
+<tr>
+<td>Resource</td>
+<td>带库、设备、介质、池、库存</td>
+<td>无保护证明执行销毁</td>
+</tr>
+<tr>
+<td>Recovery</td>
+<td>状态对账、任务恢复、孤儿隔离</td>
+<td>盲目重放物理副作用</td>
+</tr>
+<tr>
+<td>Reclaim</td>
+<td>搬迁、排空、销毁许可</td>
+<td>绕过 DR 水位、保留锁、读占用</td>
+</tr>
+<tr>
+<td>Metadata</td>
+<td>事务、索引、事件、迁移</td>
+<td>执行长时间外部 I/O</td>
+</tr>
+<tr>
+<td>Safety Controller</td>
+<td>全局运行模式、Stop Epoch、恢复准入、停止确认</td>
+<td>不得绕过物理隔离及卷守卫</td>
+</tr>
+<tr>
+<td>HAL</td>
+<td>设备身份、物理操作、持久化证据</td>
+<td>决定业务对象可见性</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="section-7">2.2 部署档位</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>M1 单节点</th>
+<th>M4 三节点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Core</td>
+<td>单实例</td>
+<td>每节点可部署，API 可经 VIP/LB 接入</td>
+</tr>
+<tr>
+<td>Scheduler</td>
+<td>单实例</td>
+<td>单逻辑调度者或已证明的分区调度；任期隔离</td>
+</tr>
+<tr>
+<td>Worker</td>
+<td>本机，按驱动会话隔离</td>
+<td>仅有 FC 路径的节点可候选接管</td>
+</tr>
+<tr>
+<td>Metadata</td>
+<td>PG 17、FDB、etcd 单节点开发拓扑，定期备份</td>
+<td>PG HA + FDB HA + etcd quorum；分别验证单节点故障容忍</td>
+</tr>
+<tr>
+<td>Staging</td>
+<td>本地持久卷，显式故障边界</td>
+<td>跨节点可访问、单节点故障不丢已确认数据</td>
+</tr>
+<tr>
+<td>网络</td>
+<td>管理与数据面可分离</td>
+<td>管理、业务数据、FC 独立路径，限制 Worker 端口</td>
+</tr>
+<tr>
+<td>Fencing</td>
+<td>单机独占设备打开与进程隔离</td>
+<td>支持设备的物理预留或经验证的主机/链路隔离</td>
+</tr>
+</tbody>
+</table></div>
+<p>三节点逻辑路径：</p>
+<pre><code class="language-text">                 Client / VIP
+                       |
+     +-----------------+-----------------+
+     |                 |                 |
+ Node A Core       Node B Core       Node C Core
+     | Worker          | Worker          | Worker
+     +-----------------+-----------------+
+            Metadata HA / Shared Staging
+     | FC              | FC              | FC (可选)
+     +-----------------+-----------------+
+                 FC fabric / zoning
+                    |           |
+                 Drive 1     Drive 2    ... Changer
+</code></pre>
+<p>图中 FC 路径为候选拓扑，不代表当前每节点都已具备 FC 可达性。具体 HBA、交换机 zoning、LUN 掩码、机械手控制路径和单点故障分析须在部署 LLD 确认。数据面优先由 Worker 直接读写 Staging；Core 控制 RPC 不转发大对象主体。跨节点 Worker 可通过独立业务网 gRPC Streaming 数据通道直接传输，默认使用持久 Staging，纯内存流仅在 §9.4 准入条件成立时开启。管理网与业务网隔离，FC 承载磁带物理 I/O。</p>
+<h2 id="section-8">3. 技术选型与决策门禁</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>建议</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>核心服务</td>
+<td>Go，模块化部署</td>
+<td>建议冻结</td>
+</tr>
+<tr>
+<td>Worker</td>
+<td>独立 C++ Changer Worker / Tape Worker + gRPC</td>
+<td>进程隔离已冻结，接口及设备适配待验证</td>
+</tr>
+<tr>
+<td>介质</td>
+<td>复用 IBM 支持范围内的 LTFS；Bundle + Manifest</td>
+<td>格式需冻结，工具许可与兼容性待核验</td>
+</tr>
+<tr>
+<td>元数据</td>
+<td>PostgreSQL 17 + FoundationDB</td>
+<td>ADR-001 已决策；版本兼容与容量待验证</td>
+</tr>
+<tr>
+<td>协调</td>
+<td>etcd：选主、设备租约、停止信号</td>
+<td>ADR-002 路线已决策；物理 Fencing 待验证</td>
+</tr>
+<tr>
+<td>Staging</td>
+<td>持久共享存储 + 不可变文件身份</td>
+<td>ADR-003 待验证语义</td>
+</tr>
+<tr>
+<td>部署</td>
+<td>首期 systemd/容器二选一；硬件 Worker 优先直接受控访问</td>
+<td>ADR-004 待环境确认</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="section-9">3.1 冻结数据库架构</h3>
+<p>唯一生产路线为 PostgreSQL 17 + FoundationDB + etcd，不再建设 PG-only 生产候选适配器。PG 17 固定主版本，采用经过回归的安全补丁；PostgreSQL 17 采用 Patroni 严格同步复制，M4 采用三成员 etcd。精确版本、客户端绑定和升级策略由 M0 兼容矩阵确定。冻结选型不等于 PoC 通过。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>组件</th>
+<th>权威职责</th>
+<th>HA 与扩容原则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PG 17</td>
+<td>用户、权限、资源及策略配置；任务投影、审计</td>
+<td>Patroni 严格同步复制，启用 <code>synchronous_mode_strict</code>。无合格同步备库时阻塞受保护写入的成功确认，验证主备切换、防双主及复制恢复。</td>
+</tr>
+<tr>
+<td>FDB</td>
+<td>命名空间、版本、物理位置、提交凭据、卷守卫、业务事件</td>
+<td>按故障域配置冗余；独立协调器及日志/存储角色规划，验证 quorum、单节点容忍及重平衡</td>
+</tr>
+<tr>
+<td>etcd</td>
+<td>Leader、设备协调租约、所有权 epoch、运行模式命令与停止确认</td>
+<td>三成员跨节点；失去 quorum 时不授予新所有权；租约不等于物理隔离</td>
+</tr>
+</tbody>
+</table></div>
+<p>FDB 使用部署版本支持的事务上限；按通常约 10 MB 事务大小与约 5 秒事务生命期设计更保守的应用预算（初始候选 2 MiB / 1 秒，实际包含冲突范围与索引开销，PoC 校准）。不在事务中等待磁带或网络操作；对 commit_unknown_result 以稳定操作 ID 查询持久凭据。目录键编码以参考架构为起点，由 DB-LLD 和 POC-3 对比固定分片与 Bucket + 有序 Key 的热点、分页与升级代价。变更分片契约须经 CV-001 裁决。</p>
+<h3 id="section-10">3.1.1 三级容量配置目标</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>等级</th>
+<th style="text-align:right">对象目标</th>
+<th>部署及扩容建议</th>
+<th>验证门禁</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standard</td>
+<td style="text-align:right">1 亿</td>
+<td>三节点起步；PG/FDB/etcd 独立资源预算，NVMe 存储</td>
+<td>单节点故障、基础业务及恢复</td>
+</tr>
+<tr>
+<td>Enterprise</td>
+<td style="text-align:right">10 亿</td>
+<td>按负载扩 FDB storage/log 角色及独立 NVMe，必要时独立数据库节点</td>
+<td>在线扩容、热点、故障期吞吐、恢复</td>
+</tr>
+<tr>
+<td>Large Scale</td>
+<td style="text-align:right">100 亿</td>
+<td>专用 FDB 存储节点按容量及 IOPS 横向扩展；控制面隔离，故障域规划</td>
+<td>全规模容量、重平衡、备份恢复及运行成本</td>
+</tr>
+</tbody>
+</table></div>
+<p>以下只用于初始容量预算：假定每对象全部逻辑 KV 和索引平均 1024 B、2 或 3 份数据冗余、30% 空闲预留，则 1 亿约 0.293 / 0.439 TB，10 亿约 2.93 / 4.39 TB，100 亿约 29.26 / 43.89 TB（十进制，分别对应 2/3 份）。计算式 N × B × R / 0.7；不含额外日志、引擎开销、备份及迁移临时空间。冗余模式须以实际 FDB 拓扑与故障目标确定，不因容量估算而降低安全要求。对象目标须同时统计逻辑 Key、历史版本与物理副本膨胀；无真实记录分布和基准结果，不固定节点数、CPU、内存及盘数。</p>
+<p>此处的冗余和字节数用于容量情景估算。CR4-005 的千亿对象规模进入 POC-3 后续容量验证，交付范围以实测与发布裁决为准。正式矩阵记录单节点实际可用 NVMe、故障和扩容余量、真实 KV 放大，并计入历史版本、多个 Chunk、<code>bnd_obj</code>、任务队列、幂等与事件日志。</p>
+<h3 id="section-11">3.2 基准模型与验收</h3>
+<p>数据集按 100 万、1000 万、1 亿、10 亿、100 亿扩展；后两档需要独立容量环境，不允许仅以外推替代最终产品规模实测。对象分布包括单超大 Bucket、多个 Bucket、深层路径、热点前缀、同名多版本、大 Bundle 反向索引以及删除重写。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>负载</th>
+<th>采集指标</th>
+<th>通过规则（候选）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PUT 元数据登记 / Archive publish</td>
+<td>TPS、P95/P99、冲突、重试、写放大</td>
+<td>达到产品峰值负载及余量，未知提交可恢复</td>
+</tr>
+<tr>
+<td>HEAD/GET 定位</td>
+<td>P95/P99、冷缓存时延</td>
+<td>按目标 SLA 评审，无错误版本</td>
+</tr>
+<tr>
+<td>LIST 1000 条及版本查询</td>
+<td>首屏与翻页 P95/P99、重复/漏项</td>
+<td>符合冻结的分页一致性语义</td>
+</tr>
+<tr>
+<td>Bundle 10万/100万成员压力</td>
+<td>索引批次耗时、最终事务大小</td>
+<td>最终发布不随对象数线性增长</td>
+</tr>
+<tr>
+<td>单节点故障</td>
+<td>事务丢失、恢复耗时</td>
+<td>已确认提交零丢失，失败安全</td>
+</tr>
+<tr>
+<td>备份恢复/扩容/升级</td>
+<td>RPO/RTO、容量与运行影响</td>
+<td>满足已冻结运维 SLA</td>
+</tr>
+</tbody>
+</table></div>
+<p>容量计算：N × (每对象逻辑记录 + 版本记录 + 位置引用 + 索引字节 + 事件/任务摊销) × 冗余系数 × 增长余量；另计数据库 WAL/日志、临时空间、备份及 compaction/维护空间。不得把单条记录大小直接当作总成本。以实测物理占用和副本数为准。</p>
+<h2 id="section-12">4. 权威状态与元数据设计</h2>
+<p>所有 ID 使用稳定不可变身份；介质标签不是唯一身份，需结合 volume_uuid 和 generation 防止旧引用误用。对象 Key 按 S3 字节语义处理，不进行路径规范化；<code>a/b</code>、<code>a//b</code>、<code>/a</code> 均独立。业务时间戳不作为全局事务顺序。</p>
+<h3 id="section-13">4.1 领域实体与逻辑关系</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>实体</th>
+<th>主键与关键字段</th>
+<th>约束/索引</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bucket</td>
+<td>bucket_id, tenant_id, name, versioning, policy_id</td>
+<td>tenant/name 唯一（按产品命名规则）；权限与配额</td>
+</tr>
+<tr>
+<td>object_head</td>
+<td>bucket_id, key, current_version_id, revision</td>
+<td>有序复合键，CAS 更新；删除标记可为当前版本</td>
+</tr>
+<tr>
+<td>object_version</td>
+<td>version_id, bucket_id, key, kind, size, checksum, logical_state, retention_until</td>
+<td>版本不可变内容；状态和保留条件独立</td>
+</tr>
+<tr>
+<td>staging_blob</td>
+<td>blob_id, immutable_uri, size, checksum, state, gc_epoch</td>
+<td>不可变路径；有引用/占用不得删</td>
+</tr>
+<tr>
+<td>bundle</td>
+<td>bundle_id, format_version, manifest_hash, member_count</td>
+<td>逻辑聚合身份，数据不可变</td>
+</tr>
+<tr>
+<td>bundle_member</td>
+<td>bundle_id, member_no, version_id, offset, length, checksum</td>
+<td>有序成员；逻辑关联不可被发布重建</td>
+</tr>
+<tr>
+<td>archive_attempt</td>
+<td>attempt_id, bundle_id, copy_slot, owner_epoch, state, manifest_hash</td>
+<td>独立 Attempt 键域；重试不覆盖旧 Attempt</td>
+</tr>
+<tr>
+<td>archive</td>
+<td>archive_id, request_fingerprint, task_epoch, current_attempt, winning_attempt, bundle_id, seal_digest, state</td>
+<td>稳定操作身份、唯一赢家与可重建结果</td>
+</tr>
+<tr>
+<td>object_locator</td>
+<td>version_id, copy_id, attempt_id, member_no</td>
+<td>预写位置仅在提交门禁后可读</td>
+</tr>
+<tr>
+<td>library</td>
+<td>library_id, serial, control_path, state, site_id</td>
+<td>序列号/逻辑库身份唯一</td>
+</tr>
+<tr>
+<td>drive</td>
+<td>drive_id, library_id, serial, wwn, model, state</td>
+<td>SN/WWN 与 changer element 映射</td>
+</tr>
+<tr>
+<td>tape_volume</td>
+<td>volume_id, barcode, generation, pool_id, library_id, media_type, state</td>
+<td>barcode 可复用策略须受控；generation 单调</td>
+</tr>
+<tr>
+<td>tape_pool</td>
+<td>pool_id, name, policy_id, tenant_scope</td>
+<td>默认池与自定义池；归属变更需审计</td>
+</tr>
+<tr>
+<td>protection_policy</td>
+<td>policy_id, revision, required_copies, failure_domain, retention</td>
+<td>版本化策略；不允许静默降级</td>
+</tr>
+<tr>
+<td>task</td>
+<td>task_id, type, resource_key, status, attempt, owner_epoch, next_run</td>
+<td>可领取任务、租约、重试索引</td>
+</tr>
+<tr>
+<td>outbox_event</td>
+<td>event_id, order_token, kind, payload_ref, payload_hash</td>
+<td>与业务提交同事务；不可变事件</td>
+</tr>
+<tr>
+<td>consumer_progress</td>
+<td>consumer_id, partition, contiguous_watermark</td>
+<td>并行完成记录与连续水位分离</td>
+</tr>
+<tr>
+<td>volume_guard</td>
+<td>volume_id, generation, guard_epoch, drain_state</td>
+<td>读占用/写占用与销毁互斥</td>
+</tr>
+<tr>
+<td>device_ownership</td>
+<td>device_id, owner_node, epoch, lease, fence_evidence</td>
+<td>单逻辑所有者；需物理隔离证明</td>
+</tr>
+<tr>
+<td>audit_log</td>
+<td>audit_id, actor, action, target, outcome, trace_id</td>
+<td>不可随普通任务清理</td>
+</tr>
+</tbody>
+</table></div>
+<p>实体是逻辑模型，不是直接可执行 SQL。PG 采用复合唯一索引、约束与明确事务隔离；FDB 采用有序键域、普通冲突读与受限批事务。最终 DDL/键编码、索引、字段大小和迁移在 LLD 冻结。</p>
+<h3 id="section-14">4.2 关系图（简化）</h3>
+<pre><code class="language-text">Bucket 1 ---- N ObjectHead ---- current ---- ObjectVersion
+   |                                         |   |
+   +--------------- 1 : N -------------------+   +--- StagingBlob
+                                             |
+                                      BundleMember N:1 Bundle
+                                             |            |
+                                       ObjectLocator      +-- N ArchiveAttempt
+                                             |                    |
+                                             +--- Archive（唯一获胜 Attempt） --+
+                                                      |
+                                                 TapeVolume N:1 TapePool
+                                                      |
+                                                    Library 1:N Drive
+</code></pre>
+<h3 id="section-15">4.3 权威来源矩阵</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>状态</th>
+<th>唯一权威来源</th>
+<th>约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>对象版本、逻辑删除</td>
+<td>FDB</td>
+<td>ns_cur / ns_ver；禁止归档任务改写 head</td>
+</tr>
+<tr>
+<td>物理归档提交、介质代际与销毁守卫</td>
+<td>FDB</td>
+<td>bnd / archive / vol_cur / vol_guard</td>
+</tr>
+<tr>
+<td>策略与资源配置</td>
+<td>PG 17</td>
+<td>版本化快照发布至 FDB；保护及销毁决策使用已生效版本</td>
+</tr>
+<tr>
+<td>任务执行意图、业务提交与 Outbox</td>
+<td>FDB</td>
+<td>安全决策不依赖 PG 任务状态</td>
+</tr>
+<tr>
+<td>任务展示与管理审计</td>
+<td>PG 17</td>
+<td>派生任务可重建；审计按独立保留策略</td>
+</tr>
+<tr>
+<td>协调所有者与停止命令</td>
+<td>etcd</td>
+<td>FDB 持久准入镜像；HAL 校验物理资格</td>
+</tr>
+<tr>
+<td>物理设备安全</td>
+<td>HAL/隔离设施</td>
+<td>实际访问资格以可验证隔离为准</td>
+</tr>
+<tr>
+<td>数据字节</td>
+<td>Staging 或 Tape</td>
+<td>元数据不能证明未验证字节已持久化</td>
+</tr>
+</tbody>
+</table></div>
+<p>跨组件更新：先建立权威业务状态，再通过 Outbox 传播派生状态；消费者幂等、可重放、可对账。涉及物理副作用时先登记意图，再执行，再登记证据，结果未知必须查询实际状态，禁止简单重试破坏性命令。配置生效以权威版本及兼容检查为准，无法确认则暂停相关操作。</p>
+<h3 id="section-16">4.4 FDB 键域与跨系统生效契约（概念 Tuple Key）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>键域</th>
+<th>Key 组成（前缀省略）</th>
+<th>Value / 事务要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ns_cur</td>
+<td>bucket_id, key</td>
+<td>version_id, revision, kind；仅 Namespace 更新</td>
+</tr>
+<tr>
+<td>ns_ver</td>
+<td>bucket_id, key, version_id</td>
+<td>不可变内容身份、blob_id、逻辑状态、策略版本；永久删除保留墓碑</td>
+</tr>
+<tr>
+<td>upload_commit</td>
+<td>request_id</td>
+<td>请求摘要、version_id、响应凭证；结果未知查询</td>
+</tr>
+<tr>
+<td>bnd</td>
+<td>bundle_id, attempt_id</td>
+<td>PREPARING/SEALED/COMMITTED、清单摘要、完整性证明</td>
+</tr>
+<tr>
+<td>loc</td>
+<td>version_id, copy_slot, attempt_id, extent_no</td>
+<td>不可变位置；同一读点校验副本槽、<code>archive</code> 赢家、<code>bnd</code> 与物理位置归属</td>
+</tr>
+<tr>
+<td>archive / archive_reply</td>
+<td>archive_id</td>
+<td>请求指纹、任务 epoch、PENDING/COMMITTED/CANCELLED、获胜 Attempt 与封存摘要。响应缓存可独立过期。</td>
+</tr>
+<tr>
+<td>slot / placement_ref</td>
+<td>version_id, copy_slot / bundle_id, attempt_id, version_id, copy_slot</td>
+<td>带位置代次。迁移及永久淘汰原子变更槽与反向引用。</td>
+</tr>
+<tr>
+<td>attempt_gc</td>
+<td>bundle_id, attempt_id, item_no</td>
+<td>与待清索引同事务写入，依据归属及 GC owner/epoch 精确清除。</td>
+</tr>
+<tr>
+<td>vol_cur / vol_guard</td>
+<td>volume_uuid / volume_uuid,generation</td>
+<td>当前代次；状态、guard_epoch、准入及排空证明</td>
+</tr>
+<tr>
+<td>vol_ref / vol_pin</td>
+<td>volume_uuid,generation,ref_id / pin_id</td>
+<td>位置引用、活动物理占用；与守卫事务冲突关联</td>
+</tr>
+<tr>
+<td>format_op</td>
+<td>operation_id</td>
+<td>卷、旧/目标代次、token、阶段、证据摘要</td>
+</tr>
+<tr>
+<td>event / ack</td>
+<td>versionstamp,event_ordinal / consumer,partition</td>
+<td>原子事件；完成记录及连续水位</td>
+</tr>
+<tr>
+<td>safety_admission</td>
+<td>cluster_id</td>
+<td>Stop Epoch、模式镜像、恢复授权范围；业务准入校验</td>
+</tr>
+</tbody>
+</table></div>
+<p>PG 策略先写入配置版本及 PG Outbox，再由幂等消费者在 FDB 发布生效快照；涉及保留缩短、保护降低、销毁的操作使用 FDB 已生效版本和当前授权，过渡期 fail-closed。etcd owner 变更后先禁止物理操作，证明旧 owner 隔离，再登记 FDB epoch 和 HAL 会话；任一步不一致不启用写会话。PG 投影按事件身份/版本幂等更新，不回写权威对象状态。PG 与 FDB 不做长事务或假定跨库 ACID；对账持续记录待发布、滞后、冲突与隔离状态。</p>
+<h3 id="section-17">4.5 Staging GC 与永久删除的权威引用</h3>
+<p>上传意图、不可变 blob、逻辑版本引用和 GC epoch 必须由 FDB 协调。GC 事务以普通读检查上传意图、已确认引用和物理读取占用，关闭 blob 新引用后再删除；结果未知先查持久凭证，禁止仅凭 TTL 或目录扫描删除。版本永久删除以 RETIRED 墓碑为权威，后台发布可保留无效物理记录，但消费者重新读取活性后才可登记有效副本或发保护回执；墓碑裁剪必须受 DR 和在途任务水位约束。</p>
+<h2 id="section-18">5. Staging 设计</h2>
+<p>Staging 是已受理但尚未归档数据的持久存储，不是可任意淘汰的缓存。文件采用临时写入 → 内容校验 → 持久化 → 原子发布不可变身份 → 元数据事务关联。具体 rename、文件/目录 sync 或对象存储提交语义需以存储后端实测证明，不将本地 POSIX 假设直接套用到网络存储。</p>
+<h3 id="section-19">5.1 PUT 接收协议</h3>
+<ol>
+<li>鉴权、校验 Key、申请空间预算，建立 upload_id 与有期限的上传意图。</li>
+<li>流式写入唯一临时对象，计算长度和 SHA-256；Multipart 每 part 单独持久化。</li>
+<li>完成后封存 blob，取得后端持久化证据。未完成不得注册为可读版本。</li>
+<li>在 FDB 单事务中创建 ns_ver、更新 ns_cur、关联 blob、写 upload_commit 并写入归档事件；条件写入遵守版本与策略语义。</li>
+<li>仅确认事务提交且数据满足当前耐久承诺后返回 S3 成功。提交未知通过稳定内部请求身份查询，不重新执行不确定的逻辑写入。</li>
+<li>外部 S3 客户端无通用幂等键时，新的 PUT 请求可能产生新版本，符合 S3 语义；不能声称网络重试全局 exactly-once。内部任务去重与外部协议重试需区分。</li>
+</ol>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>状态</th>
+<th>进入条件</th>
+<th>可删除条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>UPLOADING</td>
+<td>上传意图存在</td>
+<td>上传已终止、无在途写入、确认无版本引用</td>
+</tr>
+<tr>
+<td>SEALED</td>
+<td>数据持久化已确认</td>
+<td>提交确定未发生且隔离窗口结束</td>
+</tr>
+<tr>
+<td>REFERENCED</td>
+<td>权威版本已关联</td>
+<td>满足保护与读占用释放，或合法删除且无其他引用</td>
+</tr>
+<tr>
+<td>EVICT_PENDING</td>
+<td>权威事务颁发 GC token</td>
+<td>再核验 epoch、引用、读占用和保护策略</td>
+</tr>
+<tr>
+<td>DELETED</td>
+<td>后端确认删除</td>
+<td>保存必要删除凭证/墓碑</td>
+</tr>
+<tr>
+<td>QUARANTINED</td>
+<td>身份、长度、提交状态未知</td>
+<td>对账证明安全后人工或自动解除</td>
+</tr>
+</tbody>
+</table></div>
+<p>GC 使用 mark → grace → recheck → claim → delete → verify。任何读/写新占用必须与 GC claim 互斥；已进入删除态的 blob 不允许新引用。崩溃后按稳定 ID 重查后端对象，不仅以 mtime 判断。归档、召回、复制缓存共享容量但隔离预算。</p>
+<h3 id="section-20">5.2 容量与背压</h3>
+<p>上传、召回与复制/回收分别执行可配置的硬配额，并保留恢复与回收空间。40% / 35% / 25% 为初始配置示例。预留管理/恢复空间，设高低水位和按租户并发限额。仅可借用未保留余量，借用受计量和水位控制，并能按约定安全边界归还。复制不得因拿不到缓冲而同时持有两个驱动等待。已接收、未满足清理条件的数据不可被强制删除。</p>
+<p>容量下限估算：C ≥ (峰值接收速率 − 故障期可持续归档速率)⁺ × 最大积压时间 + 最大在途上传/Multipart + 并发召回工作集 + 复制工作集 + 安全余量。示例：接收 200 MB/s、归档中断 4 小时，仅净积压就约 2.88 TB（十进制）。1 TB 不是通用安全配置。大对象最大值、并发 Multipart、临时缓存 TTL、预留与拒绝码需在 S3 LLD 冻结；无法完整暂存时拒绝新请求或采用已验证分段协议，不能先确认后丢弃。</p>
+<h2 id="section-21">6. 磁带介质格式与 HAL</h2>
+<h3 id="section-22">6.1 Bundle 介质协议</h3>
+<p>LTFS 卷中保存版本化 Bundle 与 Manifest；不要直接使用用户 Key 作为介质文件路径。建议路径 <code>/cryovault/v1/&lt;bundle_uuid&gt;/&lt;attempt_uuid&gt;/data.bin</code>、<code>manifest</code>、<code>seal</code>（逻辑示例，名称与编码待格式 ADR）。Bundle 可由多个不可变 segment 组成；超出单卷容量的对象可分 extent，只有全部必需 extent 封存且验证后才可发布对象副本。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>magic / format_version / feature_flags</td>
+<td>格式识别，未知必要特性须拒绝而非猜测</td>
+</tr>
+<tr>
+<td>bundle_id / attempt_id / copy_id</td>
+<td>逻辑包、独立写入尝试和副本身份</td>
+</tr>
+<tr>
+<td>volume_uuid / generation</td>
+<td>防止跨卷、格式化后旧位置误用</td>
+</tr>
+<tr>
+<td>member_no / bucket_id / key / version_id</td>
+<td>原始逻辑对象身份，Key 原始字节语义</td>
+</tr>
+<tr>
+<td>segment_id / offset / length</td>
+<td>定位、边界与跨段信息，使用明确整数编码</td>
+</tr>
+<tr>
+<td>checksum_algorithm / checksum</td>
+<td>对象、段、包清单校验；S3 ETag 不等同内容校验</td>
+</tr>
+<tr>
+<td>created_at / writer_version / manifest_hash</td>
+<td>追踪与校验；时间不是事务顺序</td>
+</tr>
+<tr>
+<td>seal / receipt reference</td>
+<td>封存和持久化证据关联，不自动证明逻辑提交</td>
+</tr>
+</tbody>
+</table></div>
+<p>建议容器布局为 Header（Magic、major/minor、长度、flags）→ 长度前缀 Data Records（对象版本、分段号、逻辑偏移、摘要、payload）→ Trailer（记录数、字节长度、Manifest 摘要与完整性标记），Manifest 为确定性编码的独立文件。候选 SHA-256 校验，明确字节序和整数溢出检查；未知必要特性或不兼容 major 必须拒绝。格式规范须冻结字节序、长度限制、编码、排序规则、校验覆盖范围、未知版本处理和黄金样本。不得将私密凭据写入磁带。加密若启用，明确 key_id、算法版本、密钥托管及灾备恢复；没有密钥不能宣称可救援。介质 Manifest 不能独立证明逻辑删除、当前版本或原始业务提交，救援必须与权威日志/墓碑结合。</p>
+<p>Bundle 候选初始参数：小文件聚合目标 4–16 GiB、按等待时长/文件数/剩余卷容量动态封包；具体阈值由小文件压测决定。大文件可独立打包。禁止静默跨卷切断不可恢复记录。</p>
+<h3 id="section-23">6.2 HAL 能力契约</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>输入</th>
+<th>输出/规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Discover</td>
+<td>node, path</td>
+<td>SN、WWN、设备类型、能力、路径集合</td>
+</tr>
+<tr>
+<td>Inventory</td>
+<td>library_id</td>
+<td>element 地址、barcode、驱动占用、扫描代际</td>
+</tr>
+<tr>
+<td>AcquireDevice</td>
+<td>device_id, epoch, fencing proof</td>
+<td>独占会话；拒绝旧 epoch</td>
+</tr>
+<tr>
+<td>Load/Unload</td>
+<td>operation_id, drive_id, volume_id, epoch</td>
+<td>实际介质身份、最终状态；未知需查询</td>
+</tr>
+<tr>
+<td>Mount/Unmount</td>
+<td>session, expected_volume/generation</td>
+<td>LTFS 挂载信息及验证结果</td>
+</tr>
+<tr>
+<td>WriteBundle</td>
+<td>session, attempt_id, immutable_source</td>
+<td>写入统计；不等于持久化</td>
+</tr>
+<tr>
+<td>SealBundle</td>
+<td>session, manifest_hash</td>
+<td>持久化证据或 UNKNOWN/FAILED</td>
+</tr>
+<tr>
+<td>ReadExtent</td>
+<td>session, locator, expected_checksum</td>
+<td>字节流、校验状态</td>
+</tr>
+<tr>
+<td>FormatVolume</td>
+<td>session, destruction_token</td>
+<td>仅持有效一次性销毁许可执行</td>
+</tr>
+<tr>
+<td>QueryOperation</td>
+<td>operation_id</td>
+<td>已知结果或 UNKNOWN；非幂等命令不得盲重试</td>
+</tr>
+</tbody>
+</table></div>
+<p>以 VPD SN/WWN 等稳定标识映射驱动与 changer element；<code>/dev/sgX</code>、<code>/dev/stX</code> 不是稳定身份。多路径需归并，不重复统计同一物理驱动。自动清洗依据 TapeAlert、清洗介质寿命与厂商要求执行；清洗任务参与调度。路径变更与驱动替换需明确重新绑定、冲突隔离及审计。</p>
+<h3 id="section-24">6.3 封存与物理持久化</h3>
+<p>顺序：核验设备/卷 → 写入 Bundle 和清单 → 校验逻辑字节 → 执行适用 LTFS 版本明确支持的索引/介质同步 → 确认操作结果与卷身份 → 形成 receipt → 权威发布。不能仅依赖 write、close 或普通 fsync 推断整个 LTFS 文件及索引已可恢复。最终原语待真机断电 PoC 验证；若仅卸载能够提供足够证据，则必须采用卸载边界或改变封存批次策略，不允许伪造同步能力。</p>
+<p>每个目标卷的 Receipt 至少绑定 archive_id、operation_id、attempt_id、bundle_id、task_epoch、卷条码/UUID/代次、设备 ID 和 owner_epoch、索引同步标识和结果、实际成员及字节计数、实际清单摘要和校验方式。必要时执行卸载后重新挂载和读回验证；默认全量或抽样策略由风险与 PoC 决策，不能把写前 checksum 当成介质读回证据。UNKNOWN 不得发布；恢复后通过介质扫描、校验与隔离流程处理。</p>
+<h2 id="section-25">7. 归档与原子发布</h2>
+<h3 id="section-26">7.1 独立状态机</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>状态域</th>
+<th>状态及主要转移</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>逻辑版本</td>
+<td>内容版本 LIVE → RETIRED（合法永久淘汰）；DELETE_MARKER 为独立逻辑版本，创建标记不改变旧内容版本状态。</td>
+</tr>
+<tr>
+<td>归档 Attempt</td>
+<td>PREPARING → WRITING → SEALED → COMMITTED；任一未提交阶段可进入 UNKNOWN / FAILED / QUARANTINED</td>
+</tr>
+<tr>
+<td>副本</td>
+<td>PENDING → HEALTHY → DEGRADED / LOST → RETIRED；离线与损坏分开记录</td>
+</tr>
+<tr>
+<td>归档状态</td>
+<td>STAGED → ARCHIVING → ARCHIVED；根据有效提交位置推导，不修改逻辑 head</td>
+</tr>
+<tr>
+<td>保护状态</td>
+<td>PENDING → PROTECTED；已满足策略后失配为 DEGRADED；已证实无可恢复数据为 LOST</td>
+</tr>
+<tr>
+<td>可用状态</td>
+<td>ONLINE / NEARLINE / OFFLINE / UNAVAILABLE；未核验另设 UNVERIFIED 标记</td>
+</tr>
+<tr>
+<td>Staging</td>
+<td>见第 5 章，独立 GC 状态机</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-text">S3 PUT --&gt; blob sealed + logical version transaction --&gt; ACCEPTED
+                      |
+                Bundle / Attempt
+                      |
+              prewrite immutable indexes
+                      |
+          tape write + manifest + durable seal
+                      |
+           bounded atomic publish + outbox
+                      |
+                   ARCHIVED
+                      |
+              required copies verified
+                      |
+                   PROTECTED
+                      |
+              guarded staging eviction
+</code></pre>
+<h3 id="section-27">7.2 原子提交算法</h3>
+<p>按<a href="docs/db-lld-cr4-001.md">CR4-001 DB-LLD</a>执行。重试前生成稳定 <code>archive_id</code> 并绑定请求指纹。不同 Attempt 的 <code>rep</code>、<code>chk</code>、<code>t_idx</code> 和清理目录键互相隔离。物理写入前登记卷写占用。按批预写索引、反向引用、清理目录及摘要；封存核对计划完整性及当前 Worker 为每卷签发的实际介质凭据。旧任务或设备 epoch、部分同步及不一致的实际清单均不能发布。</p>
+<pre><code class="language-text">Publish(archive_id, request_fingerprint, attempt_id, task_epoch):
+  begin FDB transaction
+  conflict-read archive and reject a mismatched fingerprint
+  if this is a retry past its deadline: return expired
+  if archive is COMMITTED:
+    verify its winning bnd is COMMITTED and return that result
+  require PENDING with the same current attempt and task epoch
+  conflict-read SEALED bnd; verify its frozen proof
+  conflict-read safety_admission and each bounded vol_cur/vol_guard/vol_ref
+  require current safety epoch and ACTIVE guards with the sealed identities
+  write bnd=COMMITTED, archive=COMMITTED(winning_attempt), archive_event
+  commit
+  on uncertain result: read archive and winning bnd in a fresh transaction
+</code></pre>
+<p>确认同一逻辑操作的双 COMMITTED 才返回成功。仍为 PENDING 时由当前所有者以同一 Attempt 重试；需更换 Attempt 时先以冲突事务切换同一 <code>archive</code> 的任务 epoch、撤销旧 Attempt。状态无法确认时保留来源和占用。发布仅三条权威写入；固定卷数下与成员、Chunk 和批次数无关。单次 16 卷与事务预算沿用 POC-4 候选值，超限或未完成的副本禁止发布为可用。</p>
+<p>失败 Attempt 仅在旧 Worker 退出或可靠隔离、已撤销且未获胜后进入 GC。每批事务复核任务、提交状态、GC owner/epoch 与记录归属，按精确键清除并原子推进进度，保留墓碑。有效位置的提交证明独立于响应缓存 TTL；退役前还须核销位置引用、在途读、卷占用和恢复依赖，并超过约定重试截止时间。过期 ID 由墓碑拒绝重建。</p>
+<h3 id="section-28">7.2.1 双事务边界与状态投影（C01/C03）</h3>
+<p>事务 A 仅由 Namespace 执行：Staging 后端确认耐久 → FDB 读取版本/条件及 upload_id → 写 ns_ver、ns_cur、blob_ref、upload_commit、event → 确认提交 → 返回 S3 成功。事务 B 仅由 Archive 执行：校验封存、预写卷占用和卷守卫 → 原子写 bnd COMMITTED、archive COMMITTED 和 archive_event。事务 B 保留已有卷占用，且不修改 ns_cur/ns_ver 或扫描成员。派生存储层可异步更新，读取以逻辑版本及已提交位置为准。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>顺序</th>
+<th>操作</th>
+<th>ns_cur</th>
+<th>物理状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T1</td>
+<td>PUT V1</td>
+<td>V1</td>
+<td>V1 STAGED</td>
+</tr>
+<tr>
+<td>T2</td>
+<td>PUT V2</td>
+<td>V2</td>
+<td>V1 WRITING、V2 STAGED</td>
+</tr>
+<tr>
+<td>T3</td>
+<td>V2 归档发布</td>
+<td>V2</td>
+<td>V2 ARCHIVED</td>
+</tr>
+<tr>
+<td>T4</td>
+<td>V1 迟到发布</td>
+<td>V2</td>
+<td>V1 ARCHIVED（若仍有合法历史引用）</td>
+</tr>
+<tr>
+<td>T5</td>
+<td>永久删除 V1 后重放 V1 事件</td>
+<td>V2</td>
+<td>禁止复活 V1、禁止错误保护回执</td>
+</tr>
+</tbody>
+</table></div>
+<p>保护状态不使用 TAPE_DEGRADED 作为所有首份提交的统一结果。单副本策略首份合规提交即 PROTECTED；双副本策略首份为 ARCHIVED/PENDING，第二份合规后 PROTECTED；已满足策略后发生损坏才 DEGRADED。离线与损坏分开，未知不等于 LOST。为兼容旧 API 可提供 TAPE_DEGRADED 派生字段，但不得作为权威判据。</p>
+<h3 id="section-29">7.3 失败矩阵</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>故障点</th>
+<th>恢复行为</th>
+<th>安全断言</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PUT 文件封存前崩溃</td>
+<td>上传意图恢复/隔离</td>
+<td>无已确认数据丢失</td>
+</tr>
+<tr>
+<td>文件封存后 DB 前</td>
+<td>对账提交意图，孤儿延迟回收</td>
+<td>不误删已提交 blob</td>
+</tr>
+<tr>
+<td>写磁带中断</td>
+<td>UNKNOWN，确认介质尾部后重新尝试</td>
+<td>不发布半写内容</td>
+</tr>
+<tr>
+<td>磁带封存后 DB 前</td>
+<td>验证 receipt 后续提交或隔离</td>
+<td>可识别孤儿物理数据</td>
+</tr>
+<tr>
+<td>DB 提交返回未知</td>
+<td>按 <code>archive_id</code> 查权威赢家和该 Bundle 提交标记</td>
+<td>不创建重复有效提交</td>
+</tr>
+<tr>
+<td>发布与永久删除并发</td>
+<td>逻辑版本保持 RETIRED，物理位置核销</td>
+<td>不恢复对象或发送误保护回执</td>
+</tr>
+<tr>
+<td>旧 owner 恢复</td>
+<td>拒绝旧 epoch；物理隔离保持</td>
+<td>不允许继续写介质</td>
+</tr>
+<tr>
+<td>索引封存后迟到批次</td>
+<td>拒绝写入</td>
+<td>已提交清单不变</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="section-30">8. 召回与 S3 接口</h2>
+<p>召回流程：鉴权与版本解析 → 优先使用合法 Staging/召回缓存 → 选择已提交且可用副本 → 获得 volume guard 读占用 → 调度器按磁带/位置合并 → HAL 读取并校验 → 发布缓存 → 返回数据 → 释放占用。缓存同样使用不可变身份；缓存是否可删与逻辑版本是否存在分离。若卷离线，返回明确状态/恢复请求，不误报对象不存在。副本读取失败时尝试其他合法副本并触发修复事件。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>API</th>
+<th>首期行为</th>
+<th>后续约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PutObject</td>
+<td>持久接收成功才返回；支持长度/校验</td>
+<td>条件写、多版本语义测试</td>
+</tr>
+<tr>
+<td>HeadObject</td>
+<td>返回逻辑对象状态与元数据</td>
+<td>不为 HEAD 装带</td>
+</tr>
+<tr>
+<td>GetObject</td>
+<td>热数据直接读；冷数据按约定归档语义</td>
+<td>支持 Range、条件请求与断点恢复</td>
+</tr>
+<tr>
+<td>RestoreObject</td>
+<td>提交异步召回，可幂等合并请求</td>
+<td>对齐选定 S3 兼容范围、恢复有效期</td>
+</tr>
+<tr>
+<td>ListObjectsV2</td>
+<td>有序 Key、Prefix、Delimiter、游标</td>
+<td>明确并发更新下的一致性；不宣称跨请求快照</td>
+</tr>
+<tr>
+<td>Multipart Upload</td>
+<td>分片持久化、完成时原子发布</td>
+<td>part 重传/Abort/超期清理，结果未知处理</td>
+</tr>
+<tr>
+<td>DeleteObject / Version</td>
+<td>删除标记或合法永久删除</td>
+<td>保留策略、锁、并发归档安全</td>
+</tr>
+<tr>
+<td>ListObjectVersions</td>
+<td>逻辑版本与删除标记查询</td>
+<td>分页边界、版本 ID 稳定</td>
+</tr>
+</tbody>
+</table></div>
+<p>首期不宣称完整 AWS S3 兼容。冻结 API 矩阵、错误码、鉴权、签名、ETag 与 checksum 区分、最大 Key/对象/part 限制和恢复响应。冷对象 GET 推荐采用归档对象不可直接读取的兼容语义，并通过 RestoreObject 异步恢复；实际错误码和响应头以选定客户端兼容测试为准。若产品要求透明同步读，应独立约束超时与连接资源，不在首期混用两种模式。</p>
+<h2 id="section-31">9. 磁带调度与多驱动</h2>
+<h3 id="section-32">9.1 资源模型</h3>
+<p>每台驱动最多一个独占物理会话；机械手操作按实际逻辑库能力仲裁，首期同一 changer 串行命令。机械手移动某卷不默认阻塞其他驱动的数据流，实际硬件影响由真机测试。带库、驱动、磁带、FC 路径、Staging 带宽、空间预算共同约束并发。驱动代际兼容性由设备与介质实测矩阵决定，不能仅按 LTO 数字推断读写兼容。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>资源状态</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Drive: OFFLINE/IDLE/LOADING/MOUNTED/READING/WRITING/UNLOADING/CLEANING/ERROR</td>
+<td>按 HAL 实际状态与调度保留联合判定</td>
+</tr>
+<tr>
+<td>Volume: ONLINE/OFFLINE/MOUNTED/DRAINING/QUARANTINED/RETIRED</td>
+<td>逻辑健康与物理位置独立</td>
+</tr>
+<tr>
+<td>Task: QUEUED/CLAIMED/RUNNING/WAIT_RESOURCE/RETRY/DONE/FAILED/CANCELED</td>
+<td>可恢复执行，DONE 需业务提交证据</td>
+</tr>
+</tbody>
+</table></div>
+<p>调度优先级候选：安全恢复和紧急读取 → 用户召回 → 保护补齐 → 归档 → 回收。通过 aging、资源保底配额和最大驻留时间防止饥饿；积压过大可提升写入优先级。抢占只在封存、卸载或已验证可续传边界执行，不任意中断磁带流。</p>
+<p>候选评分：score = priority + aging + tape_affinity + sequential_io_gain − mount_cost − seek_cost + deadline_urgency。权重和最大驻留时间通过实际工作负载校准；先应用硬约束过滤，再排序。所有资源按固定顺序或集中原子预留，拿不到完整资源集合时释放并等待，避免驱动与缓存相互等待。</p>
+<pre><code class="language-text">2 drives / 4 target tapes
+Drive 1: [====== Tape A ======] switch [====== Tape C ======]
+Drive 2: [====== Tape B ======] switch [====== Tape D ======]
+优先同带连续处理多个 Bundle；达到公平性边界再换带。
+</code></pre>
+<h3 id="section-33">9.2 多副本模式</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>模式</th>
+<th>场景</th>
+<th>实现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A：Staging 独立写 N 份</td>
+<td>原始数据仍在缓存，首选</td>
+<td>每份独立 Attempt、独立流与提交；快驱动不等慢驱动</td>
+</tr>
+<tr>
+<td>B：双驱动磁带复制</td>
+<td>原始缓存已清理，修复/搬迁</td>
+<td>先预留必要资源；有界缓冲解耦，允许阶段化读写与独立封存</td>
+</tr>
+<tr>
+<td>C：单驱动分段</td>
+<td>仅有一个可用驱动，兜底</td>
+<td>源带读入持久缓冲 → 卸载 → 目标带写入封存 → 下一段</td>
+</tr>
+</tbody>
+</table></div>
+<p>模式 A 即使只有一个驱动，也应优先从仍保留的 Staging 顺序写两个目标卷，不必反复加载源带。模式 C 用动态段大小，约束为空间、卷剩余、任务公平性和恢复边界；若空间足够，优先扩大连续批量。每个完成段都有 checkpoint；不能仅因读入缓冲成功而删除唯一源副本。</p>
+<p>示例：复制 1 TB，读写各 300 MB/s，理想传输约 1.85 小时。64 GB 段约 16 段，源/目标切换约 31 次（不含首次装带、最终卸载），每次假设 90 秒，额外约 0.78 小时，总约 2.63 小时；实际还包括定位、索引同步、校验与重试。此为估算，不是 TS4300 实测。</p>
+<h3 id="section-34">9.3 保护策略</h3>
+<p>策略包含 required_copies、故障域（不同卷/带库/站点）、保留期、允许离线状态、校验要求及版本。不同 copy_slot 不可指向同一物理代际作为两份独立副本。PROTECTED 仅当所有必需的副本均已有效提交、完整性满足策略且故障域独立；健康状态变化触发 DEGRADED 与修复，不静默降级。出库离线不是损坏；是否计入保护取决于策略和可验证介质状态。策略升级需补齐，策略降级或保留缩短需授权、审计和生效规则。</p>
+<h3 id="section-35">9.4 跨节点数据面与复制协议（C06）</h3>
+<pre><code class="language-text">默认：Node A / Source Worker → Shared Staging (durable segment) → Node B / Target Worker
+可选：Node A / Source Worker → bounded buffer → gRPC data stream → bounded buffer → Node B / Target Worker
+降级：Node A / Source Worker → gRPC data stream → Node B / durable spool → target tape
+                  管理控制 RPC 独立；数据流走业务网；两端各自持有设备安全会话
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>路径</th>
+<th>准入与恢复</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A 共享 Staging（默认）</td>
+<td>先预留空间，再读取源带形成持久段；可释放源驱动；目标独立封存及提交</td>
+</tr>
+<tr>
+<td>B 纯内存 Streaming（可选优化）</td>
+<td>源目标驱动同时可用、源副本受保护、网络及速率满足压测、双方有界内存、完整资源预留；断线后从最后已验证持久化边界重新读取源带</td>
+</tr>
+<tr>
+<td>C 目标端持久 spool</td>
+<td>不依赖共享文件系统；段持久证据与目标节点故障边界明确；本地 spool 丢失时从仍保留源重建</td>
+</tr>
+</tbody>
+</table></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>协议字段/机制</th>
+<th>契约</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>stream_id / attempt_id / copy_id</td>
+<td>会话、尝试与目标副本身份；不同尝试不混写</td>
+</tr>
+<tr>
+<td>segment_no / seq / offset / length / checksum</td>
+<td>分段顺序、偏移、大小及校验；重复帧只在内容一致时接受</td>
+</tr>
+<tr>
+<td>owner_epoch / stop_epoch / volume_generation</td>
+<td>双端身份与当前准入；过期帧拒绝</td>
+</tr>
+<tr>
+<td>transport_ack</td>
+<td>已接收至内存，不能推进持久 checkpoint</td>
+</tr>
+<tr>
+<td>durable_ack</td>
+<td>区分 SPOOL_DURABLE 与 TAPE_SEALED；后者绑定 receipt，不等于 FDB 已提交</td>
+</tr>
+<tr>
+<td>checkpoint</td>
+<td>FDB 记录已验证段及证据；最终副本发布仍遵守 C03</td>
+</tr>
+<tr>
+<td>credit / backpressure</td>
+<td>有界窗口、每流与每节点内存限额；慢端超时则降级或重试</td>
+</tr>
+<tr>
+<td>cancel / heartbeat</td>
+<td>双端取消，记录未知操作；未确认安全退出不得释放物理所有权</td>
+</tr>
+<tr>
+<td>auth</td>
+<td>mTLS、节点身份、任务范围授权、防旧 attempt 重放；业务网限流</td>
+</tr>
+</tbody>
+</table></div>
+<p>资源集中预留：源读 pin、目标卷写许可、驱动、缓冲/带宽按统一顺序全量预留；任一失败则释放已取得的非在途资源，不允许各任务各持一个驱动等待对方。内存流断开不删除源，不允许按 transport_ack 从磁带中间覆盖未封存记录；必要时新 Attempt 从安全边界重写。源端 400 MB/s、目标 300 MB/s、8 GB 缓冲时约 80 秒填满，仅为恒速模型。连续背压时应降速、切换持久路径或在安全点暂停；不得牺牲数据正确性维持吞吐。</p>
+<h2 id="section-36">10. HA 与设备隔离</h2>
+<p>HA 分三个层次：API 入口可用、控制面协调、物理设备独占。VIP 切换不意味着设备安全；租约失效不等于旧进程已经失去 FC 访问能力。每次接管使用单调 epoch，拒绝过期控制命令，并验证真实设备 fencing。</p>
+<pre><code class="language-text">Owner A lost / lease expired
+       |
+Mark device FENCING (block new work)
+       |
+Prove old owner cannot issue physical I/O
+       | fail/unknown --&gt; QUARANTINED + alert
+       v
+Acquire new lease and epoch / reconcile authoritative guard
+       |
+Discover SN, mounted volume, actual position and LTFS state
+       |
+Recover pending operation / verify seal or quarantine
+       |
+Owner B ACTIVE
+</code></pre>
+<p>Fencing 候选包括设备支持的 SCSI Persistent Reservation（驱动、changer 分别验证其支持及语义）、受控 FC 路径隔离或主机断电隔离。不得假定所有 LTFS/TS4300 组合支持同一种机制。网络分区、进程暂停、控制面失联、租约过期后旧节点仍可写的场景必须真机验证。不支持 PR 的设备默认静态绑定到单节点。迁移前须人工验证旧 FC 路径或主机已失去物理访问能力，记录证明后才允许新所有者取得会话。不具备经验证的物理隔离时禁止自动接管。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>故障</th>
+<th>预期</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>API 单实例退出</td>
+<td>其他实例接入，未确认请求按协议处理</td>
+</tr>
+<tr>
+<td>Scheduler 退出</td>
+<td>新任期恢复持久任务，不重复发布</td>
+</tr>
+<tr>
+<td>Worker 崩溃</td>
+<td>查询实际设备状态、封存证据；未知隔离</td>
+</tr>
+<tr>
+<td>节点断电</td>
+<td>确认物理隔离，接管有可达 FC 与共享数据的任务</td>
+</tr>
+<tr>
+<td>数据库失去法定可用条件</td>
+<td>禁止权威状态变更与危险物理操作，读按明确安全策略</td>
+</tr>
+<tr>
+<td>etcd/协调不可用</td>
+<td>不启动新物理写会话，存量操作按安全中止协议</td>
+</tr>
+<tr>
+<td>Staging 不可用</td>
+<td>新 PUT 不确认，已保护磁带读取按可用路径处理</td>
+</tr>
+<tr>
+<td>机械手不可用</td>
+<td>已挂载驱动能否继续依硬件状态判定，新换带排队</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="section-37">10.1 Cluster Safety Controller（C07）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>模式</th>
+<th>新 PUT</th>
+<th>新调度</th>
+<th>在途操作</th>
+<th>物理销毁</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RUNNING</td>
+<td>允许</td>
+<td>允许</td>
+<td>正常</td>
+<td>需完整守卫</td>
+</tr>
+<tr>
+<td>DRAIN_SCHEDULING</td>
+<td>默认拒绝；经配置且空间安全可接收</td>
+<td>禁止</td>
+<td>推进至安全点</td>
+<td>禁止启动</td>
+</tr>
+<tr>
+<td>HALT_IMMEDIATE / HALTED</td>
+<td>禁止</td>
+<td>禁止</td>
+<td>最早可安全停止，未知则隔离</td>
+<td>禁止启动</td>
+</tr>
+<tr>
+<td>MAINTENANCE</td>
+<td>默认禁止</td>
+<td>仅授权维护</td>
+<td>限定范围</td>
+<td>默认禁止，独立审批及守卫</td>
+</tr>
+<tr>
+<td>RECOVERY_READONLY</td>
+<td>禁止</td>
+<td>仅授权只读恢复任务</td>
+<td>仅恢复核验</td>
+<td>禁止</td>
+</tr>
+</tbody>
+</table></div>
+<p>普通 GET/HEAD/LIST 仅在可证明逻辑状态一致及授权范围内开放，不能为紧急停止绕过新物理命令禁令；已缓存数据可按策略读取。RECOVERY_READONLY 允许在独立恢复证据域登记证据，不允许修改正常业务权威命名空间、介质或位置。进入受控修复需单独授权进入限定 MAINTENANCE，修复后返回只读复验。</p>
+<p>停止流程：授权管理员提交稳定 command_id → etcd CAS 持久化新模式及单调 Stop Epoch（非租约键）→ FDB 写准入镜像（失败时不得恢复运行）→ Scheduler 停止分配 → Worker 在每次危险命令前验证最新准入和本地安全期限 → 已在途命令安全收尾或 UNKNOWN → 按节点/Worker 持久化 ACK → 全部确认或已物理隔离后标记 HALTED。watch 仅用于加速传播，不能代替实时准入；控制面不可达则 fail-closed，已在途命令可能无法中断。HALT_IMMEDIATE 不是 kill -9，也不承诺硬件瞬时停止。已授权但尚未发出的命令存在传播窗口，须以物理隔离及确认闭环消除；不得在未确认时宣称已停止。</p>
+<p>重启、Leader 切换、租约过期不得自动解停。恢复 RUNNING 需明确授权、检查全部节点 stop_epoch、设备状态、未知操作、FDB/etcd 镜像一致性与对应恢复门禁，经双人审批并记录审计后再发新 epoch。灾备还原 etcd 或 FDB 旧快照时，必须先隔离旧控制面，生成高于所有可信旧任期的恢复 epoch 或全新集群 incarnation，拒绝旧令牌。</p>
+<h2 id="section-38">11. 版本删除、回收与灾难恢复</h2>
+<h3 id="section-39">11.1 逻辑删除</h3>
+<p>S3 Namespace、Staging GC 和 Reclaim 使用 DB-LLD 定义的同一有效引用判定。判定以相同权威输入为准，包括版本存活及共享引用、已生效保留规则、legal hold、保护及 DR 依赖、在途占用。资格判定与关闭新增引用/占用在对应 GC 或销毁事务内复核。仍有效的数据可以迁移或在满足保护条件后释放冗余 Staging；因删除而释放最后有效位置须有合法永久淘汰及引用清零证据。</p>
+<div class="table-wrap"><table>
+<thead><tr><th>操作</th><th>逻辑结果</th><th>物理回收判据</th></tr></thead>
+<tbody>
+<tr>
+<td>非版本化普通删除</td>
+<td>满足授权和保留后淘汰该逻辑版本；保留必要墓碑。</td>
+<td>仍须核对共享引用、在途占用及 DR 依赖。</td>
+</tr>
+<tr>
+<td>版本化普通删除</td>
+<td>创建独立 Delete Marker，历史内容版本仍可按版本访问。</td>
+<td>不因标记释放旧版本 Staging、解除旧物理引用或增加磁带可回收字节。</td>
+</tr>
+<tr>
+<td>版本化同名覆盖</td>
+<td>新版本成为 head，旧版本继续有效。</td>
+<td>不因覆盖解除旧版本的物理引用或增加磁带可回收字节。</td>
+</tr>
+<tr>
+<td>指定内容版本永久删除</td>
+<td>权威事务核验授权、保留期及 legal hold，置 RETIRED 并记录墓碑。</td>
+<td>仅在剩余引用、占用与 DR 依赖核销后取得回收资格。</td>
+</tr>
+<tr>
+<td>移除指定 Delete Marker</td>
+<td>依协议重算 head，保留合法内容版本及标记删除证据。</td>
+<td>无内容版本进入物理可回收。</td>
+</tr>
+<tr>
+<td>生命周期规则到期</td>
+<td>由规则明确创建标记或永久淘汰；永久淘汰走同一事务和墓碑契约。</td>
+<td>以永久淘汰结果及当前持有效引用为准，时间到期本身不授权 GC。</td>
+</tr>
+</tbody>
+</table></div>
+<p>状态未知时继续保留。保护或复制消费者执行前重新核验版本活性和策略版本。S3-LLD 在开放相应 Bucket 模式之前补齐暂停版本控制和 null version 的行为矩阵及兼容测试。</p>
+<h3 id="section-40">11.2 Reclaim 物理销毁协议</h3>
+<ol>
+<li>选取候选卷，计算有效字节比例、搬迁成本、介质健康、保留锁与 DR 依赖。</li>
+<li>将卷设 DRAINING，禁止新增普通归档和普通读占用；现有读任务结束或受控取消，其他副本可承担召回。迁移阶段仅允许受卷守卫约束的专用迁移读；最终核验前关闭迁移入口并一并排空。</li>
+<li>将有效数据复制到目标卷，校验并原子切换有效位置，保留旧位置直至安全证明完成。</li>
+<li>核验活跃版本、保护故障域、法律保留、所有 reader/writer 占用、备份恢复路径及 DR 连续确认水位。</li>
+<li>权威事务以卷 generation + guard_epoch 建立排他销毁意图与一次性 token；阻止新引用和新占用，审计审批。</li>
+<li>HAL 核验实际卷身份与隔离证据后执行格式化。结果未知时禁止重发，先查询/盘点。</li>
+<li>确认格式化后提升 generation，旧定位失效；失败或未知卷进入 QUARANTINED。</li>
+</ol>
+<p>销毁许可不是普通 TTL 锁：不能在危险命令在途时因 token 过期重新开放卷。首期默认禁用自动格式化；M5 验收通过才允许受控开启。无磁带可供搬迁、DR 中断或占用无法排空时暂停回收并告警。</p>
+<h3 id="section-41">11.2.1 Volume Guard 强制安全契约（C04）</h3>
+<p>读路径按<a href="docs/db-lld-cr4-001.md#42-在途召回纳入-volume-guard-排空">DB-LLD §4.2</a>执行。排队位置只作候选。实际派发前取得稳定 <code>read_id</code> 的 HELD 占用；Worker 在本设备命令队列核对凭证、实装卷与设备 epoch 后，以冲突事务复核正常读仍处于 ACTIVE 并转 RUNNING。迁移读须有在迁移阶段仍有效的专用授权；最终关闭入口后不能再下发新的迁移读。仅确认授权后下发命令。迟到派工或切换先赢时重选位置；已开始的命令受原占用保护。超时、取消或租约失效须先封闭旧命令队列入口，并取得命令终止、排空或可靠隔离证据后再释放占用。</p>
+<p><code>vol_cur</code> 保存当前 generation；<code>vol_guard(volume_uuid,generation)</code> 保存 guard_epoch、生命周期、owner_epoch、关闭准入标记、引用汇总证明、format_operation_id、销毁许可及 DR 安全证明。普通读（非 Snapshot Read）参与 FDB Read Conflict Range；所有归档发布、引用创建/释放、读写 pin、迁移及销毁授权必须在同一守卫协议下完成。写入守卫或其冲突键必须覆盖这些并发变化；仅读 guard 不足以阻止另一事务抢先提交引用。销毁最终事务必须读取并验证权威引用范围/汇总证明，并关闭所有新引用入口。汇总维护必须与引用变更原子，不使用异步统计作为零引用证据。FDB LLD 必须给出各事务 read/write conflict key 集合与有界证明算法。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>普通读及冲突检查</th>
+<th>同事务写入</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>发布归档</td>
+<td>vol_cur、vol_guard、owner/stop epoch、封存证明</td>
+<td><code>bnd</code>、<code>archive</code>、<code>archive_event</code> 三条写入，沿用已登记卷占用</td>
+</tr>
+<tr>
+<td>获取读/写 pin</td>
+<td>当前代次、状态、所有者及准入；读 pin 同事务核对版本、槽代次与获胜位置</td>
+<td>唯一 pin、守卫冲突键</td>
+</tr>
+<tr>
+<td>Worker 准入</td>
+<td>已领 pin 属于本 Worker/设备 epoch，核验实际装载卷和准入状态</td>
+<td>条件更新 HELD → RUNNING，确认后下发物理读</td>
+</tr>
+<tr>
+<td>释放 pin / 引用</td>
+<td>对应 ID、状态、代次；幂等核验</td>
+<td>删除/核销对应引用并更新证明</td>
+</tr>
+<tr>
+<td>关闭普通准入</td>
+<td>当前 guard 与 epoch</td>
+<td>DRAINING、提升 guard_epoch；仅允许专用迁移 pin</td>
+</tr>
+<tr>
+<td>销毁准入</td>
+<td>已关闭全部入口、精确零有效引用及 pin、DR 证明、保留与 epoch</td>
+<td>LOCKED_FOR_FORMAT、唯一 format_op 和一次性许可</td>
+</tr>
+</tbody>
+</table></div>
+<p>迁移完成后以 Guard 事务关闭全部新引用与占用入口（含迁移 pin），固定卷代次和排空 ID，再分批核对有效引用、读写占用和 HAL 队列排空证据。最后短事务复核 Guard、排空 ID、证据与引用证明边界。任何能新增或重新激活旧引用的路径都须冲突或被拒绝。核验不完整时禁止销毁。</p>
+<pre><code class="language-text">ACTIVE → DRAINING → LOCKED_FOR_FORMAT → FORMATTING → VERIFYING
+                              |               |           |
+                              +--- UNKNOWN &lt;--+           |
+                                       |                  |
+                                 只读核验及对账 -----------+
+                                       |                  |
+                              QUARANTINED        ACTIVE(new generation)
+</code></pre>
+<p>销毁许可绑定 operation_id、volume_uuid、old_generation、target_generation、guard_epoch、owner_epoch、stop_epoch、批准人及证据摘要；HAL 验证实际设备独占与介质身份，消费许可后持久化执行意图再发物理命令。许可失效、进程退出或 RPC 超时不自动释放锁。FDB 事务重试闭包内严禁调用 FormatVolume 或其他物理副作用。</p>
+<p>上述许可还绑定已生效策略版本、受支持恢复点集合版本及 DR 连续确认边界。消费时复核相同的授权、策略和恢复证据，核验与登记意图使用能产生冲突的条件更新。已建立销毁意图的卷代次不得被新恢复点、重定向或保留策略重新作为有效位置。销毁已在途时保留锁，并将任何范围变化留待核验。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>结果未知的物理证据</th>
+<th>恢复动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>旧 generation 且有证据证明格式化未执行、旧介质完整</td>
+<td>再核验引用、占用、DR、审批和物理隔离；签发新操作许可；不可原样重发</td>
+</tr>
+<tr>
+<td>预期新 generation 且 LTFS Label、索引及自定义标记完整</td>
+<td>幂等补交 format_op 完成与 vol_cur 新代次；不重复格式化</td>
+</tr>
+<tr>
+<td>仍见旧标记但无法证明未执行，或中途格式化、标记缺失</td>
+<td>QUARANTINED；人工核验，不自动重跑</td>
+</tr>
+<tr>
+<td>未知介质身份/代次、不可读、证据冲突</td>
+<td>QUARANTINED；禁止写入与销毁</td>
+</tr>
+<tr>
+<td>新代次确认但 DB commit 返回未知</td>
+<td>按 operation_id 查持久凭据并核验 vol_cur；同 ID 同参数幂等确认</td>
+</tr>
+<tr>
+<td>任何有效引用、pin、保留或 DR 安全证明不成立</td>
+<td>禁止继续，严重告警；恢复调查</td>
+</tr>
+</tbody>
+</table></div>
+<p>介质代次协议：候选在 LTFS 新卷初始化时写入 CryoVault 专用 volume marker（例如 <code>/cryovault/volume.json</code>），含稳定 volume_uuid、generation、format_operation_id、格式版本及校验；与 LTFS 卷标、介质稳定身份绑定并完成同步、卸载/重挂核验。LTFS 原生带头不保证含自定义 generation；物理标记位置、原子性和掉电窗口必须由 ADR-010 真机验证。若格式化成功但标记尚未写入即故障，属于未知，不得将缺失标记解释为旧代次或自动再格式化。</p>
+<h3 id="section-42">11.3 DR 事件与恢复点</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>业务事实</th><th>同一 FDB 事务中的状态和事件</th><th>重放条件</th></tr></thead>
+<tbody>
+<tr>
+<td>已受理对象版本</td>
+<td>写有效版本、逻辑指针及 <code>upload_commit</code>，追加 <code>VersionAccepted</code>。</td>
+<td>验证不可变的字节来源或后续已提交位置；标记未知或离线的恢复状态。</td>
+</tr>
+<tr>
+<td>归档提交</td>
+<td>写 <code>bnd</code> 与 <code>archive</code> 的 COMMITTED，追加 Bundle 级 <code>ArchiveCommitted</code>。</td>
+<td>核验唯一获胜 Attempt 与封存清单，禁止使用事件创建缺少逻辑提交的版本。</td>
+</tr>
+<tr>
+<td>删除标记、永久删除及生命周期永久淘汰</td>
+<td>同事务更新版本、head 与相应标记或墓碑，追加 <code>DeleteMarkerCreated</code> 或 <code>VersionRetired</code>。删除标记移除同样记录事件。</td>
+<td>依据版本身份和命名空间顺序幂等应用，永久淘汰拒绝迟到归档或迁移复活。</td>
+</tr>
+<tr>
+<td>副本位置切换</td>
+<td>比较更新槽代次及反向引用，追加 <code>ReplicaMoved</code>。</td>
+<td>验证新位置提交证明、旧位置标识与目标故障域。</td>
+</tr>
+<tr>
+<td>卷格式化</td>
+<td>发放销毁许可时写 <code>VolumeFormatIntent</code>，确认实际介质后以另一个 FDB 事务更新 <code>format_op</code> 与 <code>vol_cur</code> 并写 <code>VolumeFormatConfirmed</code>。</td>
+<td>仅凭意图不能提升代次。未获得介质证据时保持隔离。</td>
+</tr>
+</tbody>
+</table></div>
+<p>Outbox 与权威提交同事务；事件记录稳定 ID、事务顺序 token、成员摘要和 payload 位置。事件消费者至少一次投递、幂等应用；分区并行与连续确认水位分别记录，禁止跳过未完成间隙推进可销毁水位。FDB 使用 Versionstamp + 事件序号构造稳定排序；Versionstamp 本身可能有间隔，连续水位指已扫描事件序列无未完成事件，不是整数逐一加一。业务可按分区并行处理，DR 确认必须按已扫描边界与完成证明推进，不把 PG 自增序列当作提交顺序。事件裁剪必须满足全部必要消费者确认、恢复点策略和审计保留。</p>
+<p>使用固定源 read version 边界导出。异地逐批核对前序边界、事件内容摘要与必要的不可变清单页，全部持久化后才推进连续确认。只有必要消费者已完成、异地连续确认且仍受支持的最老检查点无需该前缀时，才裁剪事件和清单。重放以一致快照版本 C 开始，按源提交顺序应用大于 C 且已证明完整的窗口。参考<a href="docs/db-lld-cr4-001.md#44-事件顺序检查点消费与裁剪">DB-LLD §4.4</a>。</p>
+<p>全损 RPO 分别度量逻辑事件和可读字节；对仅在站内 Staging 的已受理对象，除非异地已有可验证的耐久字节副本，否则该时段不能计入全损字节保护。具体 RPO/RTO、支持范围和超目标处置由 DR-LLD / ADR-009 冻结，AT-051 实测事件与字节恢复点及差距。</p>
+<p>灾备可见性还须防止丢失已确认的删除后复活旧数据。若最后连续确认之后可能存在未恢复的已确认删除，旧快照不能证明相关版本仍存活。须用异地完整的删除证据或独立权威对账证明其状态；证据缺口覆盖的范围保持隔离，无法界定时保持全局隔离。RPO 允许的事件缺口不构成开放未知版本或解除只读的授权。</p>
+<p>主站点灾备恢复必须进入 RECOVERY_READONLY，按 §11.5 执行快照、事件重放及介质对账；恢复前隔离旧站点。旧卷格式化之前，证明所有承诺支持的恢复点能够定位当前有效的副本，或者有经过验证的可重定向日志与保留规则；仅本地位置切换不足够。异地复制中断时，允许安全范围内归档继续，危险销毁须等待。</p>
+<h3 id="section-43">11.4 离线救援边界</h3>
+<p>独立 rescue 工具支持 inventory、manifest scan、checksum verify、导出可证明物理对象、构造候选索引。介质上的 Manifest 可能含未提交、已删除或过时版本；没有权威快照/墓碑/提交日志时，只能重建候选救援目录，不得直接当作原 S3 Namespace 或重新暴露已删除内容。救援过程只读，默认不格式化或修改介质。跨版本黄金样本、救援工具与加密密钥恢复流程须长期维护。</p>
+<h3 id="section-44">11.5 灾备只读四维对账（C08）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>权威输入</th>
+<th>核验与差异处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1 逻辑命名空间</td>
+<td>ns_cur/ns_ver、删除墓碑、已生效策略</td>
+<td>检查当前版本、保留及历史版本；禁止根据介质扫描复活删除对象</td>
+</tr>
+<tr>
+<td>D2 物理位置</td>
+<td>loc、bnd、archive、vol_cur</td>
+<td>核验 Attempt、段偏移、摘要、代次和提交证据；孤儿位置隔离</td>
+</tr>
+<tr>
+<td>D3 实际介质</td>
+<td>库存、介质稳定身份、LTFS Label/Index、Manifest、数据摘要</td>
+<td>只读核验物理身份与内容；冲突、不可读、离线分别记录</td>
+</tr>
+<tr>
+<td>D4 事件及保护</td>
+<td>连续 DR 水位、事件摘要、策略、有效副本及故障域</td>
+<td>检测缺口、重复、错误保护、恢复点与销毁冲突</td>
+</tr>
+</tbody>
+</table></div>
+<p>恢复过程：隔离旧站点及物理写权限 → 持久进入 RECOVERY_READONLY → 恢复 PG/FDB 快照与配置版本至隔离恢复环境 → 重放至可证明一致的恢复点（重放属于恢复写入，不对正常业务开放）→ 枚举介质并执行四维对账 → 保存差异报告 → 授权限定修复 → 返回只读复验 → 按范围签发恢复许可。禁止直接开放正常业务写入。对账证据保存于独立恢复键域，带 recovery_run_id、快照 ID、事件水位、介质代次、检测级别、证据哈希及审批者。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>等级</th>
+<th>核验范围</th>
+<th>准入用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1 快速</td>
+<td>元数据、事件连续性、库存与历史提交凭据</td>
+<td>基础恢复判断；不替代物理验证</td>
+</tr>
+<tr>
+<td>L2 介质</td>
+<td>实际卷身份/代次、LTFS 索引、Manifest</td>
+<td>按卷确认读路径与索引一致；未校验内容不能宣称已通过 L3</td>
+</tr>
+<tr>
+<td>L3 完整</td>
+<td>实际对象字节或指定全卷数据端到端校验</td>
+<td>重大损坏、完整性验收、深度巡检</td>
+</tr>
+</tbody>
+</table></div>
+<p>百亿级恢复不强制在开放任何服务前扫描全部介质，但须隔离 UNVERIFIED 卷及其依赖范围。已通过对应门禁的只读对象可分批开放；新写入仅能在全局权威状态、旧站点隔离、事件完整性及目标范围均确认后受控启用。未知卷不得参与写入、Reclaim、格式化；离线卷不是 LOST。恢复许可绑定租户/池/卷代次、recovery_run_id、stop_epoch 和证据版本；差异变化立即撤销相关范围许可。未解决差异和剩余风险必须进入恢复报告，不能仅凭 L1 全局解除只读。</p>
+<p>销毁水位：对每个承诺可恢复的快照/日志组合，必须证明可定位有效数据，或已持久保存且验证可重定向的新位置；DR 事件连续确认、介质代次、保护故障域及保留策略共同决定销毁许可。异地积压或水位不明时禁止格式化旧卷，允许有容量保障的非危险任务继续。</p>
+<h2 id="section-45">12. 工程实现、接口与运维</h2>
+<h3 id="section-46">12.1 仓库结构与模块依赖</h3>
+<pre><code class="language-text">CryoVault/
+├── AGENTS.md
+├── cmd/{cryovaultd,cryovaultctl,cryovault-recover}/
+├── internal/
+│   ├── domain/              # 稳定身份、状态、不变量
+│   ├── namespace/           # Bucket、版本、权限与检索
+│   ├── archive/             # 组包、Attempt、原子发布
+│   ├── recall/              # 定位、召回、读占用
+│   ├── scheduler/           # 资源预留、亲和性、公平性
+│   ├── protection/          # 副本、修复与保护状态
+│   ├── recovery/            # 状态对账及故障恢复
+│   ├── reclaim/             # 搬迁与销毁守卫
+│   ├── resource/            # 带库、驱动、磁带池
+│   ├── staging/             # 持久化、配额及 GC
+│   ├── metadata/            # 事务及选定数据库实现
+│   ├── coordination/        # 租约、Epoch、隔离协调
+│   ├── safety/              # Cluster Safety Controller
+│   └── gateway/{s3,management}/
+├── worker/{hal,agent,simulator}/
+├── api/{proto,openapi}/
+├── format/{bundle,manifest,specification,golden}/
+├── tests/{unit,contract,integration,fault-injection,hardware,benchmark,e2e}/
+├── deploy/  scripts/
+└── docs/{architecture,contracts,adr,lld,poc,acceptance,operations}/
+</code></pre>
+<p>Core 依赖领域接口，数据库和 Worker 实现不得反向依赖 Gateway；业务模块之间通过窄接口或持久事件协作。禁止跨模块直接修改私有状态。模拟器与真机使用同一契约测试套件，模拟器可注入加载延迟、介质错误、结果未知、掉线和旧 Epoch，但不得作为物理隔离或持久化验收证据。</p>
+<h3 id="section-47">12.2 Worker 控制协议</h3>
+<pre><code class="language-protobuf">// 概念接口：字段号、兼容策略与错误枚举在接口 LLD 中冻结。
+service TapeWorker {
+  rpc Discover(DiscoverRequest) returns (Inventory);
+  rpc Execute(OperationRequest) returns (OperationHandle);
+  rpc GetOperation(OperationQuery) returns (OperationStatus);
+  rpc Cancel(OperationQuery) returns (OperationStatus);
+  rpc GetEvidence(OperationQuery) returns (DurabilityEvidence);
+  rpc Health(HealthRequest) returns (HealthStatus);
+}
+// OperationRequest: operation_id, command, library_id, drive_id,
+// volume_id, generation, expected_epoch, fence_token, deadline,
+// staging_ref, manifest_hash, guard_token
+</code></pre>
+<p>上述 TapeWorker 接口持有驱动器和 LTFS 会话。机械手的 Discover、Inventory、Move 与结果查询由独立 Changer Worker 持有和鉴权；调度须分别取得两个进程的安全确认。Execute 只表示受理。长期物理操作必须能够查询结果。错误分类至少覆盖 INVALID_ARGUMENT、CONFLICT、STALE_EPOCH、RESOURCE_BUSY、MEDIA_ERROR、RETRYABLE_IO、UNKNOWN_RESULT、FENCE_REQUIRED。Cancel 仅请求在安全边界停止；未确认退出不得释放物理所有权。Worker 对操作 ID 保存请求摘要与结果，相同 ID 不同参数拒绝执行；重启后对账真实介质，不能仅以本地操作日志推断成功。</p>
+<h4>独立数据通道与安全控制接口（候选）</h4>
+<pre><code class="language-protobuf">service TapeDataPlane {
+  rpc Transfer(stream TransferFrame) returns (stream TransferAck);
+  rpc GetCheckpoint(CheckpointQuery) returns (Checkpoint);
+}
+service ClusterSafety {
+  rpc SetMode(SetModeRequest) returns (ModeCommand);
+  rpc GetMode(ModeQuery) returns (ModeStatus);
+  rpc AcknowledgeStop(StopAck) returns (AckResult);
+  rpc ApproveRecovery(RecoveryApproval) returns (RecoveryPermit);
+}
+</code></pre>
+<p>TransferFrame 包含 stream/attempt/segment/seq/offset、checksum、payload、双端 epoch 与目标 generation；TransferAck 区分 transport/spool durable/tape sealed/FDB committed，不能混用。SetMode 请求包含 command_id、expected_stop_epoch、target_mode、reason、actor；返回受理不代表全部节点已停止。GetMode 返回逐节点 ACK、未确认设备及隔离证据。ApproveRecovery 绑定对账证据、恢复范围和双人审批候选；修复与业务写入授权分离。协议字段号、错误枚举与最大帧尺寸在 LLD 冻结。</p>
+<h3 id="section-48">12.3 管理 API、CLI 与权限</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>API（候选）</th>
+<th>用途</th>
+<th>安全约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET /v1/libraries、/drives、/volumes</td>
+<td>库存与健康查询</td>
+<td>按租户及运维权限过滤</td>
+</tr>
+<tr>
+<td>POST /v1/pools、/pools/{id}/members</td>
+<td>建池、移入移出磁带</td>
+<td>检查现有引用、策略及代际</td>
+</tr>
+<tr>
+<td>POST /v1/archive、/recalls</td>
+<td>提交归档/召回任务</td>
+<td>返回 task_id；服务端权限验证</td>
+</tr>
+<tr>
+<td>GET /v1/tasks/{id}</td>
+<td>任务状态及失败原因</td>
+<td>展示不替代权威提交</td>
+</tr>
+<tr>
+<td>POST /v1/tasks/{id}/cancel</td>
+<td>请求取消</td>
+<td>不强杀危险物理操作</td>
+</tr>
+<tr>
+<td>POST /v1/reclaims/{id}/approve</td>
+<td>回收审批</td>
+<td>双人审批候选；销毁守卫仍强制</td>
+</tr>
+<tr>
+<td>POST /v1/reconcile</td>
+<td>对账</td>
+<td>默认只读预览；修复需授权</td>
+</tr>
+</tbody>
+</table></div>
+<p>CLI 首期提供 library discover、drive list、tape inventory、pool create/add-tape、archive、object list/locate/verify、recall、task list、system reconcile。所有命令为拟定接口而非当前仓库已实现能力。管理角色至少分为系统管理员、存储运维、租户管理员、归档用户、只读审计员；格式化、强制接管、保留缩短与密钥操作单独授权。S3 数据权限与设备管理权限严格分离。审计记录 actor、request_id、资源 ID、操作前后状态、结果和原因；不记录访问密钥、明文凭据或不必要的对象内容。控制通道使用双向认证及最小权限，Worker 无权执行未授权路径上的任意命令。</p>
+<h3 id="section-49">12.4 可观测性与运维</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指标或告警</th>
+<th>关键维度 / 触发规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>staging_used_bytes / accepted_unprotected_bytes</td>
+<td>租户、预算、保护积压、最老未保护对象年龄</td>
+</tr>
+<tr>
+<td>tape_io_bytes_total / tape_mount_total</td>
+<td>节点、驱动、方向、介质代际、换带成本</td>
+</tr>
+<tr>
+<td>task_queue_depth / task_wait_seconds</td>
+<td>类型、优先级、等待原因、饥饿检测</td>
+</tr>
+<tr>
+<td>archive_commit_unknown_total</td>
+<td>未知结果数量与持续时间；超阈值告警</td>
+</tr>
+<tr>
+<td>protection_deficit / unhealthy_media</td>
+<td>缺失副本、故障域、介质损坏与离线区分</td>
+</tr>
+<tr>
+<td>fencing_failure_total / quarantine_count</td>
+<td>任一物理隔离失败立即告警</td>
+</tr>
+<tr>
+<td>dr_lag / reclaim_blocked</td>
+<td>连续水位滞后、销毁禁止原因</td>
+</tr>
+<tr>
+<td>metadata_latency / transaction_retry</td>
+<td>操作类型、P95/P99、容量及复制健康</td>
+</tr>
+</tbody>
+</table></div>
+<p>统一 trace_id、task_id、attempt_id、operation_id 串联日志；高基数对象 Key 不作为指标标签。配置版本化，支持 dry-run 与审计。升级前验证磁带格式兼容、数据库迁移可回滚边界与恢复备份；滚动升级需保持协议兼容，否则停写并按正式变更窗口执行。数据库迁移不得仅依赖降级二进制回滚；不可逆迁移必须有经过演练的恢复路径。</p>
+<h2 id="section-50">13. 研发里程碑与实施任务</h2>
+<h3 id="section-51">13.1 里程碑准入门禁</h3>
+<p>以下是正式编码入口条件。对应 LLD 已通过评审，且门禁涉及的专项 PoC 证据已复核后才启动相关实现。集成中的故障注入另按 G1/G2/G5 验收。当前门禁状态均为待关闭。</p>
+<div class="table-wrap"><table>
+<thead><tr><th>门禁</th><th>约束的实施任务</th><th>启动证据</th></tr></thead>
+<tbody>
+<tr>
+<td>CR4-001</td>
+<td>CV-009；CV-010/015/018 中依赖发布或活动位置的实现</td>
+<td>DB-LLD 通过联审，POC-4 P4-01～P4-14 的结果和证据通过评审。</td>
+</tr>
+<tr>
+<td>CR4-002</td>
+<td>CV-008/014 的永久删除与回收路径；CV-017 的 Reclaim 实现</td>
+<td>S3-LLD / DB-LLD / Reclaim-LLD 联审，版本与回收专项 PoC 按有效引用矩阵取证。</td>
+</tr>
+<tr>
+<td>CR4-003</td>
+<td>CV-017/021；CV-018 的格式化与卷代次恢复路径</td>
+<td>DR-LLD / DB-LLD 联审，全损恢复专项 PoC 和 QA-PLAN 明确重放、销毁水位及解禁证据。格式化还需 CR4-006 的结果未知分支。</td>
+</tr>
+</tbody>
+</table></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>交付范围</th>
+<th>出口门禁</th>
+<th>依赖</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M0 技术验证</td>
+<td>LTFS、Fencing、数据库、Staging、介质格式</td>
+<td>G0：ADR、真机原始日志、格式黄金样本；核心安全原语成立</td>
+<td>可并行</td>
+</tr>
+<tr>
+<td>M1 单节点内核</td>
+<td>设备/池、CLI、归档、检索、召回、对账</td>
+<td>G1：端到端校验与进程/断电恢复；明确单节点故障边界</td>
+<td>G0 对应门禁</td>
+</tr>
+<tr>
+<td>M2 S3 网关</td>
+<td>PUT/GET/HEAD/LIST、Multipart、版本、删除、Restore</td>
+<td>G2：协议矩阵、客户端兼容与容量/GC 测试</td>
+<td>G1</td>
+</tr>
+<tr>
+<td>M3 并行保护</td>
+<td>多驱动、亲和性、1:N、单驱动复制、修复</td>
+<td>G3：副本策略、性能及死锁/饥饿验证</td>
+<td>G1；S3 联调依赖 G2</td>
+</tr>
+<tr>
+<td>M4 三节点 HA</td>
+<td>VIP/LB、协调、共享 Staging、设备接管</td>
+<td>G4：单节点故障及网络分区，无双写、已受理数据不丢</td>
+<td>G3、G0 Fencing</td>
+</tr>
+<tr>
+<td>M5 生命周期与 DR</td>
+<td>保留、出入库、Reclaim、灾备及独立救援</td>
+<td>G5：销毁门禁、恢复点、全损演练</td>
+<td>G4</td>
+</tr>
+<tr>
+<td>M6 企业交付</td>
+<td>UI、权限、审计、监控、安装、升级、稳定性</td>
+<td>G6：全量验收与交付清单；未关闭安全缺陷为零</td>
+<td>G5</td>
+</tr>
+</tbody>
+</table></div>
+<p>里程碑不是时间承诺。HA、DR、权限及介质兼容契约从 M0 开始设计；对应功能可在后续阶段实现。基础工程、模拟器、独立 PoC 和非危险模块可并行开发，不必等待所有 LLD；未经验证的能力不得提前启用真实数据写入或销毁。</p>
+<h3 id="section-52">13.2 第一批研发任务（建议 Jira 编号）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>任务</th>
+<th>优先级</th>
+<th>依赖 / 验收证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CV-001</td>
+<td>合并 HLD、Contracts、ADR 与旧评审追踪</td>
+<td>P0</td>
+<td>冲突裁决表、基线 commit</td>
+</tr>
+<tr>
+<td>CV-002</td>
+<td>Go/C++ 工程、CI、测试框架</td>
+<td>P0</td>
+<td>构建可复现、静态检查、契约测试</td>
+</tr>
+<tr>
+<td>CV-003</td>
+<td>设备发现、SN 与元素地址绑定</td>
+<td>P0</td>
+<td>重启、路径变化、多路径真机记录</td>
+</tr>
+<tr>
+<td>CV-004</td>
+<td>HAL/Worker、操作日志与模拟器</td>
+<td>P0</td>
+<td>CV-002/003；契约套件</td>
+</tr>
+<tr>
+<td>CV-005</td>
+<td>LTFS 封存与断电 PoC</td>
+<td>P0</td>
+<td>CV-004；真实介质重新挂载校验</td>
+</tr>
+<tr>
+<td>CV-006</td>
+<td>PG/FDB/etcd 集成及三级容量验证</td>
+<td>P0</td>
+<td>数据集、版本矩阵、HA/扩容证据；ADR-001 已决策</td>
+</tr>
+<tr>
+<td>CV-007</td>
+<td>Bundle/Manifest 格式与救援解析器</td>
+<td>P0</td>
+<td>双语言黄金样本、损坏输入测试</td>
+</tr>
+<tr>
+<td>CV-008</td>
+<td>Staging 持久化、配额、GC</td>
+<td>P0</td>
+<td>后端耐久证据、故障注入；永久删除与回收路径依赖 CR4-002</td>
+</tr>
+<tr>
+<td>CV-009</td>
+<td>原子归档发布、Outbox、对账</td>
+<td>P0</td>
+<td>CV-006/007、CV-008 的耐久接入及 CR4-001 编码门禁；结果未知与封存竞争</td>
+</tr>
+<tr>
+<td>CV-010</td>
+<td>CLI 归档与召回闭环</td>
+<td>P0</td>
+<td>CV-005/009；真机回读摘要</td>
+</tr>
+<tr>
+<td>CV-011</td>
+<td>自动故障注入基础设施</td>
+<td>P0</td>
+<td>CV-002；可重复故障点和断言</td>
+</tr>
+<tr>
+<td>CV-012</td>
+<td>磁带池与资源管理</td>
+<td>P1</td>
+<td>CV-003/004；库存、跨库位置变化</td>
+</tr>
+<tr>
+<td>CV-013</td>
+<td>多驱动调度与机械手仲裁</td>
+<td>P1</td>
+<td>CV-010/012；并发、公平性</td>
+</tr>
+<tr>
+<td>CV-014</td>
+<td>S3 网关协议矩阵</td>
+<td>P1</td>
+<td>CV-008/010；永久删除依赖 CR4-002 编码门禁；客户端测试</td>
+</tr>
+<tr>
+<td>CV-015</td>
+<td>异步保护与修复引擎</td>
+<td>P1</td>
+<td>CV-009/013；单驱动及故障域</td>
+</tr>
+<tr>
+<td>CV-016</td>
+<td>HA 与物理隔离接管</td>
+<td>P0</td>
+<td>CV-004/006/008；分区、掉电真机</td>
+</tr>
+<tr>
+<td>CV-017</td>
+<td>Reclaim/DR 联锁及救援</td>
+<td>P0</td>
+<td>CV-015/016 与 CR4-001～003 的适用编码门禁；旧恢复点验证</td>
+</tr>
+<tr>
+<td>CV-018</td>
+<td>Volume Guard 事务与物理代次恢复</td>
+<td>P0</td>
+<td>CV-004/005/009 与 CR4-001～003 的适用编码门禁；冲突测试、未知格式化证据及 CR4-006</td>
+</tr>
+<tr>
+<td>CV-019</td>
+<td>跨节点数据面与资源预留</td>
+<td>P1</td>
+<td>CV-013/015；断线、背压、死锁验证</td>
+</tr>
+<tr>
+<td>CV-020</td>
+<td>Cluster Safety Controller</td>
+<td>P0</td>
+<td>CV-002/004；首期危险操作接入命令级停机、准入及隔离契约。集群切换与旧 epoch 验收依赖 CV-016。</td>
+</tr>
+<tr>
+<td>CV-021</td>
+<td>RECOVERY_READONLY 四维对账与范围准入</td>
+<td>P0</td>
+<td>CV-017/018/020 与 CR4-003 编码门禁；分级对账与授权恢复</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="section-53">13.3 AI 辅助研发与质量责任</h3>
+<p>Architect Agent 维护契约、ADR 和依赖边界；HAL Agent 负责设备与介质；Core Agent 实现业务状态机；DB Agent 负责事务与迁移；S3 Agent 负责协议；Review Agent 独立检查并发、安全、兼容性；QA Agent 独立执行故障注入和真机测试；DevOps Agent 负责构建与交付。每项任务独立 branch/worktree，PR 关联 Jira、设计条款、测试记录及 Commit SHA。关键契约变更先评审后编码。禁止开发者仅凭自己生成的测试结论关闭 P0 问题。未执行测试标记 NOT_RUN，不能标记 PASS；模拟器和硬件报告分开。生产格式化、故障隔离、真实数据测试需要人工确认授权及测试介质范围。</p>
+<h2 id="section-54">14. 验收规范与测试矩阵</h2>
+<h3 id="section-55">14.1 验收环境与统一规则</h3>
+<p>硬件基线建议 IBM TS4300、LTO8/LTO9 介质与驱动、单节点及三节点服务器、共享 Staging、可控 FC 路径。实际拓扑、驱动代际兼容性、固件、LTFS 版本、数据库版本和冗余策略须在测试报告中固定。测试数据使用可重复种子生成，覆盖 4 KiB、1 MiB、64 MiB、1 GiB、大对象及混合目录，至少包含 1 TB 数据集；大规模元数据可采用合成记录，不能替代真机介质验证。每项测试记录初始状态、操作、故障点、预期、实际、校验摘要、日志、环境版本及 commit。故障测试在隔离测试环境运行，不对生产介质直接注入破坏。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>用例 ID</th>
+<th>场景 / 操作</th>
+<th>通过判据</th>
+<th>门禁</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AT-001</td>
+<td>重启、设备路径改变、驱动多路径扫描</td>
+<td>SN/WWN 正确绑定；无重复驱动；冲突隔离</td>
+<td>G0/G1</td>
+</tr>
+<tr>
+<td>AT-002</td>
+<td>写入中、索引同步前后、卸载中断电</td>
+<td>未封存不发布；已确认封存的内容重新挂载可读且摘要一致</td>
+<td>G0</td>
+</tr>
+<tr>
+<td>AT-003</td>
+<td>Fencing：旧节点控制网断开但 FC 仍通</td>
+<td>新节点未证明隔离前不得写；旧节点无法双写</td>
+<td>G0/G4</td>
+</tr>
+<tr>
+<td>AT-004</td>
+<td>PG/FDB/etcd 集成、规模基准及故障恢复</td>
+<td>已确认提交不丢；记录版本、容量、吞吐及 HA；不重新选型</td>
+<td>G0/G4</td>
+</tr>
+<tr>
+<td>AT-005</td>
+<td>Bundle 跨语言解析、截断、恶意长度、版本兼容</td>
+<td>黄金样本一致；损坏安全拒绝；无越界解析</td>
+<td>G0</td>
+</tr>
+<tr>
+<td>AT-006</td>
+<td>上传中断、封存后 DB 未提交、提交返回未知</td>
+<td>已受理数据不丢；无有效引用误删；未知可对账</td>
+<td>G1/G2</td>
+</tr>
+<tr>
+<td>AT-007</td>
+<td>1 TB 文件归档、清缓存后召回</td>
+<td>所有文件大小、内容摘要及逻辑身份一致</td>
+<td>G1</td>
+</tr>
+<tr>
+<td>AT-008</td>
+<td>Attempt 失败重试、迟到索引批次</td>
+<td>已封存索引不变；无错误可见位置</td>
+<td>G1</td>
+</tr>
+<tr>
+<td>AT-009</td>
+<td>大 Bundle 分批索引及原子发布</td>
+<td>发布事务有界；发布前不可见、发布后位置正确</td>
+<td>G1</td>
+</tr>
+<tr>
+<td>AT-010</td>
+<td>永久删除与归档发布竞争</td>
+<td>不复活版本、不发虚假保护回执</td>
+<td>G2</td>
+</tr>
+<tr>
+<td>AT-011</td>
+<td>GC 与上传、召回、归档读占用并发</td>
+<td>活跃/未知/唯一数据不误删；占用与销毁互斥</td>
+<td>G1/G2</td>
+</tr>
+<tr>
+<td>AT-012</td>
+<td>S3 Key、Prefix、Delimiter、覆盖、多版本分页</td>
+<td>保留原始 Key；符合冻结的 S3 语义</td>
+<td>G2</td>
+</tr>
+<tr>
+<td>AT-013</td>
+<td>Multipart 重传、Abort、Complete 未知、超配额</td>
+<td>无不完整可见版本；配额不泄漏；返回明确错误</td>
+<td>G2</td>
+</tr>
+<tr>
+<td>AT-014</td>
+<td>冷对象 GET、Restore、Range、召回过期</td>
+<td>协议响应符合矩阵；热缓存清理不丢逻辑版本</td>
+<td>G2</td>
+</tr>
+<tr>
+<td>AT-015</td>
+<td>Staging 满、带库长期离线</td>
+<td>背压生效；恢复资源保留；不清未保护数据</td>
+<td>G2/G3</td>
+</tr>
+<tr>
+<td>AT-016</td>
+<td>两驱动四磁带任务与并发召回</td>
+<td>无资源死锁；亲和性有效；公平性满足冻结上限</td>
+<td>G3</td>
+</tr>
+<tr>
+<td>AT-017</td>
+<td>独立多副本写入，单驱动故障</td>
+<td>快驱动不被慢驱动强同步拖住；从未达保护策略保持 PENDING，已达保护策略后失配才转 DEGRADED。</td>
+<td>G3</td>
+</tr>
+<tr>
+<td>AT-018</td>
+<td>单驱动顺序写、源带分段复制及中断恢复</td>
+<td>段 checkpoint 可恢复；源不提前清理；记录换带成本</td>
+<td>G3</td>
+</tr>
+<tr>
+<td>AT-019</td>
+<td>副本损坏、出库、策略变更、跨带库修复</td>
+<td>保护状态和故障域正确；修复不静默降级</td>
+<td>G3</td>
+</tr>
+<tr>
+<td>AT-020</td>
+<td>机械手故障、TapeAlert、清洗介质耗尽</td>
+<td>有界重试；正确隔离；无冲突物理命令</td>
+<td>G1/G3</td>
+</tr>
+<tr>
+<td>AT-021</td>
+<td>Scheduler/Worker/节点掉电及接管</td>
+<td>受理数据零丢失；无双写；记录实际 RTO</td>
+<td>G4</td>
+</tr>
+<tr>
+<td>AT-022</td>
+<td>PG/FDB/协调/Staging 部分不可用</td>
+<td>权威状态不分叉；危险操作 fail-closed</td>
+<td>G4</td>
+</tr>
+<tr>
+<td>AT-023</td>
+<td>读占用、保留锁、回收并发</td>
+<td>活跃读与保留数据不被格式化</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-024</td>
+<td>格式化结果未知及旧 generation 重放</td>
+<td>不盲目重发；旧引用无效；未知卷隔离</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-025</td>
+<td>DR 事件重复、乱序、缺口及大事件</td>
+<td>幂等重放；连续确认不跨缺口；业务并行不受全局串行限制</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-026</td>
+<td>异地中断、Reclaim、主站全损组合</td>
+<td>旧恢复点仍可定位有效数据，或销毁被禁止</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-027</td>
+<td>数据库全损：快照/事件/介质救援</td>
+<td>权威恢复路径正确；仅介质救援不复活已删除版本</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-028</td>
+<td>RBAC、跨租户访问、销毁审批、审计</td>
+<td>越权全部拒绝；操作可追溯；日志无明文秘密</td>
+<td>G2/G6</td>
+</tr>
+<tr>
+<td>AT-029</td>
+<td>旧介质读取、升级、回滚及备份恢复</td>
+<td>历史格式可读；不兼容迁移有恢复证据</td>
+<td>G6</td>
+</tr>
+<tr>
+<td>AT-030</td>
+<td>168 小时混合负载、故障注入与容量增长</td>
+<td>无数据错误、无双写、无持续资源泄漏；性能满足冻结值</td>
+<td>G6</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="section-56">14.1.1 v1.1 新增专项验收</h3>
+<p>所有用例当前状态 NOT_RUN；先通过模拟器/事务并发测试，再按表执行必要真机或多节点故障注入。各用例独立保存环境、操作 ID、日志、断言及 Commit SHA。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>用例 ID</th>
+<th>场景 / 故障注入</th>
+<th>强制通过判据</th>
+<th>门禁</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AT-031</td>
+<td>连续 PUT V1/V2/V3，反序归档提交</td>
+<td>ns_cur 恒为最后成功逻辑版本，旧版本按策略读取；物理发布不改 head</td>
+<td>G1/G2</td>
+</tr>
+<tr>
+<td>AT-032</td>
+<td>PUT 已持久化，FDB commit 未知，GC 并发</td>
+<td>凭证核验；无已受理 blob 被误删；未知保留</td>
+<td>G1/G2</td>
+</tr>
+<tr>
+<td>AT-033</td>
+<td>归档提交与 guard 关闭双向竞争，强制两种提交顺序</td>
+<td>关闭先成功则发布失败；发布先成功则零引用门禁失败；无有效引用丢失</td>
+<td>G1/G5</td>
+</tr>
+<tr>
+<td>AT-034</td>
+<td>新读 pin 与销毁许可并发；召回选中旧槽后暂停、迁移阶段结束时出现迟到派工、设备 epoch 改变、租约超时或取消回执丢失</td>
+<td>旧槽或关闭准入先赢时零面向旧卷的新读命令；已授权命令完成或隔离前保持占用；关闭迁移入口、核验零有效引用和占用后方可销毁</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-035</td>
+<td>格式化命令前后断电、RPC 超时、marker 未写/损坏</td>
+<td>不盲重发；新代次确认才补交；未知隔离；真机证据</td>
+<td>G0/G5</td>
+</tr>
+<tr>
+<td>AT-036</td>
+<td>format_op 完成事务返回未知，旧代次命令重放</td>
+<td>稳定 ID 幂等；旧代次拒绝；无重复物理格式化</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-037</td>
+<td>单副本、双副本未完成、已保护后损坏、离线</td>
+<td>ARCHIVED/PENDING/PROTECTED/DEGRADED 分离；离线不等于 LOST</td>
+<td>G3</td>
+</tr>
+<tr>
+<td>AT-038</td>
+<td>跨节点复制断线、重复帧、旧 attempt、数据损坏</td>
+<td>校验失败拒绝；仅从持久边界恢复；不删除源副本</td>
+<td>G3/G4</td>
+</tr>
+<tr>
+<td>AT-039</td>
+<td>慢目标、缓冲满、网络抖动、双任务反序抢驱动</td>
+<td>有界内存；背压或持久路径降级；无死锁</td>
+<td>G3</td>
+</tr>
+<tr>
+<td>AT-040</td>
+<td>DRAIN_SCHEDULING 期间归档、召回、上传</td>
+<td>新调度被拒；存量安全结束；不启动销毁</td>
+<td>G1/G4</td>
+</tr>
+<tr>
+<td>AT-041</td>
+<td>HALT_IMMEDIATE 时 LTFS sync / changer / format 在途</td>
+<td>不强杀；记录未知；未确认节点隔离；不虚报 HALTED</td>
+<td>G4/G5</td>
+</tr>
+<tr>
+<td>AT-042</td>
+<td>etcd watch 断开、旧 epoch、Leader 切换与重启</td>
+<td>新危险命令 fail-closed；停止模式不会自动解除</td>
+<td>G4</td>
+</tr>
+<tr>
+<td>AT-043</td>
+<td>PG 策略发布中断、FDB 与 etcd epoch 更新中断</td>
+<td>使用已生效策略；不静默降级；无物理双写</td>
+<td>G4</td>
+</tr>
+<tr>
+<td>AT-044</td>
+<td>灾备快照与事件缺口、错误代次、墓碑、保护失配</td>
+<td>四维差异报告完整；正常写入和销毁拒绝</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-045</td>
+<td>离线/未核验卷与已验证范围混合恢复</td>
+<td>按范围授权；未知卷禁止写/回收；不错误标 LOST。注入最后异地确认点之后丢失的已确认删除，影响范围不能证明时不得开放相关内容</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-046</td>
+<td>旧站点仍在线、旧快照恢复、旧 token 重放</td>
+<td>旧站点隔离；新 incarnation/epoch 拒绝旧命令</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-047</td>
+<td>DR 滞后期间迁移、格式化请求、主站全损</td>
+<td>保留可恢复路径；否则销毁被拒；恢复点可定位有效副本</td>
+<td>G5</td>
+</tr>
+<tr>
+<td>AT-048</td>
+<td>1 亿/10 亿/100 亿规模及单节点故障、扩容重平衡</td>
+<td>按 POC-3 记录每档实测可用 NVMe、真实 KV 放大、延迟、RPO/RTO 及重平衡；无实测不作为已交付容量。千亿规模另列验证范围与退出条件</td>
+<td>G0/G4/G6</td>
+</tr>
+<tr>
+<td>AT-049</td>
+<td>归档 A 已提交但响应丢失，B 接管并尝试新 Attempt，A 迟到重试；模拟响应过期和旧 GC 接管</td>
+<td>同一 archive_id 只有一个获胜 Attempt、一个提交事件；过期响应不影响有效位置；旧 GC 不删除获胜记录。引用 P4-03/06/10。</td>
+<td>CR4-001 / G1</td>
+</tr>
+<tr>
+<td>AT-050</td>
+<td>同一版本化对象分别创建标记、覆盖、移除标记、指定版本永久删除和生命周期淘汰；并发 Staging GC 与 Reclaim</td>
+<td>两条回收通道采用同一判定；未永久淘汰的历史内容仍按版本读，不释放其有效 Staging 引用或增加磁带可回收字节；保留期和 hold 全程有效。</td>
+<td>CR4-002 / G2/G5</td>
+</tr>
+<tr>
+<td>AT-051</td>
+<td>快照 C 之后事件已到而清单缺页、已接受对象仍在站内 Staging、末段含已确认删除，模拟主站全损</td>
+<td>缺页不推进确认或销毁水位；分别测出逻辑事件与可读字节恢复点，按策略判定 RPO；删除未知范围继续隔离。引用 P4-13/14。</td>
+<td>CR4-003 / G5</td>
+</tr>
+<tr>
+<td>AT-052</td>
+<td>分别故障注入 Coordinator、Storage、TLog、事务角色及任一物理节点；恢复节点并重平衡，期间持续提交业务读写</td>
+<td>POC-3 按三 Coordinator、三节点 triple 候选拓扑记录。确认提交零丢失；客户端透明重试无业务终态失败，从故障注入到代表性业务读写恢复成功 ≤5 秒。逐角色记录结果，生产拓扑按实测冻结。</td>
+<td>CR4-004 / G4</td>
+</tr>
+<tr>
+<td>AT-053</td>
+<td>回收或紧急停止期间尝试从停用的迁移队列派工；在签发销毁许可后并发更改恢复点或保留策略</td>
+<td>新增占用或恢复依赖失败或使许可失效。既有命令完成或可靠隔离前不得释放锁或宣告安全。</td>
+<td>CR4-003 / G4/G5</td>
+</tr>
+<tr>
+<td>AT-054</td>
+<td>分别耗尽上传、召回与复制借用预算，保留恢复所需空间；验证无 PR 设备静态绑定和人工迁移</td>
+<td>超配额请求按协议背压，不占用恢复保留量；在无旧路径隔离证据时不接管。相关硬件路径须有真机证据。</td>
+<td>CR4-006 / G0/G2/G4</td>
+</tr>
+</tbody>
+</table></div>
+<p>AT-033/034 要求使用可控事务屏障复现竞争，而非只靠随机并发；AT-035/041 需授权测试介质和隔离真机环境；AT-048 可按发布档位分阶段执行，未实测档位不能记为已交付。AT-052 的业务可用性通过真实客户端观测，报告服务恢复与副本重建两个时间点。</p>
+<h3 id="section-57">14.2 性能与容量目标</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>建议目标 / 测量方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>数据完整性</td>
+<td>归档与召回对象端到端摘要一致率 100%</td>
+</tr>
+<tr>
+<td>大文件持续归档</td>
+<td>单驱动有效负载吞吐 ≥ 同条件真机基准的 85%（候选）</td>
+</tr>
+<tr>
+<td>多驱动扩展</td>
+<td>测量 S(n)=T(n)/T(1)，记录 FC、CPU、Staging 瓶颈；目标由实测冻结</td>
+</tr>
+<tr>
+<td>小文件</td>
+<td>对比未聚合基准；测有效 MB/s、对象/s、封存等待 P95</td>
+</tr>
+<tr>
+<td>机械效率</td>
+<td>每 TB 装卸次数、定位耗时、驱动繁忙率；比较轮询与亲和性</td>
+</tr>
+<tr>
+<td>元数据</td>
+<td>分档规模下 PUT/HEAD/LIST/PUBLISH 的 P95/P99、容量及恢复时间</td>
+</tr>
+<tr>
+<td>HA/DR</td>
+<td>区分 API、FDB、设备接管与全损恢复。FDB 按 AT-052 验收，其他 RPO/RTO 在相应的 HA/DR 详细设计中冻结。</td>
+</tr>
+<tr>
+<td>长稳</td>
+<td>168 小时混合业务；资源、句柄、任务积压和异常率趋势可解释</td>
+</tr>
+</tbody>
+</table></div>
+<p>性能测试必须说明压缩率、文件大小分布、数据可压缩性、写入与封存边界、读回校验策略、并发数、网络和实际驱动类型。85% 与 168 小时为建议研发目标，并非已有实测结果。安全门禁不得通过放松校验换取性能。1 亿、10 亿、100 亿为容量分档，不自动视为首版承诺。</p>
+<h2 id="section-58">15. 评审追踪、待决策事项与最终交付</h2>
+<h3 id="section-59">15.1 既有 Review 问题承接</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>追踪项</th>
+<th>本规范对应</th>
+<th>关闭证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CR4-001 / CR5-003</td>
+<td>DB-LLD §3–5；第 7、11 章的提交赢家、介质凭据、读排空、保留与裁剪</td>
+<td><a href="docs/poc-4-validation-plan.md">POC-4 P4-01～P4-14</a>；AT-008/009/033/034/049/051</td>
+</tr>
+<tr>
+<td>CR4-002</td>
+<td>S3-LLD / DB-LLD / Reclaim-LLD；§4.5、§11.1 统一有效引用</td>
+<td>版本与回收专项 PoC；AT-010/012/023/050</td>
+</tr>
+<tr>
+<td>CR4-003 / CR5-005/008</td>
+<td>DR-LLD / DB-LLD / QA-PLAN；§11.3–11.5 的事件、校验范围及销毁联锁</td>
+<td>全损恢复专项 PoC；AT-025～027/044～047/051/053</td>
+</tr>
+<tr>
+<td>CR4-004 / CR5-007</td>
+<td>第 3、10 章的 FDB 全角色单节点容灾</td>
+<td>POC-3；AT-004/021/022/052</td>
+</tr>
+<tr>
+<td>CR4-005</td>
+<td>第 3 章的真实 KV 容量与生产硬件矩阵</td>
+<td>POC-3；AT-048，千亿规模单列</td>
+</tr>
+<tr>
+<td>CR4-006 / CR5-010</td>
+<td>HAL/DB/SCHED/DR LLD 逐条映射继承项；跨卷 Replica、队列、静态绑定、Staging 与格式化分支</td>
+<td>LLD 对照表、ADR、冻结提交与 AT-034～036/054</td>
+</tr>
+<tr>
+<td>CR5-001/006</td>
+<td>第 5、8 章：Staging、GC、大对象</td>
+<td>AT-006/011/013/015</td>
+</tr>
+<tr>
+<td>CR5-002</td>
+<td>第 4、10 章：权威状态、协调</td>
+<td>AT-003/021/022</td>
+</tr>
+<tr>
+<td>CR5-004/009</td>
+<td>第 9 章：多副本、动态分段</td>
+<td>AT-017/018/019</td>
+</tr>
+</tbody>
+</table></div>
+<p>本表是设计覆盖关系，不代表 CR 已关闭。编号沿用此前评审建议，实际仓库台账需在 CV-001 核对。</p>
+<h3 id="section-60">15.2 待决策事项（ADR）</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ADR</th>
+<th>决策</th>
+<th>默认处理 / 门禁</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ADR-001</td>
+<td>PG 17 + FDB + etcd（已决策）</td>
+<td>取消 PG-only 候选；保留容量、HA、版本兼容门禁</td>
+</tr>
+<tr>
+<td>ADR-002</td>
+<td>etcd 协调（已决策）；物理隔离待验证</td>
+<td>验证实际支持的物理 Fencing；失败时禁止自动接管</td>
+</tr>
+<tr>
+<td>ADR-003</td>
+<td>Staging 后端与耐久承诺</td>
+<td>验证文件/对象持久化与单故障容忍</td>
+</tr>
+<tr>
+<td>ADR-004</td>
+<td>systemd 或容器部署</td>
+<td>按硬件访问、升级、权限与可维护性选择</td>
+</tr>
+<tr>
+<td>ADR-005</td>
+<td>Bundle 字节格式、分段与校验</td>
+<td>黄金样本及独立救援先行</td>
+</tr>
+<tr>
+<td>ADR-006</td>
+<td>LTFS 封存原语与读回验证等级</td>
+<td>真实介质断电测试通过后冻结</td>
+</tr>
+<tr>
+<td>ADR-007</td>
+<td>S3 兼容范围、最大对象与 Restore 语义</td>
+<td>客户端兼容和容量测试先行</td>
+</tr>
+<tr>
+<td>ADR-008</td>
+<td>产品 SLA、容量和性能分档</td>
+<td>硬件实测后确定，禁止仅以理论性能承诺</td>
+</tr>
+<tr>
+<td>ADR-009</td>
+<td>DR 恢复点保留、RPO/RTO 与离线副本</td>
+<td>明确支持的恢复路径及物理销毁水位</td>
+</tr>
+<tr>
+<td>ADR-010</td>
+<td>物理 generation marker 与格式化核验</td>
+<td>真机断电、标记丢失、代次核验与隔离</td>
+</tr>
+<tr>
+<td>ADR-011</td>
+<td>跨节点流参数、持久 spool 与启用准入</td>
+<td>背压、双端故障、断点及资源预留压测</td>
+</tr>
+<tr>
+<td>ADR-012</td>
+<td>紧急停止传播与物理隔离机制</td>
+<td>Stop Epoch、控制面不可达及不可中断命令验证</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="section-61">15.2.1 强制契约文件与研发追踪</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>契约文件（docs/contracts/）</th>
+<th>实施章节</th>
+<th>关联任务与验收</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C01-namespace-visibility.md</td>
+<td>§4/5/7</td>
+<td>CV-009/014；AT-010/031</td>
+</tr>
+<tr>
+<td>C02-staging-durability.md</td>
+<td>§4/5</td>
+<td>CV-008；AT-006/011/032</td>
+</tr>
+<tr>
+<td>C03-bundle-atomic-publish.md</td>
+<td>§6/7</td>
+<td>CV-005/009；P4-01～P4-14；AT-008/009/033/049</td>
+</tr>
+<tr>
+<td>C04-volume-guard.md</td>
+<td>§11.2</td>
+<td>CV-018；P4-07/11；AT-033～036/053</td>
+</tr>
+<tr>
+<td>C05-device-fencing.md</td>
+<td>§10</td>
+<td>CV-016；AT-003/021/043/046</td>
+</tr>
+<tr>
+<td>C06-cross-node-streaming.md</td>
+<td>§9.4/12</td>
+<td>CV-019；AT-038/039</td>
+</tr>
+<tr>
+<td>C07-cluster-emergency-stop.md</td>
+<td>§10.1/12</td>
+<td>CV-020；AT-040–042</td>
+</tr>
+<tr>
+<td>C08-disaster-reconciliation.md</td>
+<td>§11.3/11.5</td>
+<td>CV-017/021；P4-13/14；AT-044～047/051/053</td>
+</tr>
+</tbody>
+</table></div>
+<p>上述契约为后续仓库拆分的建议文件名，本文为合并规范，不表示已创建八个独立文件。每个契约需包含不变量、事务边界、接口及错误码、故障窗口、验收引用。P0 对应 LLD 与专项 PoC 的复审决定正式编码准入；集成故障注入与生产门禁单独记录。</p>
+<h3 id="remaining-design-decisions">15.3 待联审的设计选择</h3>
+<ul>
+<li>DB / SCHED 确认大对象、多 Bundle Replica 超过候选 16 卷时的完整发布模型，以及 Bundle 级事件与 <code>q_arc</code> / <code>q_rep</code> 逐对象派生的幂等、保序和补偿契约。部分副本不能计入 PROTECTED。</li>
+<li>CV-001 记录固定目录分片、参考稿 TAR 布局与本稿候选二进制容器、跨节点直流与默认持久 Staging 的差异。只有经裁决的键、介质格式和复制默认路径才能冻结写入契约；介质变更须有黄金样本与独立救援兼容证据。</li>
+<li>DR-LLD / ADR-009 冻结各保护策略的全损 RPO/RTO、检查点寿命、异地删除证据和未落带字节的耐久边界。待定数值不用于验收通过判定。</li>
+</ul>
+<h3 id="section-62">15.4 发布交付清单</h3>
+<p>交付物包含冻结 HLD/LLD/Contracts/ADR、源码及构建清单、安装与升级包、硬件兼容矩阵、配置样例、API 与 CLI 手册、监控告警及运维手册、介质格式规范与独立救援工具、数据库备份恢复手册、测试报告及原始证据、已知限制和未关闭问题。核心数据安全门禁全部通过、P0 未关闭数为零、P1 例外经正式风险审批且不违反安全不变量，才可批准对应生产能力。</p>
+<p><strong>最终结论：</strong> 本规范建议以可靠磁带归档内核作为研发起点，在真实介质和故障验证基础上渐进交付 S3、多副本、HA、Reclaim 与灾备。当前为待复审的候选实施规范。本文使用 v6.2.1 冻结的架构路线，PoC、真机门禁和各模块正式编码仍按对应评审记录推进。</p>
+</article><footer>CryoVault · Engineering Specification v1.1 · End of document</footer></main><script>const links=[...document.querySelectorAll('nav a')];const observer=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){links.forEach(a=>a.classList.toggle('active',a.hash==='#'+e.target.id))}},{rootMargin:'0px 0px -70% 0px'});document.querySelectorAll('article h2').forEach(h=>observer.observe(h));</script></body></html>
