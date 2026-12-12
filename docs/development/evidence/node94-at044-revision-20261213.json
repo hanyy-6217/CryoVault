@@ -1,0 +1,76 @@
+{
+  "initial_report": {
+    "applied_event": 15,
+    "checkpoint_read_version": 3196842,
+    "confirmed_event": 15,
+    "dimensions": {
+      "D1": [
+        {
+          "blocking": false,
+          "code": "retired_media_quarantined",
+          "location": "old/1",
+          "version": "old"
+        }
+      ],
+      "D2": [
+        {
+          "blocking": true,
+          "code": "stale_placement_generation",
+          "current_generation": "7",
+          "location": "cold/7",
+          "placement_generation": "6",
+          "version": "survivor",
+          "volume": "cold"
+        }
+      ],
+      "D3": [
+        {
+          "blocking": true,
+          "code": "media_identity_mismatch",
+          "expected_attempt": "attempt-mirror/2",
+          "expected_generation": "2",
+          "expected_volume": "mirror",
+          "location": "mirror/2",
+          "observed_attempt": "attempt-mirror/2",
+          "observed_generation": "1",
+          "observed_volume": "mirror",
+          "version": "survivor"
+        },
+        {
+          "blocking": true,
+          "code": "authoritative_position_not_verified",
+          "location": "cold/7",
+          "version": "survivor"
+        }
+      ],
+      "D4": [
+        {
+          "blocking": true,
+          "code": "insufficient_distinct_failure_domains",
+          "required_domains": 2,
+          "verified_copies": 0,
+          "verified_domains": 0,
+          "version": "survivor"
+        },
+        {
+          "blocking": true,
+          "code": "event_prefix_incomplete"
+        },
+        {
+          "blocking": true,
+          "code": "unresolved_format_operation"
+        }
+      ]
+    },
+    "evidence_revision": "330000000000021f7100000000",
+    "evidence_sha256": "ba5d8ae7fe64f2824713261c4b1ee22952b3a1cff5a19dfe7cecac57d6746bfa",
+    "recovery_run_id": "disaster-target",
+    "required_event": 18
+  },
+  "revision_round_trip": {
+    "before_revision": "33000000000003e0c500000000",
+    "evidence_sha256": "415b31bf6d44e382ab9c271473ddc83582122d18929fe5ef1df870a9e94bd986",
+    "previous_approval_denied": true,
+    "restored_revision": "33000000000004bd2d00000000"
+  }
+}

@@ -2,12 +2,31 @@
 
 from hashlib import sha256
 import json
+import struct
 
 import fdb.tuple as tuples
 
 
+REVIEWER = "test-recovery-reviewer"
+
+
 def report_key(fixture, *parts):
     return fixture.key("reconciliation", *parts)
+
+
+def stamp_evidence(fixture, tr):
+    # Stamp the same commit that changes authoritative evidence. Restoring
+    # identical bytes in a later transaction still creates a new revision.
+    tr.set_versionstamped_value(report_key(fixture, "evidence-revision"),
+                               tuples.pack_with_versionstamp((tuples.Versionstamp.incomplete(),)))
+
+
+def valid_revision(revision):
+    try:
+        stamp, = tuples.unpack(revision)
+    except (ValueError, TypeError, IndexError, struct.error):
+        return False
+    return isinstance(stamp, tuples.Versionstamp) and stamp.is_complete() and stamp.user_version == 0
 
 
 def render_report(fixture, tr, expected_end):
@@ -17,6 +36,7 @@ def render_report(fixture, tr, expected_end):
     rows = [(tuples.unpack(row.key)[len(fixture.prefix):], row.value)
             for row in tr.get_range(span.start, span.stop)]
     facts = {key: value for key, value in rows if key[0] not in ("reconciliation", "mode", "normal-operation")}
+    revision = tr[report_key(fixture, "evidence-revision")].value
     dimensions = {code: [] for code in ("D1", "D2", "D3", "D4")}
 
     def finding(dimension, code, version=None, location=None, blocking=True, **details):
@@ -117,6 +137,10 @@ def render_report(fixture, tr, expected_end):
             finding("D4", "event_receipt_chain_incomplete")
     if any(key[0] == "format-intent" for key in facts):
         finding("D4", "unresolved_format_operation")
+    if revision is None:
+        finding("D4", "evidence_revision_missing")
+    elif not valid_revision(revision):
+        finding("D4", "evidence_revision_invalid")
 
     def number(value):
         return tuples.unpack(value)[0] if value is not None else None
@@ -128,6 +152,7 @@ def render_report(fixture, tr, expected_end):
         "required_event": expected_end,
         "confirmed_event": number(confirmed),
         "applied_event": number(applied),
+        "evidence_revision": revision.hex() if revision is not None else None,
         "evidence_sha256": evidence_hash,
         "dimensions": dimensions,
     }
@@ -151,12 +176,29 @@ def prepare_report(fixture, expected_end, readonly_mode):
     return tr, report
 
 
-def has_reviewed_report(fixture, tr, expected_end):
+def current_complete_report(fixture, tr, expected_end):
     report = render_report(fixture, tr, expected_end)
     if any(finding["blocking"] for findings in report["dimensions"].values() for finding in findings):
-        return False
+        return None
     body = encode_report(report)
     fingerprint = sha256(body).digest()
     body_in_ledger = tr[report_key(fixture, "report", fingerprint)].value
+    return fingerprint if body_in_ledger == body else None
+
+
+def prepare_report_approval(fixture, expected_end, readonly_mode, fingerprint):
+    tr = fixture.transaction()
+    if (not isinstance(fingerprint, bytes) or len(fingerprint) != 32 or
+            tr[fixture.key("mode")].value != readonly_mode or
+            current_complete_report(fixture, tr, expected_end) != fingerprint):
+        return None
+    tr[report_key(fixture, "approval", fingerprint)] = tuples.pack((REVIEWER, fingerprint))
+    return tr
+
+
+def has_reviewed_report(fixture, tr, expected_end):
+    fingerprint = current_complete_report(fixture, tr, expected_end)
+    if fingerprint is None:
+        return False
     approval = tr[report_key(fixture, "approval", fingerprint)].value
-    return body_in_ledger == body and approval == tuples.pack(("test-recovery-reviewer", fingerprint))
+    return approval == tuples.pack((REVIEWER, fingerprint))
