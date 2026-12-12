@@ -15,4 +15,6 @@ python3.11 -m tests.poc_safety.run_go_mirror /path/to/fdb /path/to/etcd \
     /tmp/cryovault-worker-stop.test --worker-bin /tmp/cryovault-workers
 ```
 
+`InvokeJournaled` 为模拟命令增加持久意图。首次派发前同步本地日志，将操作身份绑定逻辑 Worker、角色、Stop Epoch、命令和时长。成功回执可以重读；RPC 结果丢失时保留 UNKNOWN，同 ID 的重试及替换会话都不会再次下发。日志应由同一部署保管到操作 ID 的复用禁期结束。生产设备确认仍需独立证据。
+
 FDB 依赖和镜像说明见 [原生 FDB 适配器](../safety/fdbmirror/README.md)。生产命令仍需真实设备队列、fencing 及签名授权接入。

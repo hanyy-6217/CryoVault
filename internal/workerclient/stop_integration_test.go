@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"cryovault/api/workerpb"
+	"cryovault/internal/operation"
 	"cryovault/internal/safety"
 	"cryovault/internal/safety/fdbmirror"
 	"cryovault/internal/workerclient"
@@ -157,6 +158,7 @@ func TestRealWorkerScopedStop(t *testing.T) {
 		workerpb.DeviceKind_DEVICE_KIND_TAPE, "node-a", "tape-worker", running.Fence)
 	changer := startSimulation(t, ctx, filepath.Join(bins, "cryo-changer-worker"),
 		workerpb.DeviceKind_DEVICE_KIND_CHANGER, "node-b", "changer-worker", running.Fence)
+	exerciseJournaledInvocation(t, ctx, bins, control, mirror, tape, running.Fence)
 	registry, err := workerregistry.New([]workerregistry.Member{
 		{Role: workerpb.DeviceKind_DEVICE_KIND_TAPE, Identity: tape.Identity(), Socket: tape.socket},
 		{Role: workerpb.DeviceKind_DEVICE_KIND_CHANGER, Identity: changer.Identity(), Socket: changer.socket},
@@ -249,6 +251,66 @@ func TestRealWorkerScopedStop(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	exerciseAuthorizedRecovery(t, ctx, bins, cluster, control, mirror, tape, halt.ID, observedMirror)
+}
+
+func exerciseJournaledInvocation(t *testing.T, ctx context.Context, bins string, control, mirror safety.Reader,
+	worker *simulatorFixture, fence safety.Fence) {
+	t.Helper()
+	log := operation.Journal{Directory: t.TempDir()}
+	request := safety.Admission{OperationID: "journal-confirmed", Action: safety.Write,
+		Fence: fence, Deadline: time.Now().Add(8 * time.Second)}
+	first, err := worker.InvokeJournaled(ctx, log, control, mirror, request, 10*time.Millisecond)
+	if err != nil || first.State != operation.Succeeded {
+		t.Fatalf("record acknowledged Worker command: %+v, %v", first, err)
+	}
+	// A replay reports the original receipt without requiring a new live
+	// admission or reopening an already closed queue.
+	request.Deadline = time.Now().Add(-time.Second)
+	if again, err := worker.InvokeJournaled(ctx, log, control, mirror, request, 10*time.Millisecond); err != nil || again != first {
+		t.Fatalf("replay acknowledged Worker command: %+v, %v", again, err)
+	}
+	if _, err := worker.InvokeJournaled(ctx, log, control, mirror, request, 11*time.Millisecond); !errors.Is(err, operation.ErrConflict) {
+		t.Fatalf("changed command reused an existing identity: %v", err)
+	}
+	request.OperationID = "journal-response-lost"
+	request.Deadline = time.Now().Add(8 * time.Second)
+	wire, cancel := context.WithCancel(ctx)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := worker.InvokeJournaled(wire, log, control, mirror, request, 850*time.Millisecond)
+		result <- err
+	}()
+	waitInFlight(t, ctx, worker)
+	cancel()
+	if err := <-result; !errors.Is(err, workerclient.ErrSimulationOutcomeUnknown) {
+		t.Fatalf("command with lost RPC result was treated as terminal: %v", err)
+	}
+	until := time.Now().Add(3 * time.Second)
+	for {
+		state, err := worker.Status(ctx)
+		if err != nil || time.Now().After(until) {
+			t.Fatalf("simulated Worker did not complete queued work: %+v, %v", state, err)
+		}
+		if state.InFlight == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got, err := worker.InvokeJournaled(ctx, log, control, mirror, request, 850*time.Millisecond); got.State != operation.Unknown ||
+		!errors.Is(err, workerclient.ErrSimulationOutcomeUnknown) {
+		t.Fatalf("ambiguous receipt did not block redispatch: %+v, %v", got, err)
+	}
+	id := worker.Identity()
+	replacement := startSimulation(t, ctx, filepath.Join(bins, "cryo-tape-worker"),
+		workerpb.DeviceKind_DEVICE_KIND_TAPE, id.Node, id.Worker, fence)
+	if replacement.Identity().Session == id.Session {
+		t.Fatal("expected a new Worker process session")
+	}
+	if got, err := replacement.InvokeJournaled(ctx, log, control, mirror, request, 850*time.Millisecond); got.State != operation.Unknown ||
+		!errors.Is(err, workerclient.ErrSimulationOutcomeUnknown) {
+		t.Fatalf("new process retried an ambiguous command: %+v, %v", got, err)
+	}
 }
 
 func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, cluster string,
