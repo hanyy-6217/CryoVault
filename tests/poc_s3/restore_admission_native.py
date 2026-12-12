@@ -15,6 +15,7 @@ from tests.poc_s3.s3_flow import Flow, encoded, sha256
 
 SAMPLES = 120
 BATCHES = 4
+FIXTURE_TIME = 1_800_000_000
 
 
 def sample(flow, index):
@@ -32,7 +33,7 @@ def native_client(cluster_path, work, first):
     fdb.options.set_client_buggify_section_activated_probability(100)
     fdb.options.set_client_buggify_section_fired_probability(25)
     fdb.options.set_client_buggify_enable()
-    flow = Flow(fdb.open(str(cluster_path)), work, "restore-native", "SIM-VOLUME")
+    flow = Flow(fdb.open(str(cluster_path)), work, "restore-native", "SIM-VOLUME", clock=lambda: FIXTURE_TIME)
     results = {}
     for index in range(first, first + SAMPLES):
         name, obj, archive, key, intent = sample(flow, index)
@@ -52,7 +53,7 @@ def native_client(cluster_path, work, first):
 
 
 def exercise(db, server, work):
-    flow = Flow(db, work, "restore-native", "SIM-VOLUME")
+    flow = Flow(db, work, "restore-native", "SIM-VOLUME", clock=lambda: FIXTURE_TIME)
     cluster = server.args[server.args.index("-C") + 1]
     observed = {"committed": 0, "pending": 0}
     for batch in range(BATCHES):
