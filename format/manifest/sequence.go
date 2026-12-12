@@ -30,6 +30,10 @@ type SequenceExpectation struct {
 // Success does not establish publication, logical liveness, or physical extent
 // integrity.
 func VerifySequence(expected SequenceExpectation, openPage func(uint32) (io.ReadCloser, error)) error {
+	return verifySequence(expected, openPage, nil)
+}
+
+func verifySequence(expected SequenceExpectation, openPage func(uint32) (io.ReadCloser, error), visit func(Page) error) error {
 	if openPage == nil || !expected.valid() {
 		return errors.New("invalid manifest sequence expectation")
 	}
@@ -68,6 +72,11 @@ func VerifySequence(expected SequenceExpectation, openPage func(uint32) (io.Read
 		nextMember += uint64(len(page.Members))
 		if nextMember > lastMemberExclusive {
 			return errors.New("manifest sequence exceeds expected member count")
+		}
+		if visit != nil {
+			if err := visit(page); err != nil {
+				return fmt.Errorf("manifest page %d: %w", number, err)
+			}
 		}
 	}
 	if nextMember != lastMemberExclusive {

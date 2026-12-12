@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"sort"
@@ -28,24 +29,69 @@ type manifestVerification struct {
 }
 
 func verifyManifest(evidence io.Reader, paths []string) (manifestVerification, error) {
-	want, err := readManifestEvidence(evidence)
+	want, openPage, err := prepareManifestVerification(evidence, paths)
 	if err != nil {
 		return manifestVerification{}, err
 	}
-	if len(paths) != len(want.PageSHA256) {
-		return manifestVerification{}, fmt.Errorf("manifest evidence expects %d pages, got %d page paths",
-			len(want.PageSHA256), len(paths))
-	}
-	if err := manifest.VerifySequence(want, func(number uint32) (io.ReadCloser, error) {
-		return openManifestPage(paths[number-want.FirstPage])
-	}); err != nil {
+	if err := manifest.VerifySequence(want, openPage); err != nil {
 		return manifestVerification{}, err
 	}
-	return manifestVerification{
-		Status: "candidate_manifest_pages_verified", BundleID: want.BundleID, AttemptID: want.AttemptID,
-		VolumeUUID: want.VolumeUUID, VolumeGeneration: want.VolumeGeneration, FirstPage: want.FirstPage,
-		PageCount: len(paths), FirstMember: want.FirstMember, MemberCount: want.MemberCount,
+	return candidateManifestResult(want, "candidate_manifest_pages_verified"), nil
+}
+
+type extentVerification struct {
+	manifestVerification
+	ExtentBytes uint64 `json:"extent_bytes_verified"`
+}
+
+func verifyManifestExtents(evidence io.Reader, args []string) (extentVerification, error) {
+	flags := flag.NewFlagSet("manifest verify-extents", flag.ContinueOnError)
+	dir := flags.String("segment-dir", "", "directory with local raw files named by segment ID")
+	maxBytes := flags.Uint64("max-bytes", 1<<30, "maximum cumulative bytes to hash")
+	if err := flags.Parse(args); err != nil {
+		return extentVerification{}, err
+	}
+	if *dir == "" || *maxBytes == 0 || flags.NArg() == 0 {
+		return extentVerification{}, fmt.Errorf("extent verification requires a segment directory, positive byte limit and page paths")
+	}
+	want, openPage, err := prepareManifestVerification(evidence, flags.Args())
+	if err != nil {
+		return extentVerification{}, err
+	}
+	segments, err := openManifestSegments(*dir)
+	if err != nil {
+		return extentVerification{}, err
+	}
+	defer segments.Close()
+	count, err := manifest.VerifyExtents(want, openPage, func(id string) (manifest.Segment, int64, error) {
+		return openManifestSegment(segments, id)
+	}, *maxBytes)
+	if err != nil {
+		return extentVerification{}, err
+	}
+	return extentVerification{candidateManifestResult(want, "candidate_manifest_extents_verified"), count}, nil
+}
+
+func prepareManifestVerification(evidence io.Reader, paths []string) (manifest.SequenceExpectation, func(uint32) (io.ReadCloser, error), error) {
+	want, err := readManifestEvidence(evidence)
+	if err != nil {
+		return want, nil, err
+	}
+	if len(paths) != len(want.PageSHA256) {
+		return want, nil, fmt.Errorf("manifest evidence expects %d pages, got %d page paths",
+			len(want.PageSHA256), len(paths))
+	}
+	return want, func(number uint32) (io.ReadCloser, error) {
+		return openManifestPage(paths[number-want.FirstPage])
 	}, nil
+}
+
+func candidateManifestResult(want manifest.SequenceExpectation, status string) manifestVerification {
+	return manifestVerification{
+		Status: status, BundleID: want.BundleID, AttemptID: want.AttemptID,
+		VolumeUUID: want.VolumeUUID, VolumeGeneration: want.VolumeGeneration, FirstPage: want.FirstPage,
+		PageCount: len(want.PageSHA256), FirstMember: want.FirstMember, MemberCount: want.MemberCount,
+	}
 }
 
 func readManifestEvidence(reader io.Reader) (manifest.SequenceExpectation, error) {

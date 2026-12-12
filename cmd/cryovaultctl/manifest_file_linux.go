@@ -3,46 +3,86 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strconv"
+	"syscall"
 
 	"cryovault/format/manifest"
 	"golang.org/x/sys/unix"
 )
 
 func openManifestPage(path string) (io.ReadCloser, error) {
+	file, _, err := openManifestFile(unix.AT_FDCWD, path, "page file", manifest.MaxEncodedPageBytes)
+	if err != nil {
+		return nil, err
+	}
+	return file, nil
+}
+
+func openManifestSegments(path string) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, fmt.Errorf("locate segment directory %q: %w", path, err)
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}
+
+func openManifestSegment(directory *os.File, id string) (manifest.Segment, int64, error) {
+	file, info, err := openManifestFile(int(directory.Fd()), id, "segment file", 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	return &manifestSegment{File: file, initial: info}, info.Size(), nil
+}
+
+type manifestSegment struct {
+	*os.File
+	initial os.FileInfo
+}
+
+func (segment *manifestSegment) Close() error {
+	after, err := segment.Stat()
+	if err == nil && (after.Size() != segment.initial.Size() ||
+		after.Sys().(*syscall.Stat_t).Ctim != segment.initial.Sys().(*syscall.Stat_t).Ctim) {
+		err = errors.New("segment changed while verifying extent")
+	}
+	return errors.Join(err, segment.File.Close())
+}
+
+func openManifestFile(directory int, path, kind string, maxSize int64) (*os.File, os.FileInfo, error) {
 	// O_PATH pins the selected inode without opening it for I/O. A normal
 	// open before checking the type can hang on a FIFO or open a tape device.
-	fd, err := unix.Open(path, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(directory, path, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, fmt.Errorf("locate page file %q: %w", path, err)
+		return nil, nil, fmt.Errorf("locate %s %q: %w", kind, path, err)
 	}
 	inode := os.NewFile(uintptr(fd), path)
 	defer inode.Close()
 	info, err := inode.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("inspect page file %q: %w", path, err)
+		return nil, nil, fmt.Errorf("inspect %s %q: %w", kind, path, err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("page file %q must be a regular file, got %s", path, info.Mode().Type())
+		return nil, nil, fmt.Errorf("%s %q must be a regular file, got %s", kind, path, info.Mode().Type())
 	}
-	if info.Size() <= 0 || info.Size() > manifest.MaxEncodedPageBytes {
-		return nil, fmt.Errorf("page file %q has invalid size %d", path, info.Size())
+	if maxSize > 0 && (info.Size() <= 0 || info.Size() > maxSize) {
+		return nil, nil, fmt.Errorf("%s %q has invalid size %d", kind, path, info.Size())
 	}
 	file, err := os.Open("/proc/self/fd/" + strconv.Itoa(fd))
 	if err != nil {
-		return nil, fmt.Errorf("open pinned page file %q: %w", path, err)
+		return nil, nil, fmt.Errorf("open pinned %s %q: %w", kind, path, err)
 	}
 	opened, err := file.Stat()
 	if err != nil {
 		file.Close()
-		return nil, fmt.Errorf("inspect pinned page file %q: %w", path, err)
+		return nil, nil, fmt.Errorf("inspect pinned %s %q: %w", kind, path, err)
 	}
 	if !os.SameFile(info, opened) {
 		file.Close()
-		return nil, fmt.Errorf("pinned page file %q failed the inode check", path)
+		return nil, nil, fmt.Errorf("pinned %s %q failed the inode check", kind, path)
 	}
-	return file, nil
+	return file, opened, nil
 }

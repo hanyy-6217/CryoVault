@@ -33,3 +33,12 @@ go run ./cmd/cryovaultctl manifest verify \
 ```
 
 请传入本地收集的清单副本。工具逐个核对文件类型和大小，拒绝设备节点、FIFO 和文件符号链接。验证通过时输出 JSON 候选记录和已核对的页数、成员数。失败时返回非零退出码和对应页号或证据字段。逻辑发布、版本存续和实体数据仍由各自的权威证据确认。
+
+对来自只读快照或静止本地副本的原始段，可以用同一证据核对每个成员指明的物理范围。将候选段放在单一目录，文件名使用 Manifest 中的段 ID。参数 `--max-bytes` 限制所有成员累计读取的字节数，默认 1 GiB。
+
+```sh
+cryovaultctl manifest verify-extents --segment-dir /path/to/read-only-spool \
+  --max-bytes 1073741824 /path/to/page.json < /path/to/evidence.json
+```
+
+工具在读取某页引用的段前核对该页的独立 SHA-256，按偏移和长度分块验证每个成员摘要，并拒绝缺失、短读、超限和非普通文件。每个范围核对完成后，输出候选物理证据和累计字节数。应提供稳定的本地段快照，介质身份、段布局和孤儿数据判定仍需各自的证据。

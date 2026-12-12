@@ -127,3 +127,66 @@ func TestManifestPageRefusesOversizedRegularFile(t *testing.T) {
 		t.Fatalf("accepted oversized page: %v", err)
 	}
 }
+
+func TestManifestExtentsVerifyGoldenOffsetsAndRejectBadSegments(t *testing.T) {
+	input, paths := goldenManifestEvidence(t)
+	for _, tc := range []struct {
+		name, data, diagnostic string
+		prepare                func(string) error
+	}{
+		{name: "exact extent and empty extent at end", data: "abc"},
+		{name: "bytes outside extent are ignored", data: "abctail"},
+		{name: "wrong bytes", data: "abd", diagnostic: "member 12, segment \"segment-F\": extent SHA-256 mismatch"},
+		{name: "truncated extent", data: "ab", diagnostic: "exceeds segment size"},
+		{name: "missing segment", prepare: func(string) error { return nil }, diagnostic: "locate segment file"},
+		{name: "symbolic link", prepare: func(path string) error { return os.Symlink("/dev/null", path) }, diagnostic: "must be a regular file"},
+		{name: "FIFO", prepare: func(path string) error { return syscall.Mkfifo(path, 0o600) }, diagnostic: "must be a regular file"},
+		{name: "cumulative limit", data: "abc", diagnostic: "member 14: verification exceeds byte limit 14"},
+		{name: "untrusted page digest is rejected before using segment", prepare: func(string) error { return nil }, diagnostic: "manifest page 9: SHA-256 mismatch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			segment := filepath.Join(root, "segment-F")
+			if tc.prepare != nil {
+				if err := tc.prepare(segment); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writeSegmentFixture(t, segment, 1<<20, tc.data)
+			}
+			writeSegmentFixture(t, filepath.Join(root, "segment-G"), (1<<20)+3, "continuation")
+			detached := input
+			if tc.name == "untrusted page digest is rejected before using segment" {
+				detached = strings.Replace(detached, "25ed8226", "35ed8226", 1)
+			}
+			limit := "15"
+			if tc.name == "cumulative limit" {
+				limit = "14"
+			}
+			got, err := verifyManifestExtents(strings.NewReader(detached),
+				append([]string{"--segment-dir", root, "--max-bytes", limit}, paths...))
+			if tc.diagnostic != "" {
+				if got != (extentVerification{}) || err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
+					t.Fatalf("expected %q, got %+v, %v", tc.diagnostic, got, err)
+				}
+				return
+			}
+			if err != nil || got.Status != "candidate_manifest_extents_verified" || got.PageCount != 2 ||
+				got.MemberCount != 3 || got.ExtentBytes != 15 {
+				t.Fatalf("unexpected verification %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+func writeSegmentFixture(t *testing.T, path string, offset int64, data string) {
+	t.Helper()
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := file.WriteAt([]byte(data), offset)
+	if closeErr := file.Close(); writeErr != nil || closeErr != nil {
+		t.Fatalf("create raw fixture: %v, %v", writeErr, closeErr)
+	}
+}
