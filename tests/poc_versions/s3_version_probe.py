@@ -126,16 +126,25 @@ class VersionFlow(Flow):
     def read_payload(self, tr, name, version, blob):
         return tr[self.key("body", blob)].value
 
-    def listing_entry(self, tr, name, head, record):
-        version = record.value.decode()
-        sequence = tuples.unpack(record.key)[-1]
-        raw = tr[self.key("version", name, version)].value
+    def listing_entries(self, tr, name, head, records):
+        pending = []
+        for record in records:
+            version = record.value.decode()
+            sequence = tuples.unpack(record.key)[-1]
+            # Fetch the two records without waiting between reads. Both
+            # futures use the same transaction as the head and order scan.
+            state = tr[self.key("version", name, version)]
+            metadata = tr[self.key("version-listing", name, version)]
+            pending.append((version, sequence, state, metadata))
+        return [self.listing_entry(tr, name, head, version, sequence, state.value, metadata.value)
+                for version, sequence, state, metadata in pending]
+
+    def listing_entry(self, tr, name, head, version, sequence, raw, metadata):
         if raw is None:
             raise S3Error(503, "ServiceUnavailable")
         state, stored_sequence, blob = tuples.unpack(raw)
         if state not in (DATA, MARKER) or stored_sequence != sequence or version != str(sequence):
             raise S3Error(503, "ServiceUnavailable")
-        metadata = tr[self.key("version-listing", name, version)].value
         if metadata is not None:
             modified, size, etag = tuples.unpack(metadata)
         elif state == DATA:
@@ -146,7 +155,7 @@ class VersionFlow(Flow):
             modified, size, etag = None, len(body), content_etag(body)
         else:
             modified, size, etag = None, 0, ""
-        entry = {"Key": name, "VersionId": version, "IsLatest": "true" if head == record.value else "false"}
+        entry = {"Key": name, "VersionId": version, "IsLatest": "true" if head == version.encode() else "false"}
         if modified is not None:
             entry["LastModified"] = datetime.fromtimestamp(modified, UTC).isoformat().replace("+00:00", "Z")
         if state == DATA:
@@ -181,8 +190,8 @@ class VersionFlow(Flow):
                     stop = span.stop
                     if version_marker and name == key_marker:
                         stop = self.key("order", name, int(version_marker))
-                    for record in tr.get_range(span.start, stop, limit=maximum + 1 - len(entries), reverse=True):
-                        entries.append(self.listing_entry(tr, name, head.value, record))
+                    records = tr.get_range(span.start, stop, limit=maximum + 1 - len(entries), reverse=True)
+                    entries.extend(self.listing_entries(tr, name, head.value, records))
                 if len(entries) > maximum:
                     return entries[:maximum], True
         return entries, False
