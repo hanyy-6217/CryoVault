@@ -4,10 +4,12 @@ import argparse
 from contextlib import closing
 from datetime import UTC, datetime
 from hashlib import md5, sha256
+import json
 from pathlib import Path
 import re
 import secrets
 import tempfile
+import time
 from unittest.mock import patch
 from urllib.parse import parse_qs, quote
 from xml.etree import ElementTree as ET
@@ -497,6 +499,45 @@ def exercise_version_listing(flow, client):
           "stable numeric order, legacy metadata and payload-independent listing passed", flush=True)
 
 
+def exercise_full_list_page(flow, client):
+    prefix = "listing-scale/"
+    expected = []
+    for key_index in range(36):
+        name = f"{prefix}key-{key_index:02}"
+        tr = flow.transaction()
+        for sequence in range(1, 30):
+            marker = sequence % 9 == 0
+            version = flow.add_entry(tr, name, None if marker else f"{sequence}".encode())
+            assert version == str(sequence)
+            expected.append((name, sequence, marker))
+        commit(tr)
+    flow.add(prefix + "directory/child", b"grouped")
+    expected.sort(key=lambda row: (row[0], -row[1]))
+
+    query = {"Bucket": BUCKET, "Prefix": prefix, "Delimiter": "/"}
+    started = time.perf_counter()
+    first = client.list_object_versions(**query)
+    next_started = time.perf_counter()
+    assert first["MaxKeys"] == 1000 and first["IsTruncated"]
+    boundary = expected[998]
+    assert (first["NextKeyMarker"], first["NextVersionIdMarker"]) == (boundary[0], str(boundary[1]))
+    second = client.list_object_versions(**query, KeyMarker=first["NextKeyMarker"],
+                                         VersionIdMarker=first["NextVersionIdMarker"])
+    finished = time.perf_counter()
+    assert not second["IsTruncated"] and "CommonPrefixes" not in second
+    assert first["CommonPrefixes"] == [{"Prefix": prefix + "directory/"}]
+    for page, expected_rows in ((first, expected[:999]), (second, expected[999:])):
+        observed = [(entry["Key"], int(entry["VersionId"]), kind == "DeleteMarkers")
+                    for kind in ("Versions", "DeleteMarkers") for entry in page.get(kind, ())]
+        assert sorted(observed, key=lambda row: (row[0], -row[1])) == expected_rows
+    print(json.dumps({
+        "case": "list-object-versions-full-page", "populated_keys": 36, "version_rows": len(expected),
+        "delete_markers": sum(row[2] for row in expected), "groups": 1, "page_entries": [1000, 45],
+        "first_page_ms": round((next_started - started) * 1000, 2),
+        "second_page_ms": round((finished - next_started) * 1000, 2),
+    }, sort_keys=True), flush=True)
+
+
 def exercise(db, root):
     flow = VersionFlow(db, root, "versions", "mock-tape")
     db[flow.key("policy")] = b"policy-1"
@@ -536,6 +577,7 @@ def exercise(db, root):
         assert client.head_object(**key)["VersionId"] == replacement
         exercise_conditional_writes(flow, client)
         exercise_version_listing(flow, client)
+        exercise_full_list_page(flow, client)
 
     for source in SOURCES:
         dependency = flow.key("dependency", source, blob, "checkpoint")
