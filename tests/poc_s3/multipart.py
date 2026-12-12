@@ -5,6 +5,7 @@ import base64
 from contextlib import closing
 from hashlib import md5
 import json
+import os
 from pathlib import Path
 import secrets
 import tempfile
@@ -31,7 +32,7 @@ class Multipart(Flow):
     def __init__(self, db, work):
         super().__init__(db, work, "s3-multipart", "mock")
         self.parts = work / "parts"
-        self.parts.mkdir()
+        self.parts.mkdir(exist_ok=True)
 
     def create(self, name):
         upload = secrets.token_hex(16)
@@ -53,14 +54,18 @@ class Multipart(Flow):
         previous = tr[part].value
         total_key = self.key("part-bytes", upload)
         total, = tuples.unpack(tr[total_key].value or tuples.pack((0,)))
+        digest, strong = etag(data), sha256(data)
         if previous:
-            total -= tuples.unpack(previous)[1]
+            prior_id, prior_size, prior_etag, prior_digest = tuples.unpack(previous)
+            if (prior_size, prior_etag, prior_digest) == (len(data), digest, strong):
+                self.checked_bytes(self.parts / prior_id, {"size": prior_size, "sha256": prior_digest})
+                return digest
+            total -= prior_size
         if total + len(data) > MAX_DATA:
             raise S3Error(400, "EntityTooLarge")
-        digest = etag(data)
         file_id = secrets.token_hex(16)
         save_exclusive(self.parts / file_id, data, durable=True)
-        tr[part] = tuples.pack((file_id, len(data), digest, sha256(data)))
+        tr[part] = tuples.pack((file_id, len(data), digest, strong))
         tr[total_key] = tuples.pack((total + len(data),))
         tr.commit().wait()
         return digest
@@ -78,9 +83,13 @@ class Multipart(Flow):
             confirmed = tr[completion].value
             if confirmed is None:
                 raise S3Error(503, "ServiceUnavailable")
-            previous, digest = tuples.unpack(confirmed)
+            previous, digest, object_id = tuples.unpack(confirmed)
             if previous != fingerprint:
                 raise S3Error(409, "OperationAborted")
+            current = tr[self.key("object", name)].value
+            metadata = json.loads(current) if current is not None else {}
+            if (metadata.get("id"), metadata.get("etag")) != (object_id, digest):
+                raise S3Error(503, "ServiceUnavailable")
             return digest
         session = self.open_upload(tr, name, upload)
         if tr[self.key("object", name)].value is not None:
@@ -102,22 +111,43 @@ class Multipart(Flow):
                 raise S3Error(503, "ServiceUnavailable")
             data.extend(part)
             piece_digests.extend(bytes.fromhex(actual))
-        object_id = secrets.token_hex(16)
+        object_id = sha256(encoded((upload, fingerprint, sha256(data))))
         digest = f"{etag(piece_digests)}-{len(selected)}"
         obj = self.object_metadata(object_id, data, digest)
-        save_exclusive(self.work / "staging" / object_id, data, durable=True)
+        path = self.work / "staging" / object_id
+        try:
+            save_exclusive(path, data, durable=True)
+        except FileExistsError:
+            if self.checked_bytes(path, obj) != data:
+                raise S3Error(503, "ServiceUnavailable")
+            with path.open("rb") as candidate:
+                os.fsync(candidate.fileno())
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         tr[self.key("object", name)] = encoded(obj)
         tr[self.key("archive", object_id)] = encoded({"state": "PENDING"})
         tr[session] = b"COMPLETED"
-        tr[completion] = tuples.pack((fingerprint, digest))
+        tr[completion] = tuples.pack((fingerprint, digest, object_id))
+        self.close_part_budget(tr, upload)
         before_commit()
         tr.commit().wait()
         after_commit()
         return digest
 
+    def close_part_budget(self, tr, upload):
+        active = self.key("part-bytes", upload)
+        # Closing the logical upload must not claim that its part files have
+        # been physically released. Keep the original debit for reconciliation.
+        tr[self.key("retained-part-bytes", upload)] = tr[active].value or tuples.pack((0,))
+        del tr[active]
+
     def abort(self, name, upload):
         tr = self.transaction()
         tr[self.open_upload(tr, name, upload)] = b"ABORTED"
+        self.close_part_budget(tr, upload)
         tr.commit().wait()
 
     def list_page(self, prefix, max_keys, token):

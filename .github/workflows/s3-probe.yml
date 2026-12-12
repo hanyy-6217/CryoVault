@@ -85,6 +85,7 @@ jobs:
           python -u -m tests.poc_s3.upload_recovery "$dir"
           python -u -m tests.poc_s3.tenant_probe "$dir"
           python -u -m tests.poc_s3.multipart "$dir"
+          python -u -m tests.poc_s3.multipart_recovery "$dir"
       - name: CR4-001 publication and lifecycle faults
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
