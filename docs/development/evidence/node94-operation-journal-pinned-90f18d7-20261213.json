@@ -1,0 +1,51 @@
+{
+  "scope": [
+    "CV-004",
+    "operation journal durability"
+  ],
+  "source_commit": "90f18d72c5ace58bd3b2b93ccd1e8dd845177fb5",
+  "source_sha256": {
+    "internal/operation/journal.go": "4554df075debb0f737df6736cd9ab2fd710cbb1e3cff9fe3b4950bba13114f8e",
+    "internal/operation/journal_test.go": "2302d28fb5f5ce9c62c231b420ab5f28e067e1688f376fac00e6161ae2ebe6c9"
+  },
+  "baseline": {
+    "commit": "a1ee5c0",
+    "directory_change_during_receipt": {
+      "first": true,
+      "error": null
+    },
+    "result_replaced_with_identical_bytes": {
+      "state": "SUCCEEDED",
+      "error": null
+    }
+  },
+  "node94": {
+    "start_utc": "2026-12-12T18:59:02Z",
+    "workdir": "/home/.cv-operation-journal.WBUmR3Tt",
+    "binary_sha256": "7021e21d31adae0555e7749dcca88c383c1cc69fbe9515989f5be72f30bf082c",
+    "log_sha256": "e6f6969035be129eb527b95ee5eb020e00f89d71bdc0c6999d631c618272b513",
+    "go_race": true,
+    "repetitions": 70,
+    "top_level_passes": 420,
+    "exit_code": 0
+  },
+  "development": {
+    "race_repetitions": 45,
+    "full_package_race_and_vet": true,
+    "worker_integration": {
+      "foundationdb": "7.4.8",
+      "etcd": "3.6.17",
+      "cpp_workers": "simulated command mode",
+      "exit_code": 0,
+      "tests": [
+        "TestRealWorkerScopedStop",
+        "TestRealWorkerDisasterSiteFence"
+      ]
+    }
+  },
+  "unverified": [
+    "actual device command dispatch",
+    "power loss",
+    "shared filesystem durability"
+  ]
+}
