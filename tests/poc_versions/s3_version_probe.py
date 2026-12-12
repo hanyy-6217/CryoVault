@@ -24,6 +24,11 @@ SOURCES = ("staging", "tape")
 class VersionFlow(Flow):
     def add(self, name, body=None):
         tr = self.transaction()
+        version = self.add_entry(tr, name, body)
+        commit(tr)
+        return version
+
+    def add_entry(self, tr, name, body=None):
         seq_key = self.key("seq", name)
         seq = 1 + tuples.unpack(tr[seq_key].value or tuples.pack((0,)))[0]
         version = str(seq)
@@ -40,7 +45,6 @@ class VersionFlow(Flow):
                     raise S3Error(409, "OperationAborted")
                 tr[guard] = b"ACTIVE"
                 tr[self.key("ref", source, blob, name, version)] = b"LIVE"
-        commit(tr)
         return version
 
     def read(self, name, version=None):
@@ -56,19 +60,48 @@ class VersionFlow(Flow):
         state, _, blob = tuples.unpack(raw)
         return state, version, tr[self.key("body", blob)].value if state == DATA else b""
 
-    def prepare_retire(self, name, version, operation, now, policy=b"policy-1"):
+    @staticmethod
+    def replay_result(tr, receipt, identity):
+        raw = tr[receipt].value
+        if raw is None:
+            return None
+        *recorded, result = tuples.unpack(raw)
+        if tuple(recorded) != identity:
+            raise S3Error(409, "OperationAborted")
+        return result
+
+    def prepare_expire_current(self, name, version, operation, policy=b"policy-1"):
         tr = self.transaction()
-        receipt = self.key("retire-event", operation)
-        identity = tuples.pack((name, version))
-        existing = tr[receipt].value
-        if existing is not None:
-            if existing != identity:
+        receipt = self.key("version-event", operation)
+        identity = (name, version, policy, b"current-expiry")
+        previous = self.replay_result(tr, receipt, identity)
+        if previous is not None:
+            return None, previous
+        raw = tr[self.key("version", name, version)].value
+        if (tr[self.key("policy")].value != policy or tr[self.key("head", name)].value != version.encode()
+                or raw is None or tuples.unpack(raw)[0] != DATA):
+            raise S3Error(409, "OperationAborted")
+        marker = self.add_entry(tr, name)
+        tr[receipt] = tuples.pack(identity + (marker,))
+        return tr, marker
+
+    def prepare_retire(self, name, version, operation, now, policy=b"policy-1", *, lifecycle=False):
+        tr = self.transaction()
+        receipt = self.key("version-event", operation)
+        identity = (name, version, policy, b"noncurrent-expiry" if lifecycle else b"delete-version")
+        previous = self.replay_result(tr, receipt, identity)
+        raw = tr[self.key("version", name, version)].value
+        if previous is not None:
+            if previous != b"retired" or raw is None or tuples.unpack(raw)[0] != RETIRED:
                 raise S3Error(409, "OperationAborted")
             return None
-        raw = tr[self.key("version", name, version)].value
         if raw is None or tuples.unpack(raw)[0] == RETIRED:
             raise S3Error(404, "NoSuchVersion")
         state, seq, blob = tuples.unpack(raw)
+        head = self.key("head", name)
+        current = tr[head].value == version.encode()
+        if lifecycle and (current or state != DATA):
+            raise S3Error(409, "OperationAborted")
         retention = tr[self.key("retention", name, version)].value
         if tr[self.key("policy")].value != policy:
             raise S3Error(409, "OperationAborted")
@@ -77,8 +110,7 @@ class VersionFlow(Flow):
             raise S3Error(403, "AccessDenied")
         tr[self.key("version", name, version)] = tuples.pack((RETIRED, seq, blob))
         del tr[self.key("order", name, seq)]
-        head = self.key("head", name)
-        if tr[head].value == version.encode():
+        if current:
             span = tuples.range(self.prefix + ("order", name))
             previous = list(tr.get_range(span.start, span.stop, limit=1, reverse=True))
             if previous:
@@ -88,11 +120,11 @@ class VersionFlow(Flow):
         if state == DATA:
             for source in SOURCES:
                 del tr[self.key("ref", source, blob, name, version)]
-        tr[receipt] = identity
+        tr[receipt] = tuples.pack(identity + (b"retired",))
         return tr
 
-    def retire(self, *args):
-        tr = self.prepare_retire(*args)
+    def retire(self, *args, **kwargs):
+        tr = self.prepare_retire(*args, **kwargs)
         if tr is not None:
             commit(tr)
 
@@ -101,6 +133,8 @@ class VersionFlow(Flow):
         guard = self.key("source", source, blob)
         receipt = self.key("collection", source, blob)
         if tr[receipt].value == operation:
+            if tr[guard].value != b"CLAIMED":
+                raise S3Error(409, "OperationAborted")
             return "replayed"
         if tr[guard].value != b"ACTIVE":
             return None
@@ -117,6 +151,17 @@ class VersionFlow(Flow):
         if tr[self.key("source", source, blob)].value != b"ACTIVE":
             return None
         tr[self.key("pin", source, blob, "reader")] = b"HELD"
+        return tr
+
+    def prepare_publish_reference(self, source, name, version):
+        tr = self.transaction()
+        raw = tr[self.key("version", name, version)].value
+        if raw is None:
+            raise S3Error(409, "OperationAborted")
+        state, _, blob = tuples.unpack(raw)
+        if state != DATA or tr[self.key("source", source, blob)].value != b"ACTIVE":
+            raise S3Error(409, "OperationAborted")
+        tr[self.key("ref", source, blob, name, version)] = b"LIVE"
         return tr
 
 
@@ -187,8 +232,8 @@ def exercise(db, root):
         del db[flow.key("hold", name, v1)]
         db[flow.key("retention", name, v1)] = tuples.pack((10,))
         expect_error("AccessDenied", lambda: client.delete_object(**key, VersionId=v1))
-        flow.retire(name, v1, "lifecycle-v1", 10)
-        flow.retire(name, v1, "lifecycle-v1", 10)
+        flow.retire(name, v1, "lifecycle-v1", 10, lifecycle=True)
+        flow.retire(name, v1, "lifecycle-v1", 10, lifecycle=True)
         expect_error("NoSuchVersion", lambda: client.get_object(**key, VersionId=v1))
         for source in SOURCES:
             assert flow.prepare_claim(source, blob, b"collect") is None
