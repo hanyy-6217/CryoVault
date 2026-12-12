@@ -48,6 +48,7 @@ def summarize_session(root, rows, start, end, name, session, args):
               "ended_utc": session["ended_utc"], "first_cycle": start, "completed_cycles": end - start,
               "source_commit": session.get("source_commit"), "wall_cycle_seconds": 0.0,
               "verified_objects": 0, "verified_payload_bytes": 0, "fault_signals": 0,
+              "archive_events": 0, "duplicate_archive_denials": 0, "cold_read_denials": 0,
               "resources": {}, "latency_ms": {}}
     samples = {operation: [] for operation in LATENCY_OPERATIONS}
     for index in range(start, end):
@@ -66,6 +67,9 @@ def summarize_session(root, rows, start, end, name, session, args):
         for lane in row["lanes"]:
             result["verified_objects"] += 1
             result["verified_payload_bytes"] += lane["size"]
+            result["archive_events"] += lane["durable_event_count"]
+            result["duplicate_archive_denials"] += lane["blocked_duplicate_archives"]
+            result["cold_read_denials"] += lane["expected_cold_refusals"]
             for call in lane["latency_samples"]:
                 if not number(call["milliseconds"]):
                     raise ValueError(f"invalid latency at cycle {index}")
