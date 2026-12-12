@@ -60,5 +60,6 @@ jobs:
           CGO_CFLAGS="-I$dir/sdk/usr/include" CGO_LDFLAGS="-L$LD_LIBRARY_PATH" \
             go test -race -tags foundationdb -c -o "$dir/worker.test" ./internal/workerclient
           etcd_binary=$(bash .github/scripts/test-etcd.sh)
-          python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/worker.test" \
+          CRYOVAULT_TEST_OPERATOR_CLI=/tmp/cryovaultctl \
+            python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/worker.test" \
             --worker-bin /tmp/cryovault-workers

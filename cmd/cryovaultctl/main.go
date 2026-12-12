@@ -27,6 +27,7 @@ const usage = `Usage:
   cryovaultctl manifest extract-object-volumes --volume-evidence FILE --volume-dir DIR ... < object.json
   cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID] [--format json|prometheus] [TLS options]
   cryovaultctl safety drain --endpoint URL --cluster ID --id ID --actor NAME --reason TEXT --incarnation ID --epoch N [TLS options]
+  cryovaultctl safety halt --endpoint URL --cluster ID --id ID --actor NAME --reason TEXT --incarnation ID --epoch N [TLS options]
   TLS options: --token-file PATH --ca PATH --cert PATH --key PATH`
 
 func main() {
@@ -63,6 +64,11 @@ func main() {
 		}
 	case len(args) >= 2 && args[0] == "safety" && args[1] == "drain":
 		result, err = safetyDrain(args[2:])
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+	case len(args) >= 2 && args[0] == "safety" && args[1] == "halt":
+		result, err = safetyHalt(args[2:])
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}

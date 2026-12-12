@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -222,6 +223,21 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	if err != nil || len(roster) != 2 {
 		t.Fatalf("incomplete scope before stop: %+v, %v", roster, err)
 	}
+	halt := safety.StopCommand{ID: "queue-halt", Actor: "test-operator", Reason: "simulated worker stop",
+		Fence: running.Fence, Target: safety.HaltImmediate}
+	cli := os.Getenv("CRYOVAULT_TEST_OPERATOR_CLI")
+	haltArgs := []string{"safety", "halt", "--endpoint", endpoint, "--cluster", cluster,
+		"--id", halt.ID, "--actor", halt.Actor, "--reason", halt.Reason,
+		"--incarnation", halt.Fence.Incarnation, "--epoch", strconv.FormatUint(halt.Fence.Epoch, 10)}
+	if cli != "" {
+		out, err := exec.CommandContext(ctx, cli, haltArgs...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "operation denied") {
+			t.Fatalf("operator CLI accepted halt without a registered scope: %v, %s", err, out)
+		}
+		if observed, err := control.ReadSafety(ctx); err != nil || observed != running {
+			t.Fatalf("missing-registry rejection changed authority: %+v, %v", observed, err)
+		}
+	}
 	if err := control.RegisterWorkerSessions(ctx, running.Fence, roster); err != nil {
 		t.Fatalf("publish the authenticated Worker sessions: %v", err)
 	}
@@ -243,8 +259,28 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	go func() { active <- tape.Invoke(ctx, control, mirror, admitted, 1800*time.Millisecond) }()
 	waitInFlight(t, ctx, tape)
 
-	halt := safety.StopCommand{ID: "queue-halt", Actor: "test-operator", Reason: "simulated worker stop",
-		Fence: running.Fence, Target: safety.HaltImmediate}
+	if cli != "" {
+		out, err := exec.CommandContext(ctx, cli, haltArgs...).CombinedOutput()
+		var receipt safety.StopResult
+		if err != nil || json.Unmarshal(out, &receipt) != nil || receipt.Command != halt ||
+			receipt.State.Mode != safety.HaltImmediate || receipt.State.Fence.Epoch != running.Fence.Epoch+1 {
+			t.Fatalf("operator CLI did not return the scoped halt receipt: %v, %s", err, out)
+		}
+		accepted, err := control.Inspect(ctx, halt.ID)
+		if err != nil || accepted.State != receipt.State || accepted.SessionsSource != "frozen_stop" ||
+			len(accepted.Sessions) != 2 {
+			t.Fatalf("operator CLI did not freeze both Worker sessions: %+v, %v", accepted, err)
+		}
+		for _, session := range accepted.Sessions {
+			if session.Acknowledgment != nil {
+				t.Fatalf("operator CLI manufactured drain evidence: %+v", session)
+			}
+		}
+		if err := safety.Check(ctx, control, mirror, admitted, time.Now); !errors.Is(err, safety.ErrMismatch) {
+			t.Fatalf("operator CLI halt did not fence the old RUNNING mirror: %v", err)
+		}
+		t.Log("operator CLI accepted HALT_IMMEDIATE, froze both C++ sessions and left ACKs pending")
+	}
 	// Allow for the native etcd CAS before injecting the outage. The
 	// coordinator still uses a smaller bounded authority-read window.
 	short, stop := context.WithTimeout(ctx, 2500*time.Millisecond)
@@ -318,6 +354,18 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	observedMirror, err := mirror.ReadSafety(ctx)
 	if err != nil || observedMirror.Mode != safety.Halted || observedMirror.Fence != initial.Fence {
 		t.Fatalf("final stop was not mirrored to FDB: %+v, %v", observedMirror, err)
+	}
+	if cli != "" {
+		out, err := exec.CommandContext(ctx, cli, haltArgs...).CombinedOutput()
+		var receipt safety.StopResult
+		if err != nil || json.Unmarshal(out, &receipt) != nil ||
+			receipt.Command != halt || receipt.State != initial {
+			t.Fatalf("operator CLI replay did not return the original acceptance: %v, %s", err, out)
+		}
+		now, err := control.ReadSafety(ctx)
+		if err != nil || now != observedMirror {
+			t.Fatalf("operator CLI replay changed completed stop: %+v, %v", now, err)
+		}
 	}
 	t.Log("native etcd paused after HALT acceptance: two closed Worker entrances, no new journal intent, resumed same-epoch HALTED")
 	proof, err := changer.DrainStop(ctx, initial.Fence)

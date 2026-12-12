@@ -81,10 +81,18 @@ func safetyStatus(args []string) (any, error) {
 }
 
 func safetyDrain(args []string) (any, error) {
-	flags := flag.NewFlagSet("safety drain", flag.ContinueOnError)
+	return safetyStop(args, "drain", safety.DrainScheduling)
+}
+
+func safetyHalt(args []string) (any, error) {
+	return safetyStop(args, "halt", safety.HaltImmediate)
+}
+
+func safetyStop(args []string, action string, target safety.Mode) (any, error) {
+	flags := flag.NewFlagSet("safety "+action, flag.ContinueOnError)
 	var options safetyEndpointFlags
 	options.register(flags)
-	command := safety.StopCommand{Target: safety.DrainScheduling}
+	command := safety.StopCommand{Target: target}
 	flags.StringVar(&command.ID, "id", "", "stable operator-chosen stop command ID")
 	flags.StringVar(&command.Actor, "actor", "", "operator identity recorded in the receipt")
 	flags.StringVar(&command.Reason, "reason", "", "reason for the scheduling drain")
@@ -102,7 +110,7 @@ func safetyDrain(args []string) (any, error) {
 	if flags.NArg() != 0 || options.endpoint == "" || options.cluster == "" || !epochSet ||
 		strings.TrimSpace(command.ID) == "" || strings.TrimSpace(command.Actor) == "" ||
 		strings.TrimSpace(command.Reason) == "" || strings.TrimSpace(command.Fence.Incarnation) == "" {
-		return nil, fmt.Errorf("safety drain requires --endpoint, --cluster, --id, --actor, --reason, --incarnation and --epoch")
+		return nil, fmt.Errorf("safety %s requires --endpoint, --cluster, --id, --actor, --reason, --incarnation and --epoch", action)
 	}
 	authority, closeClient, err := options.open()
 	if err != nil {
@@ -111,9 +119,13 @@ func safetyDrain(args []string) (any, error) {
 	defer closeClient()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	result, err := authority.ApplyStop(ctx, command)
+	apply := authority.ApplyStop
+	if target == safety.HaltImmediate {
+		apply = authority.RequestRegisteredHalt
+	}
+	result, err := apply(ctx, command)
 	if errors.Is(err, safety.ErrUnavailable) {
-		return nil, fmt.Errorf("drain receipt unavailable; retry with the same command ID and arguments: %w", err)
+		return nil, fmt.Errorf("%s receipt unavailable; retry with the same command ID and arguments: %w", action, err)
 	}
 	if err != nil {
 		return nil, err

@@ -87,6 +87,46 @@ func (s *EtcdStops) ApplyScopedHalt(ctx context.Context, command StopCommand, ro
 	return s.applyStop(ctx, command, normalized)
 }
 
+// RequestRegisteredHalt uses the durable Worker roster. A replay uses the
+// frozen roster recorded by the original stop, even if registration later changes.
+func (s *EtcdStops) RequestRegisteredHalt(ctx context.Context, command StopCommand) (StopResult, error) {
+	if command.Target != HaltImmediate || !etcdIdentity.MatchString(command.ID) {
+		return StopResult{}, ErrDenied
+	}
+	records, err := s.view(ctx, s.prefix+"state", s.prefix+"commands/"+command.ID,
+		s.rosterKey(command.ID), s.workerRegistryKey())
+	if err != nil {
+		return StopResult{}, err
+	}
+	current, err := stateFromKV(records[0])
+	if err != nil {
+		return StopResult{}, err
+	}
+	if records[1].Mod != "" {
+		prior, err := stopFromKV(records[1], command.ID, current)
+		if err != nil {
+			return StopResult{}, err
+		}
+		if prior.Command != command {
+			return StopResult{}, ErrConflict
+		}
+		if _, err := readRoster(records[2], prior); err != nil {
+			return StopResult{}, err
+		}
+		return prior, nil
+	}
+	if current.Fence != command.Fence {
+		return StopResult{}, ErrConflict
+	}
+	registry, err := readWorkerRegistration(records[3], current.Fence.Incarnation)
+	if err != nil {
+		return StopResult{}, err
+	}
+	// ApplyScopedHalt compares this roster with the registry again, and
+	// includes the registry revision in the same CAS as the new stop.
+	return s.ApplyScopedHalt(ctx, command, registry.Sessions)
+}
+
 type haltSnapshot struct {
 	state   State
 	roster  stopRoster
