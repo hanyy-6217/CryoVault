@@ -29,6 +29,6 @@ cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_clu
 
 结果未知时，先用 `worker-dist.py status` 核对选中包及其摘要，再核对运行进程。并发变更后的切换和回滚须指定已复核的 `--expect-current`。命令和硬件兼容范围见 [只读 Worker 运维手册](worker-operations.md)。
 
-## 在途 AT‑030 隔离试验
+## 已完成的 900 秒 AT‑030 隔离试验
 
-node94 的 900 秒四通道试验由当前任务启动，运行根为 `/var/tmp/cv-endurance-900.9HcAIpIu`。核对 `runner.log`、本轮 Python 进程和 `report/sessions`。只有实际运行结束并生成 `summary.json` 后，才登记相应 900 秒结果。试验使用隔离 FDB 和目录模拟介质，保留预算为 1,000,000,000 字节。
+node94 的运行根为 `/var/tmp/cv-endurance-900.9HcAIpIu`。驱动按 `duration_complete` 退出，`report/sessions` 和 `summary.json` 已核对。独立复验读回 298 轮并生成相同汇总。试验时用源码归档部署，没有仓库元数据。结果文件记录了原始活动清单及与 `011d26f` 核对一致的源码摘要。历史试验保留在原目录，正式 168 小时验收另用验收环境启动新活动。[证据](evidence/node94-endurance-900s-20261213.json)

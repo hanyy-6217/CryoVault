@@ -68,3 +68,13 @@ python3.11 -m tests.poc_dataplane.tcp_frame_deadline
 ```
 
 同一帧头读取、信用额度等待和载荷读取共用单调时钟期限。真实回环 TCP 发送端用不同间隔递送分片。首帧正常落盘，次帧在已收到 21,321 字节时仍缺数据，达到 750 毫秒总期限后释放应用缓冲，无传输或持久回执。重开 SQLite spool 后核对原断点，再用新连接重发并核对全部字节摘要。分片间隔由探针控制。跨主机链路抖动、gRPC 和真实介质仍待验收。
+
+同一探针可经 SSH 回环转发运行跨主机复验。发端发送不规则分片，远端进程在本机计时并使用独立 SQLite spool。新建专用目录，保留 spool 供回放和检查。
+
+```sh
+target=user@authorized-test-node
+remote=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" 'mktemp -d /var/tmp/cryo-deadline.XXXXXXXX')
+tar -cf - tests/__init__.py tests/poc_dataplane/{stream,tcp_backpressure,tcp_frame_deadline,tcp_restart,tcp_restart_ssh}.py |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" "cd '$remote' && tar -xmf -"
+python3.11 -m tests.poc_dataplane.tcp_frame_deadline --via-ssh "$target" "$remote"
+```

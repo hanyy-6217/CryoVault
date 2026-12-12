@@ -19,6 +19,14 @@ python3.11 -u -m tests.poc_endurance.runner /path/to/fdb "$work/report" --resume
 
 `--run-seconds` 按 FDB 就绪后的时间限制本次运行，在完整轮次之间停止；可与 `--cycles` 合用，先达到的条件结束运行。`--pause` 控制轮次间隔。正式 168 小时验收须另具备真实多节点与介质、约定负载与容量增长、物理故障注入、冻结的性能阈值和资源趋势审查。本探针只提供隔离软件证据。
 
+node94 的 900 秒隔离试验使用以下参数。为每次运行单独创建报告根，并给保留数据、文件系统开销和隔离 FDB 预留空间。
+
+```sh
+python3.11 -u -m tests.poc_endurance.runner /path/to/fdb "$work/report" \
+  --workers 4 --fault-every 2 --run-seconds 900 --max-bytes 1000000000
+python3.11 -m tests.poc_endurance.summarize "$work/report" > "$work/summary.json"
+```
+
 
 ## 进程异常退出与检查点续跑
 

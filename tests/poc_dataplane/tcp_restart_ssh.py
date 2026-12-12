@@ -34,13 +34,17 @@ class RemoteReceiver:
         return -signal.SIGKILL if status == 137 else status
 
 
-@contextmanager
 def forwarded_receiver(host, work, remote, mode, path):
-    command = (f"cd {shlex.quote(remote)} && "
-               f"timeout --kill-after=2 35 python3.11 -m tests.poc_dataplane.tcp_restart "
-               f"--receiver {mode} {shlex.quote(path)}; "
+    return forwarded_tcp(host, work, remote, mode, [
+        "python3.11", "-m", "tests.poc_dataplane.tcp_restart", "--receiver", mode, path,
+    ])
+
+
+@contextmanager
+def forwarded_tcp(host, work, remote, label, receiver):
+    command = (f"cd {shlex.quote(remote)} && timeout --kill-after=2 35 {shlex.join(receiver)}; "
                "rc=$?; printf '{\"receiver_exit_code\":%s}\\n' \"$rc\"; exit \"$rc\"")
-    control = str(work / f"ssh-{mode}")
+    control = str(work / f"ssh-{label}")
     with subprocess.Popen([*SSH, host, command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as process:
         ready = tcp_restart.event(process)
         service = RemoteReceiver(process, int(ready["pid"]), host)
@@ -84,19 +88,27 @@ with sqlite3.connect('file:spool.db?mode=ro', uri=True) as db:
                 "partial_payload_bytes": tcp_restart.PARTIAL_PAYLOAD, "transport": "SSH local forward"}
 
 
+def require_private_remote_directory(host, directory):
+    if not re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*", host):
+        raise ValueError("expected an SSH alias, hostname or user@host")
+    if not re.fullmatch(r"/var/tmp/[A-Za-z0-9_-]+\.[A-Za-z0-9]+", directory):
+        raise ValueError("expected a dedicated /var/tmp directory from mktemp")
+    remote = shlex.quote(directory)
+    private_check = (f"test ! -L {remote} && test -O {remote} && "
+                     f'test "$(stat -c %a {remote})" = 700 && test ! -e {remote}/spool.db '
+                     f'&& test ! -L {remote}/spool.db')
+    subprocess.run([*SSH, host, private_check], check=True, timeout=8)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ssh_target", help="authorized SSH destination with verified host key")
     parser.add_argument("remote_directory", help="private /var/tmp directory containing the fixture modules")
     args = parser.parse_args()
-    if not re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*", args.ssh_target):
-        parser.error("expected an SSH alias, hostname or user@host")
-    if not re.fullmatch(r"/var/tmp/[A-Za-z0-9_-]+\.[A-Za-z0-9]+", args.remote_directory):
-        parser.error("expected a dedicated /var/tmp directory from mktemp")
-    remote = shlex.quote(args.remote_directory)
-    private_check = (f"test ! -L {remote} && test -O {remote} && "
-                     f'test "$(stat -c %a {remote})" = 700 && test ! -e {remote}/spool.db')
-    subprocess.run([*SSH, args.ssh_target, private_check], check=True, timeout=8)
+    try:
+        require_private_remote_directory(args.ssh_target, args.remote_directory)
+    except ValueError as exc:
+        parser.error(str(exc))
     print(json.dumps(run(args.ssh_target, args.remote_directory), sort_keys=True))
 
 

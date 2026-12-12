@@ -1,0 +1,180 @@
+{
+  "campaign": {
+    "created_utc": "2026-12-12T16:13:33.953319+00:00",
+    "parameters": {
+      "binding": "7.4.8",
+      "fault_every": 2,
+      "format": 2,
+      "inputs_sha256": {
+        "acceptance.py": "1b9d0257da39a567e49bb1b4c5d3f2b5e19badbb9d911e623db6f9d6e4c29ecd",
+        "faults.py": "36d9967395a19dde43e81aac6b586664e14c9aa83b2f979113cd045fbd286660",
+        "fdb_probe.py": "745ded555fcb8dbe1f3c9f5f37029e50be93f37b5c07c5eb76fff0ca28458db8",
+        "fdbcli.x86_64": "420e20b63c9137aa7df715c3751570b793fbac44383fb98a4bbd0604d48fee69",
+        "fdbserver.x86_64": "ab61eba47af65c960ccf1aa0f317af1790bf1c601cbd3d6659237bdce8c69120",
+        "runner.py": "bbf258508656417e8a8516fecf630c9180a3d353f96e5a817569ce46360b9414",
+        "s3_flow.py": "be7665a3abb347e5d57dfa3d5fa3413c1f4b3e265cb65f675c3b8cfb658484ee"
+      },
+      "sdk": "1.42.20",
+      "seed": 20261212,
+      "sizes": [
+        4096,
+        65536,
+        1048576
+      ],
+      "workers": 4
+    },
+    "source_commit": null
+  },
+  "fdb_topology": "single process, memory engine, loopback",
+  "media": "directory simulator",
+  "node": "node94",
+  "run_arguments": [
+    "--workers",
+    "4",
+    "--fault-every",
+    "2",
+    "--run-seconds",
+    "900",
+    "--max-bytes",
+    "1000000000"
+  ],
+  "session_wall_seconds": 903.843,
+  "source_sha256": {
+    "tests/poc4/fdb_probe.py": "745ded555fcb8dbe1f3c9f5f37029e50be93f37b5c07c5eb76fff0ca28458db8",
+    "tests/poc_endurance/runner.py": "bbf258508656417e8a8516fecf630c9180a3d353f96e5a817569ce46360b9414",
+    "tests/poc_endurance/summarize.py": "8e1942937198286ad8fdd8746130b1861887b79c09cebff8f9a070f3d41c36db",
+    "tests/poc_s3/acceptance.py": "1b9d0257da39a567e49bb1b4c5d3f2b5e19badbb9d911e623db6f9d6e4c29ecd",
+    "tests/poc_s3/faults.py": "36d9967395a19dde43e81aac6b586664e14c9aa83b2f979113cd045fbd286660",
+    "tests/poc_s3/s3_flow.py": "be7665a3abb347e5d57dfa3d5fa3413c1f4b3e265cb65f675c3b8cfb658484ee"
+  },
+  "summary": {
+    "campaign_source_commit": null,
+    "format": 2,
+    "retained": {
+      "bytes": 888460399,
+      "files": 4619
+    },
+    "sessions": [
+      {
+        "archive_events": 1192,
+        "cold_read_denials": 1192,
+        "completed_cycles": 298,
+        "duplicate_archive_denials": 1192,
+        "end_time_basis": "recorded_by_owner",
+        "ended_utc": "2026-12-12T16:28:37.801653+00:00",
+        "fault_signals": 447,
+        "first_cycle": 0,
+        "latency_ms": {
+          "ARCHIVE": {
+            "max": 492.485,
+            "p50": 134.263,
+            "p95": 237.529,
+            "p99": 326.095,
+            "samples": 1192
+          },
+          "GET": {
+            "max": 137.444,
+            "p50": 17.06,
+            "p95": 35.351,
+            "p99": 43.799,
+            "samples": 1192
+          },
+          "GET_RESTORED": {
+            "max": 120.449,
+            "p50": 10.925,
+            "p95": 21.033,
+            "p99": 30.241,
+            "samples": 1192
+          },
+          "HEAD": {
+            "max": 179.399,
+            "p50": 14.933,
+            "p95": 29.398,
+            "p99": 36.115,
+            "samples": 1192
+          },
+          "PUT": {
+            "max": 1418.455,
+            "p50": 1090.663,
+            "p95": 1219.721,
+            "p99": 1298.163,
+            "samples": 1192
+          },
+          "RANGE": {
+            "max": 161.508,
+            "p50": 13.585,
+            "p95": 25.688,
+            "p99": 33.598,
+            "samples": 1192
+          },
+          "RESTORE_REQUEST": {
+            "max": 341.231,
+            "p50": 19.579,
+            "p95": 102.898,
+            "p99": 180.156,
+            "samples": 1192
+          }
+        },
+        "report": "session-527285eb5106deea.json",
+        "resources": {
+          "driver": {
+            "fd": {
+              "after_last": 11,
+              "after_max": 11,
+              "after_min": 11,
+              "before_first": 9,
+              "peak_observed": 27
+            },
+            "rss_kib": {
+              "after_last": 158084,
+              "after_max": 162172,
+              "after_min": 119292,
+              "before_first": 51484,
+              "peak_observed": 180440
+            },
+            "threads": {
+              "after_last": 3,
+              "after_max": 5,
+              "after_min": 2,
+              "before_first": 2,
+              "peak_observed": 16
+            }
+          },
+          "fdb": {
+            "fd": {
+              "after_last": 22,
+              "after_max": 22,
+              "after_min": 22,
+              "before_first": 21,
+              "peak_observed": 23
+            },
+            "rss_kib": {
+              "after_last": 135440,
+              "after_max": 135508,
+              "after_min": 127620,
+              "before_first": 126356,
+              "peak_observed": 135508
+            },
+            "threads": {
+              "after_last": 6,
+              "after_max": 6,
+              "after_min": 6,
+              "before_first": 6,
+              "peak_observed": 6
+            }
+          },
+          "peak_lane_backlog": 4
+        },
+        "source_commit": null,
+        "started_utc": "2026-12-12T16:13:33.958673+00:00",
+        "status": "duration_complete",
+        "verified_objects": 1192,
+        "verified_payload_bytes": 443932672,
+        "wall_cycle_seconds": 898.161
+      }
+    ],
+    "verified_cycles": 298
+  },
+  "summary_sha256": "eb6ca79fa55210e3ba70955e7fbe1b782706e2366d78c4e42bbd56f2c51946cc",
+  "verified_source_commit": "011d26f81378a57b20c57e8496270064dfc0127c"
+}
