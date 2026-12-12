@@ -222,6 +222,8 @@ def run_unknown_admission(flow, data, outcome):
         if blocked:
             assert not flow.restore_started.is_set() and flow.restore_thread is None
             expect_error("InvalidObjectState", lambda: client.get_object(**request))
+            assert flow.database[flow.key("restore_pending", obj["id"])] == (
+                transactions[0][1] if outcome == "unavailable" else None)
             if outcome == "unavailable":
                 # Once authority reads recover, a signed retry takes the
                 # existing task and budget instead of charging a second one.
@@ -279,11 +281,14 @@ def run_unknown_result(flow, data, outcome):
             else:
                 raise AssertionError("the delayed original result also committed")
         final = flow.state(request["Key"])[2]
+        pending_key = flow.key("restore_pending", obj["id"])
         if outcome == "superseded":
             assert final == successor
+            assert json.loads(flow.database[pending_key]) == job
             expect_error("InvalidObjectState", lambda: client.get_object(**request))
         else:
             assert final == json.loads(transactions[0][1]) and final["state"] == "READY"
+            assert flow.database[pending_key] is None
             with client.get_object(**request)["Body"] as stream:
                 assert stream.read() == data
     return {"unknown_result": outcome, "result_commit_attempts": len(transactions),

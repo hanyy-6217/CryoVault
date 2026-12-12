@@ -34,6 +34,7 @@ REGION = "us-east-1"
 MAX_DATA = 32 * 1024 * 1024
 COPY_BLOCK = 1024 * 1024
 RESTORE_COMMIT_RECHECKS = 4
+RESTORE_RECOVERY_PAGE = 16
 UPLOAD_CHECKSUMS = {
     "crc32": lambda data: zlib.crc32(data).to_bytes(4, "big"),
     "md5": lambda data: hashlib.md5(data, usedforsecurity=False).digest(),
@@ -280,10 +281,11 @@ class Flow:
             raise S3Error(409, "RestoreAlreadyInProgress")
         if current["state"] == "READY" and current["expires"] > self.clock():
             return 200
-        job = {"id": secrets.token_hex(16), "state": "RUNNING", "source": archive, "days": days}
+        job = {"id": secrets.token_hex(16), "state": "RUNNING", "source": archive, "days": days,
+               "name": name, "volume": self.volume}
         intent = encoded(job)
         with self.admit_restore(obj, job):
-            tr[key] = intent
+            self.write_restore_admission(tr, obj, intent)
             try:
                 self.commit_restore_admission(tr)
             except fdb.FDBError as error:
@@ -293,10 +295,12 @@ class Flow:
         self.start_restore(name, obj, archive, key, intent, job)
         return 202
 
-    def start_restore(self, name, obj, archive, key, intent, job):
+    def start_restore(self, name, obj, archive, key, intent, job, *, pending_key=None):
         job_id, days = job.get("id"), job.get("days")
         if not isinstance(job_id, str) or not re.fullmatch(r"[a-f0-9]{32}", job_id) or type(days) is not int or days < 1:
-            return False
+            return None
+        if job.get("name", name) != name or job.get("volume", self.volume) != self.volume:
+            return None
         # The lock belongs to this isolated local filesystem. Keep its directory
         # entry for the life of the fixture so contenders always open one inode.
         lock = os.open(self.restore_locks / job_id, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -305,14 +309,17 @@ class Flow:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                return False
+                return None
             tr = self.transaction()
             if tr[key].value != intent or self.read_version(tr, name) != (obj, archive):
-                return False
-            self.restore_thread = threading.Thread(target=self.run_claimed_restore, args=(obj, archive, job, days, lock))
-            self.restore_thread.start()
+                return None
+            if pending_key is not None and tr[pending_key].value != intent:
+                return None
+            worker = threading.Thread(target=self.run_claimed_restore, args=(obj, archive, job, days, lock))
+            self.restore_thread = worker
+            worker.start()
             handed_off = True
-            return True
+            return worker
         finally:
             if not handed_off:
                 os.close(lock)
@@ -325,6 +332,10 @@ class Flow:
 
     def admit_restore(self, obj, job):
         return nullcontext()
+
+    def write_restore_admission(self, tr, obj, intent):
+        tr[self.key("restore", obj["id"])] = intent
+        tr[self.key("restore_pending", obj["id"])] = intent
 
     def commit_restore_admission(self, tr):
         tr.commit().wait()
@@ -345,7 +356,7 @@ class Flow:
                 raise S3Error(503, "ServiceUnavailable")
             # Reading the original slot in this write transaction fences the
             # earlier attempt. The reservation and job identity are reused.
-            tr[key] = intent
+            self.write_restore_admission(tr, source[0], intent)
             try:
                 self.commit_restore_admission(tr)
             except fdb.FDBError as error:
@@ -353,6 +364,43 @@ class Flow:
                     raise
             else:
                 return
+
+    def recover_pending_restores(self, stop):
+        span = tuples.range(self.prefix + ("restore_pending",))
+        begin = span.start
+        while not stop.wait(0.05):
+            if self.restore_volume is None:
+                continue
+            try:
+                rows = list(self.transaction().get_range(begin, span.stop, limit=RESTORE_RECOVERY_PAGE))
+                for row in rows:
+                    if stop.is_set():
+                        return
+                    worker = self.resume_pending_restore(row)
+                    if worker is not None:
+                        worker.join()
+                    begin = fdb.KeySelector.first_greater_than(row.key)
+                if len(rows) < RESTORE_RECOVERY_PAGE:
+                    begin = span.start
+            except (fdb.FDBError, OSError) as error:
+                print(f"Restore queue unavailable: {type(error).__name__}", flush=True)
+
+    def resume_pending_restore(self, row):
+        try:
+            job = json.loads(row.value)
+            if (not isinstance(job, dict) or job.get("state") != "RUNNING" or
+                    job.get("volume") != self.volume or not isinstance(job.get("name"), str)):
+                return None
+            name = job["name"]
+            obj, archive = self.read_version(self.transaction(), name)
+            if (row.key != self.key("restore_pending", obj["id"]) or archive.get("state") != "COMMITTED" or
+                    archive != job.get("source")):
+                return None
+        except (KeyError, TypeError, ValueError, S3Error):
+            # Leave an unbound or unreadable entry for reconciliation.
+            return None
+        return self.start_restore(name, obj, archive, self.key("restore", obj["id"]), row.value, job,
+                                  pending_key=row.key)
 
     def materialize_restore(self, obj, archive, job):
         source = self.candidate_path(self.restore_volume, obj, archive)
@@ -395,6 +443,7 @@ class Flow:
 
     def publish_restore_result(self, obj, archive, intent, result):
         key = self.key("restore", obj["id"])
+        pending_key = self.key("restore_pending", obj["id"])
         for attempt in range(RESTORE_COMMIT_RECHECKS):
             tr = self.transaction()
             # A completed or replaced slot ends this worker's write authority.
@@ -406,6 +455,8 @@ class Flow:
             if attempt == RESTORE_COMMIT_RECHECKS - 1:
                 raise fdb.FDBError(1021)
             tr[key] = result
+            if tr[pending_key].value == intent:
+                del tr[pending_key]
             try:
                 self.commit_restore_result(tr)
             except fdb.FDBError as error:
@@ -719,7 +770,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def gateway(flow, credentials, handler=Handler, *, configure=None):
+def gateway(flow, credentials, handler=Handler, *, configure=None, recover_pending=False):
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         server.expected_host = f"127.0.0.1:{server.server_port}"
         server.url = f"http://{server.expected_host}"
@@ -729,11 +780,19 @@ def gateway(flow, credentials, handler=Handler, *, configure=None):
             configure(server)
         worker = threading.Thread(target=server.serve_forever)
         worker.start()
+        stop = threading.Event()
+        recovery = None
+        if recover_pending:
+            recovery = threading.Thread(target=flow.recover_pending_restores, args=(stop,))
+            recovery.start()
         try:
             yield server.url
         finally:
+            stop.set()
             server.shutdown()
             worker.join()
             flow.restore_gate.set()
+            if recovery is not None:
+                recovery.join()
             if flow.restore_thread:
                 flow.restore_thread.join()

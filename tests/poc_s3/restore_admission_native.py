@@ -23,7 +23,8 @@ def sample(flow, index):
     obj = flow.metadata_for_digest(name, 1, sha256(b"x"), "fixture")
     archive = {"state": "COMMITTED", "attempt": name, "name": f"{name}.bin"}
     key = flow.key("restore", obj["id"])
-    intent = encoded({"state": "RUNNING", "id": f"job-{index:04d}"})
+    intent = encoded({"state": "RUNNING", "id": f"{index:032x}", "source": archive,
+                      "days": 3, "name": name, "volume": flow.volume})
     return name, obj, archive, key, intent
 
 
@@ -44,7 +45,7 @@ def native_client(cluster_path, work, first):
         except fdb.FDBError:
             # Only count errors returned from the actual commit attempt.
             continue
-        tr[key] = intent
+        flow.write_restore_admission(tr, obj, intent)
         try:
             flow.commit_restore_admission(tr)
         except fdb.FDBError as error:
@@ -74,9 +75,12 @@ def exercise(db, server, work):
             name, obj, archive, key, intent = sample(flow, int(index))
             state = db[key]
             assert state in (None, intent), state
+            pending = flow.key("restore_pending", obj["id"])
+            assert db[pending] == state
             observed["pending" if state is None else "committed"] += 1
             flow.recheck_restore_admission(name, (obj, archive), key, None, intent)
             assert db[key] == intent
+            assert db[pending] == intent
             assert flow.state(name) == (obj, archive, json.loads(intent))
         if all(observed.values()):
             break

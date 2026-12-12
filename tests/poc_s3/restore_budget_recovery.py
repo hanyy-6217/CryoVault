@@ -1,7 +1,7 @@
 """Restore after both the gateway and its durable budget owner exit."""
 
 import argparse
-from contextlib import closing
+from contextlib import ExitStack, closing
 import json
 import os
 from pathlib import Path
@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from threading import Event
 
 import fdb
 
@@ -18,7 +19,7 @@ from tests.poc4.fdb_probe import local_cluster
 from tests.poc_s3.acceptance import expect_error, sdk
 from tests.poc_s3.restore_pressure import RecallFlow, await_restore, charges, prepare, restore_result
 from tests.poc_s3.restore_process_recovery import FIXTURE_TIME
-from tests.poc_s3.s3_flow import gateway
+from tests.poc_s3.s3_flow import RESTORE_RECOVERY_PAGE, gateway
 from tests.poc_s3.staging_pressure import RECALL, RECOVERY, bridge
 
 DATA = b"durable charged recall"
@@ -30,21 +31,29 @@ class BudgetRecoveryFlow(RecallFlow):
         self.clock = lambda: FIXTURE_TIME
         self.exit_at = exit_at
         self.restore_volume = work / "simulated-media"
+        self.watch_key = None
+        self.scanned = Event()
 
     def exit_with_budget(self, code):
         self.budget.process.kill()
         assert self.budget.process.wait(timeout=5) == -signal.SIGKILL
         os._exit(code)
 
-    def start_restore(self, *args):
+    def start_restore(self, *args, **kwargs):
         if self.exit_at == "admitted":
             self.exit_with_budget(71)
-        return super().start_restore(*args)
+        return super().start_restore(*args, **kwargs)
 
     def commit_restore_result(self, tr):
         if self.exit_at == "staged":
             self.exit_with_budget(72)
         super().commit_restore_result(tr)
+
+    def resume_pending_restore(self, row):
+        worker = super().resume_pending_restore(row)
+        if row.key == self.watch_key:
+            self.scanned.set()
+        return worker
 
 
 def child(cluster, executable, work, exit_at):
@@ -58,7 +67,7 @@ def child(cluster, executable, work, exit_at):
     raise AssertionError("process did not reach its crash point")
 
 
-def exercise(db, cluster, executable, work, exit_at, *, damage=False, foreign=False):
+def exercise(db, cluster, executable, work, exit_at, *, damage=False, foreign=False, background=False):
     with bridge(executable, work / "budget") as budget:
         flow = BudgetRecoveryFlow(db, work, budget)
         request, obj, archive = prepare(flow, DATA)
@@ -76,6 +85,9 @@ def exercise(db, cluster, executable, work, exit_at, *, damage=False, foreign=Fa
         slot = flow.state(request["Key"])[2]
         assert slot["state"] == "RUNNING" and slot["days"] == 3 and slot["source"] == archive
         job = slot["id"]
+        pending_key = flow.key("restore_pending", obj["id"])
+        pending = db[pending_key]
+        assert pending and json.loads(pending) == slot
         expected = {"SHA256": obj["sha256"], "Size": obj["size"]}
         expected_charge = (len(DATA) * (2 if foreign else 1), 20)
         assert charges(flow) == expected_charge
@@ -92,15 +104,49 @@ def exercise(db, cluster, executable, work, exit_at, *, damage=False, foreign=Fa
             if damage:
                 payload.write_bytes(b"x" * len(DATA))
 
-        with gateway(flow, auth) as endpoint, closing(sdk(endpoint, auth)) as client:
+        if background:
+            # Invalid keys are deliberately ahead of the real job. Recovery must
+            # advance to the next page and must leave these rows intact.
+            decoys = [flow.key("restore_pending", f"!{index:02d}") for index in range(RESTORE_RECOVERY_PAGE + 1)]
+            tr = flow.transaction()
+            for index, key in enumerate(decoys):
+                tr[key] = pending if index % 2 else b"{"
+            tr.commit().wait()
+            contender = BudgetRecoveryFlow(db, work, budget)
+            for candidate in (flow, contender):
+                candidate.watch_key = pending_key
+            wrong_volume = BudgetRecoveryFlow(db, work, budget)
+            wrong_volume.volume = "OTHER-VOLUME"
+            wrong_volume.watch_key = pending_key
+            with gateway(wrong_volume, auth, recover_pending=True):
+                assert wrong_volume.scanned.wait(timeout=8)
+                assert wrong_volume.restore_thread is None and not wrong_volume.media_reads
+            assert db[pending_key] == pending
+
+        with ExitStack() as stack:
+            endpoint = stack.enter_context(gateway(flow, auth, recover_pending=background))
+            if background:
+                stack.enter_context(gateway(contender, auth, recover_pending=True))
+            client = stack.enter_context(closing(sdk(endpoint, auth)))
             expect_error("InvalidObjectState", lambda: client.get_object(**request))
-            assert restore_result(endpoint, auth, request) == (202, None)
-            assert flow.state(request["Key"])[2] == slot
-            assert restore_result(endpoint, auth, request) == (409, "RestoreAlreadyInProgress")
-            flow.restore_gate.set()
-            await_restore(flow)
+            if background:
+                for candidate in (flow, contender):
+                    assert candidate.scanned.wait(timeout=8), "pending row was not inspected"
+                owners = [candidate for candidate in (flow, contender) if candidate.restore_thread is not None]
+                assert len(owners) == 1 and flow.state(request["Key"])[2] == slot
+                owner, = owners
+            else:
+                assert restore_result(endpoint, auth, request) == (202, None)
+                assert flow.state(request["Key"])[2] == slot
+                assert restore_result(endpoint, auth, request) == (409, "RestoreAlreadyInProgress")
+                owner = flow
+            owner.restore_gate.set()
+            await_restore(owner)
             result = flow.state(request["Key"])[2]
-            assert flow.media_reads == ([job] if exit_at == "admitted" else [])
+            assert owner.media_reads == ([job] if exit_at == "admitted" else [])
+            assert db[pending_key] is None
+            if background:
+                assert all(db[key] == (pending if index % 2 else b"{") for index, key in enumerate(decoys))
             assert charges(flow) == expected_charge and len(flow.archive_events()) == 1
             if exit_at == "staged" or foreign:
                 assert payload.stat().st_ino == inode
@@ -117,7 +163,7 @@ def exercise(db, cluster, executable, work, exit_at, *, damage=False, foreign=Fa
     return {"exit_at": exit_at, "child_exit_code": crashed.returncode, "budget_owner_signal": "SIGKILL",
             "damaged": damage, "foreign_receipt": foreign, "result": result["state"],
             "recall_charge": expected_charge[0], "recovery_charge": expected_charge[1],
-            "media_reads_on_restart": len(flow.media_reads)}
+            "media_reads_on_restart": len(owner.media_reads), "background": background}
 
 
 def main():
@@ -125,6 +171,7 @@ def main():
     parser.add_argument("release", type=Path)
     parser.add_argument("budget_bridge", type=Path)
     parser.add_argument("--child", nargs=2, metavar=("WORK", "EXIT_AT"))
+    parser.add_argument("--background", action="store_true")
     args = parser.parse_args()
     if not __debug__:
         parser.error("the probe requires enabled assertions")
@@ -141,7 +188,7 @@ def main():
         for index, (exit_at, options) in enumerate(cases):
             work = Path(root) / str(index)
             work.mkdir()
-            result = exercise(db, cluster, executable, work, exit_at, **options)
+            result = exercise(db, cluster, executable, work, exit_at, background=args.background, **options)
             print(json.dumps(result, sort_keys=True), flush=True)
 
 
