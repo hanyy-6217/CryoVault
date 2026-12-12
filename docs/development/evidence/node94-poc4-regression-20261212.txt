@@ -1,0 +1,69 @@
+CryoVault POC-4 | node94 | 2026-12-12 | isolated loopback FoundationDB 7.4.8
+
+All listed subprocesses exited 0. HAL and off-site location semantics use test fixtures.
+
+commit=d792e39230dfea0a3444006dfb7a2637a48d12c8 run=cryovault-poc4-regression.CEqLn4JU probe_output=fdb_probe.log sha256=2779c2779115b7534341703bafb7349adf2f905f4e98c6751bb760118cdeba07
+
+Database created
+P4-01/09: volumes=1 members_verified=1 bytes=1083 snapshot_before=101799 commit=107424 publish_ms=3.7
+P4-01/09: volumes=1 members_verified=1000 bytes=1083 snapshot_before=366447 commit=374016 publish_ms=3.6
+P4-01/09: volumes=1 members_verified=10000 bytes=1083 snapshot_before=3016903 commit=3025661 publish_ms=4.0
+P4-01/09: volumes=1 members_verified=50000 bytes=1083 snapshot_before=18902975 commit=18911067 publish_ms=3.7
+P4-01/09: volumes=2 members_verified=1 bytes=1343 snapshot_before=19856659 commit=19891741 publish_ms=145.6
+P4-01/09: volumes=2 members_verified=1000 bytes=1343 snapshot_before=20351790 commit=20361704 publish_ms=4.6
+P4-01/09: volumes=2 members_verified=10000 bytes=1343 snapshot_before=23644052 commit=23652509 publish_ms=4.6
+P4-01/09: volumes=2 members_verified=50000 bytes=1343 snapshot_before=39228062 commit=39235116 publish_ms=3.9
+P4-01/09: volumes=16 members_verified=1 bytes=4983 snapshot_before=40244686 commit=40296717 publish_ms=98.3
+P4-01/09: volumes=16 members_verified=1000 bytes=4983 snapshot_before=40600399 commit=40613188 publish_ms=9.0
+P4-01/09: volumes=16 members_verified=10000 bytes=4983 snapshot_before=43819299 commit=43832426 publish_ms=9.6
+P4-01/09: volumes=16 members_verified=50000 bytes=4983 snapshot_before=59056885 commit=59069519 publish_ms=9.5
+P4-03/04/06/07 subset: 20 repetitions per ordering passed
+P4-06: 20 pre-commit interruptions and handoffs preserved the winner; atomic batch progress and foreign directory quarantine passed
+P4-11 subset: 20 repetitions per HELD-to-RUNNING/close ordering passed
+P4-13/14 subset: commit-order events respect the snapshot boundary
+
+commit=d792e39230dfea0a3444006dfb7a2637a48d12c8 run=cryovault-poc4-regression.CEqLn4JU probe_output=fault_probe.log sha256=25e8ba4906125e184987c20a3d867d670e813aa9231301d388a1b6d645daed77
+
+Database created
+P4-03: stopped isolated FDB during commit and reconciliation; both returned 1031; first recovered read='pending', one winner and event
+P4-03: native FDB 1021: {'committed': 16, 'pending': 6}; all reconciled to exactly one winner and event
+P4-02/04/12: replay, conflicting/missing batch, six invalid manifest fields, late write, eight bad receipt fields, missing volume and stale device fence; B reused A's coordinates
+P4-05: 20 trials per publish order; current version stays new; both historical and current positions resolve; competing slot claims conflict
+P4-09: oversized batch returned FDB 2101, zero partial writes; six 9 KiB keys/90,000-byte values accepted in three batches without publication
+P4 seeded concurrency 0: {'publish': 'conflict', 'drain': 'committed', 'takeover': 'committed'}
+P4 seeded concurrency 1: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 2: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 3: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 4: {'drain': 'committed', 'takeover': 'conflict', 'publish': 'committed'}
+P4 seeded concurrency 5: {'publish': 'committed', 'takeover': 'conflict', 'drain': 'committed'}
+P4 seeded concurrency 6: {'takeover': 'conflict', 'publish': 'committed', 'drain': 'committed'}
+P4 seeded concurrency 7: {'drain': 'committed', 'publish': 'conflict', 'takeover': 'committed'}
+P4 seeded concurrency 8: {'drain': 'committed', 'takeover': 'conflict', 'publish': 'committed'}
+P4 seeded concurrency 9: {'publish': 'conflict', 'drain': 'committed', 'takeover': 'committed'}
+
+commit=d792e39230dfea0a3444006dfb7a2637a48d12c8 run=cryovault-poc4-regression.CEqLn4JU probe_output=lifecycle_probe.log sha256=595f77e1be1a362c98dacc9830aace5ad5b64c0bb6b1b1a3f16893009ac7f92a
+
+Database created
+P4-10: cache removal, expiry, four independent retention fences and terminal tombstone
+P4-07/11 model: slot race x20 per order; wrong UUID/generation, stale worker and expired lease blocked; format lock followed fenced queue proof
+P4-08/13/14: out-of-order/duplicate delivery, missing/corrupt pages, committed consumer conflict and pre-commit interruption, two event orders per version, guarded trimming and stale cursor
+Database created
+Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed
+
+commit=d792e39230dfea0a3444006dfb7a2637a48d12c8 run=cryovault-poc4-regression.CEqLn4JU probe_output=paged_gc_probe.log sha256=a13e70a4384f102342d981a695efe61f267b026a4e5bdc62b39b41c9789c2972
+
+Database created
+P4-06 paged: 20 x 125 candidates; 80 reaper commits, max 242 changed keys and 84893 bytes; pre/post-commit handoffs, zero winning/shared key changes; residual directory, pin and I/O blocked finalization
+P4-06: published A and ambiguous winner refused GC; late foreign directory/value caused quarantine and zero deletions
+P4-06 native 1021 reaper page outcomes: {'committed': 17, 'uncommitted': 3}; receipts reconciled, no false acknowledgment or extra deletions
+
+commit=ea05585 run=cryovault-poc4-event-progress.5AMtI4h9 probe_output=lifecycle.log sha256=26997be2b7dd4eb3c8a769a0f410f0c0e9ceaf2766faf33707f0019953f5522c
+
+Database created
+P4-10: cache removal, expiry, four independent retention fences and terminal tombstone
+P4-07/11 model: slot race x20 per order; wrong UUID/generation, stale worker and expired lease blocked; format lock followed fenced queue proof
+P4-08/13/14: out-of-order/duplicate delivery, missing/corrupt pages, committed consumer conflict and pre-commit interruption, two event orders per version, guarded trimming and stale cursor
+P4-13 two pages/three members: missing or corrupt second page and bad root/counts left zero tasks/progress; native 1020 fenced concurrent page commit; partial page survived reopening consumer without cursor advance; obsolete verdict durable
+P4-13 native 1021, 120 attempts per phase: {'first-member': {'committed': 20, 'uncommitted': 7}, 'event-completion': {'committed': 15, 'uncommitted': 2}}; all resumed with two stable task records and cursor fenced until completion
+Database created
+Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed
