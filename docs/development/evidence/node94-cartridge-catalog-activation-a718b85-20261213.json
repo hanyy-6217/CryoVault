@@ -1,0 +1,219 @@
+{
+  "acceptance": [
+    "CV-013",
+    "AT-020",
+    "AT-021",
+    "AT-043"
+  ],
+  "environment": "node94, isolated FoundationDB 7.4.8, separate local Go scheduler processes, simulated inventory",
+  "source_commit": "a718b85961d318042c71ff99cfcde35e3a9c4004",
+  "source_sha256": {
+    "tests/poc4/cartridge_catalog_probe.py": "cda855fa41967271bc5927b21fbe8346041cd4f169e335607b753ff9d411f0a7",
+    "internal/scheduler/allocator.go": "27427169d6ad2c4facaf1a676cf3295b4d06efc96ad67209941afd989a0c586f",
+    "internal/scheduler/cartridge_catalog_test.go": "f960f62291fcdb9805e762a79885a6e436b1090d7a24fc10fdd09f4af9ce3230"
+  },
+  "build": {
+    "go_version": "go1.24.6 linux/amd64",
+    "command": "go test -race -c -o scheduler.test ./internal/scheduler",
+    "binary_sha256": "9229b7c20025a6cbe73c4b5c02e89c14fb8fc8d196b82aff478a2c2c29ea061a"
+  },
+  "run_directory": "/var/tmp/cv-catalog-activation.y2FzXhSs",
+  "started_at_utc": "2026-12-12T20:35:28Z",
+  "finished_at_utc": "2026-12-12T20:36:22Z",
+  "native_command": "python3.11 -u -m tests.poc4.cartridge_catalog_probe /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb ./scheduler.test",
+  "native_rounds": [
+    {
+      "round": 1,
+      "exit_code": 0,
+      "log_sha256": "0dd063d849f6c00de556dd14d157baf9f91208f0c33f2f9dd696c40f60b438df",
+      "activated_catalog_sha256": "2e2d698c8e4c66655e3d543cc27a1190165afa732d63384228b5314ab5c9a7f5",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 478056
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 478064
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 478169
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 478232
+        },
+        {
+          "case": "catalog_activation",
+          "exit_code": 0,
+          "pid": 478268
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "84b20ab316aa89722439c3533ce991bf5269fde37714f9fffae0bbb88221714e",
+      "stale_decision_fdb_code": 1020
+    },
+    {
+      "round": 2,
+      "exit_code": 0,
+      "log_sha256": "01177d64eb3821bbda2fcd70f0c844f94a155d35557acb3859ce50458548e88d",
+      "activated_catalog_sha256": "2e2d698c8e4c66655e3d543cc27a1190165afa732d63384228b5314ab5c9a7f5",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 478415
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 478461
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 478560
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 478596
+        },
+        {
+          "case": "catalog_activation",
+          "exit_code": 0,
+          "pid": 478622
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "84b20ab316aa89722439c3533ce991bf5269fde37714f9fffae0bbb88221714e",
+      "stale_decision_fdb_code": 1020
+    },
+    {
+      "round": 3,
+      "exit_code": 0,
+      "log_sha256": "53d167fccc83eb8c130dd2aaf3740416afe07eb4679d05bc824e097e1ef76d64",
+      "activated_catalog_sha256": "2e2d698c8e4c66655e3d543cc27a1190165afa732d63384228b5314ab5c9a7f5",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 478818
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 478827
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 478927
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 478955
+        },
+        {
+          "case": "catalog_activation",
+          "exit_code": 0,
+          "pid": 479019
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "84b20ab316aa89722439c3533ce991bf5269fde37714f9fffae0bbb88221714e",
+      "stale_decision_fdb_code": 1020
+    },
+    {
+      "round": 4,
+      "exit_code": 0,
+      "log_sha256": "45ed1049252e91c9a5949e724f3fc31d0b8ba43baa496f174a4a41c203cbd16b",
+      "activated_catalog_sha256": "2e2d698c8e4c66655e3d543cc27a1190165afa732d63384228b5314ab5c9a7f5",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 479181
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 479225
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 479320
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 479365
+        },
+        {
+          "case": "catalog_activation",
+          "exit_code": 0,
+          "pid": 479401
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "84b20ab316aa89722439c3533ce991bf5269fde37714f9fffae0bbb88221714e",
+      "stale_decision_fdb_code": 1020
+    },
+    {
+      "round": 5,
+      "exit_code": 0,
+      "log_sha256": "ab7e3a83a8bc8dcd9db166e24e14009bf4a9ed43daa28659fda38533b99288f5",
+      "activated_catalog_sha256": "2e2d698c8e4c66655e3d543cc27a1190165afa732d63384228b5314ab5c9a7f5",
+      "allocator_processes": [
+        {
+          "case": "baseline",
+          "exit_code": 0,
+          "pid": 479572
+        },
+        {
+          "case": "contradictory_first_inventory",
+          "exit_code": 0,
+          "pid": 479608
+        },
+        {
+          "case": "unavailable_authority",
+          "exit_code": 0,
+          "pid": 479716
+        },
+        {
+          "case": "recovered_authority",
+          "exit_code": 0,
+          "pid": 479742
+        },
+        {
+          "case": "catalog_activation",
+          "exit_code": 0,
+          "pid": 479808
+        }
+      ],
+      "authority_outage_fdb_code": 1031,
+      "catalog_sha256": "84b20ab316aa89722439c3533ce991bf5269fde37714f9fffae0bbb88221714e",
+      "stale_decision_fdb_code": 1020
+    }
+  ],
+  "scheduler": {
+    "command": "./scheduler.test -test.v -test.count=60",
+    "exit_code": 0,
+    "rounds": 60,
+    "top_level_passes": 1200,
+    "subtest_passes": 1620,
+    "log_sha256": "f22b9ac416c52830e6c3707394c4569de723f168158a1a27891d1ad38adb87e0",
+    "focused_passes": {
+      "TestCartridgeCatalogActivationRetainsRunningAndUnreconciledClaims": 60,
+      "TestCartridgeCatalogActivationRacesOldResidentDispatch": 60
+    }
+  },
+  "physical_operations_executed": false
+}
