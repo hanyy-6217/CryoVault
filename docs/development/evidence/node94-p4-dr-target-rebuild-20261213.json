@@ -1,0 +1,52 @@
+{
+  "fdb_version": "7.4.8",
+  "native_confirmation_samples": [
+    {
+      "attempts": 120,
+      "committed": 19,
+      "native_error": 1021,
+      "phase": "target",
+      "uncommitted": 4
+    },
+    {
+      "attempts": 120,
+      "committed": 13,
+      "native_error": 1021,
+      "phase": "source",
+      "uncommitted": 8
+    }
+  ],
+  "node": "node94",
+  "reconnect_integrity": {
+    "confirmed_while_damaged": 18,
+    "crossing_offer_conflict": 1020,
+    "source_after_repair": 25,
+    "source_while_damaged": 10,
+    "stale_confirmation_conflict": 1020,
+    "target_outage": 1031,
+    "trimmed_through": 18
+  },
+  "run_directory": "/var/tmp/cv-dr-rebuild.v0rRTjD7",
+  "source_sha256": {
+    "tests/poc_recovery/fdb_watermark_probe.py": "ea101e04cfe052f9b7d29d8b71db75cace8df488518bc1081301db731d14a379",
+    "tests/poc_recovery/remote_ack_probe.py": "d732bf7895495bd1e0b240f8d3c717709c42ac9aeed5fb7cdae1dd40540fbb91",
+    "tests/poc_recovery/target_rebuild_probe.py": "b64b8222ada87e1bcb3f89f381cd9543ddb1fc70cb3f56c36c3757a10fa24a25"
+  },
+  "target_rebuild": {
+    "admission_below_trim_rejected": true,
+    "case": "p4-14-target-rebuild",
+    "checkpoint": 10,
+    "durable_cutoff": 18,
+    "isolated_fdb_instances": 3,
+    "new_scope_receipt_accepted": true,
+    "next_source_boundary_retained": 25,
+    "old_deliveries_rejected": 2,
+    "partial_target_confirmation_blocked": true,
+    "source_content_intact_until_new_receipt": true,
+    "source_events_trimmed": 2,
+    "source_pages_trimmed": 3,
+    "stale_confirmation_conflict": 1020,
+    "stale_trim_conflict": 1020
+  },
+  "topology": "independent loopback databases on one host"
+}

@@ -155,28 +155,32 @@ class Stream(Probe):
         return tr
 
     def accept_source_confirmation(self, receipt):
+        _, _, end, _, _ = tuples.unpack(receipt)
+        return self.prepare_source_confirmation(
+            self.transaction(), receipt, self.confirmed, self.key("receipt", end))
+
+    def prepare_source_confirmation(self, tr, receipt, watermark, marker):
         stream, predecessor, end, _, _ = tuples.unpack(receipt)
-        tr = self.transaction()
         if stream != self.identity or tr[self.key("export", end)].value != receipt:
             return None
-        marker = self.key("receipt", end)
-        if tr[marker].value == receipt:
-            return None
-        if tr[marker].value is not None or tr[self.confirmed].value != tuples.pack((predecessor,)):
+        if tr[marker].value is not None or tr[watermark].value != tuples.pack((predecessor,)):
             return None
         tr[marker] = receipt
-        tr[self.confirmed] = tuples.pack((end,))
+        tr[watermark] = tuples.pack((end,))
         return tr
 
     def prepare_trim(self, end, expected_policy):
-        tr = self.transaction()
+        return self.prepare_scoped_trim(
+            self.transaction(), end, expected_policy, self.confirmed, self.key("receipt", end))
+
+    def prepare_scoped_trim(self, tr, end, expected_policy, watermark, marker):
         receipt = tr[self.key("export", end)].value
-        if receipt is None or tr[self.key("receipt", end)].value != receipt:
+        if receipt is None or tr[marker].value != receipt:
             return None
         _, predecessor, _, _, _ = tuples.unpack(receipt)
         if tr[self.cutoff].value != tuples.pack((predecessor,)):
             return None
-        guards = (self.confirmed, self.key("supported-checkpoint"),
+        guards = (watermark, self.key("supported-checkpoint"),
                   *(self.key("consumer", name) for name in CONSUMERS))
         for key in guards:
             progress = tr[key].value

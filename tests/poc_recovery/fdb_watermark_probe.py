@@ -1,4 +1,4 @@
-"""CR4-003 subset: acknowledgement and replay on two isolated FDB databases."""
+"""CR4-003 subset: acknowledgement and replay on isolated FDB databases."""
 
 import argparse
 from pathlib import Path
@@ -9,6 +9,7 @@ import fdb.tuple as tuples
 from tests.poc4.fdb_probe import commit, expect_conflict, local_cluster
 from tests.poc_recovery.remote_ack_probe import deterministic, exercise_unknown, reconnect_integrity
 from tests.poc_recovery.replay_probe import digest
+from tests.poc_recovery.target_rebuild_probe import exercise_rebuild
 
 
 def key(*suffix):
@@ -111,6 +112,8 @@ def main():
             exercise(primary, replica)
             deterministic(primary, replica)
             reconnect_integrity(primary, replica, target_process)
+            with local_cluster(release) as rebuilt:
+                exercise_rebuild(primary, replica, rebuilt)
             exercise_unknown(primary, source_process, replica, target_process)
 
 
