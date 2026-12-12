@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import dataclass, replace
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,7 @@ from tests.poc_dataplane.stream import Ack, Frame, MAX_FRAME, Rejected, Spool
 
 IDENTITY = (1, 7, 2, 3, 8, 9)
 NEXT = (1, 8, 2, 4, 9, 10)
+CONTENDER = (1, 9, 2, 5, 10, 11)
 LOST = 79
 PIECES = (b"confirmed first frame" * 21, b"locally durable before checkpoint" * 13, b"suffix" * 37)
 
@@ -60,8 +62,30 @@ class Authority(Probe):
     def __init__(self, db):
         super().__init__(db, "replication-checkpoint")
 
-    def select(self, identity):
-        self.db[self.key("active")] = tuples.pack(identity)
+    def current_identity(self):
+        tr = self.transaction()
+        value = tr[self.key("active")].value
+        return None if value is None else tuples.unpack(value)
+
+    def prepare_selection(self, expected, desired):
+        tr = self.transaction()
+        active = self.key("active")
+        current = tr[active].value
+        if current != (None if expected is None else tuples.pack(expected)):
+            raise Rejected("selection no longer matches active binding")
+        if expected is not None:
+            stream, attempt, copy, owner, stop, generation = expected
+            new_stream, new_attempt, new_copy, new_owner, new_stop, new_generation = desired
+            if (stream, copy) != (new_stream, new_copy):
+                raise Rejected("selection changes the stream or copy")
+            # This disposable fixture uses numeric attempts and fences. Each
+            # component must be monotonic so raising one cannot hide a rollback.
+            old_fences = (attempt, owner, stop, generation)
+            new_fences = (new_attempt, new_owner, new_stop, new_generation)
+            if new_fences == old_fences or any(new < old for new, old in zip(new_fences, old_fences, strict=True)):
+                raise Rejected("selection must advance without regressing a fence")
+        tr[active] = tuples.pack(desired)
+        return tr
 
     def receipt(self, identity, seq):
         return self.key("receipt", *identity, seq)
@@ -120,7 +144,9 @@ def fail_read(action, reason):
 
 def exercise(db, cluster, work):
     authority = Authority(db)
-    authority.select(IDENTITY)
+    commit(authority.prepare_selection(None, IDENTITY))
+    assert authority.current_identity() == IDENTITY
+    fail_read(lambda: authority.prepare_selection(None, IDENTITY), "selection no longer matches active binding")
     path = work / "spool.sqlite3"
     source = work / "source.bin"
     expected = b"".join(PIECES)
@@ -164,17 +190,53 @@ def exercise(db, cluster, work):
             spool.db.execute("UPDATE segments SET payload=? WHERE seq=?", (last.payload, last.seq))
         suffix = read_spool_proof(spool, last)
         delayed = authority.prepare(suffix)
-        authority.select(NEXT)
+        competing = authority.prepare_selection(IDENTITY, CONTENDER)
+        commit(authority.prepare_selection(IDENTITY, NEXT))
         expect_conflict(delayed)
+        expect_conflict(competing)
+        assert authority.current_identity() == NEXT
+        fail_read(lambda: authority.prepare_selection(IDENTITY, CONTENDER), "selection no longer matches active binding")
+        fail_read(lambda: authority.prepare_selection(NEXT, IDENTITY), "selection must advance without regressing a fence")
+        for field in (1, 3, 4, 5):
+            older = list(CONTENDER)
+            older[field] = IDENTITY[field]
+            fail_read(lambda: authority.prepare_selection(NEXT, tuple(older)),
+                      "selection must advance without regressing a fence")
+        for field in (0, 2):
+            foreign = list(CONTENDER)
+            foreign[field] += 1
+            fail_read(lambda: authority.prepare_selection(NEXT, tuple(foreign)), "selection changes the stream or copy")
         fail_read(lambda: authority.prepare(suffix), "stale attempt, epoch or volume")
+        assert authority.current_identity() == NEXT
         assert authority.current_boundary(IDENTITY) == (2, last.offset)
         assert db[authority.receipt(IDENTITY, 2)] is None
-        assert authority.current_boundary(NEXT) == (0, 0)
+        assert authority.current_boundary(CONTENDER) == authority.current_boundary(NEXT) == (0, 0)
         assert spool.digest() == sha256(expected).digest() and source.read_bytes() == expected
+
+        successor = Spool(work / "next.sqlite3", NEXT)
+        try:
+            frame = fixture_frame(0, NEXT)
+            successor.store(frame)
+            commit(authority.prepare(read_spool_proof(successor, frame)))
+            assert authority.current_boundary(NEXT) == (1, len(frame.payload))
+            assert authority.current_boundary(IDENTITY) == (2, last.offset)
+            assert successor.digest() == sha256(PIECES[0]).digest()
+        finally:
+            successor.close()
     finally:
         spool.close()
     print(f"AT-038 FDB checkpoint: local bytes {len(expected)}, FDB fenced at {last.offset}; "
           "lost pre/post-commit replies reconciled, exact replay idempotent, stale attempt returned native 1020; source retained")
+    print(json.dumps({
+        "active_binding": authority.current_identity(),
+        "old_boundary": authority.current_boundary(IDENTITY),
+        "active_boundary": authority.current_boundary(NEXT),
+        "competing_boundary": authority.current_boundary(CONTENDER),
+        "native_conflict_checks": ["prepared_old_checkpoint", "competing_selection"],
+        "rejected_rollback_dimensions": ["attempt", "owner_epoch", "stop_epoch", "volume_generation"],
+        "rejected_foreign_dimensions": ["stream", "copy"],
+        "source_retained": source.read_bytes() == expected,
+    }, sort_keys=True))
 
 
 def main():
