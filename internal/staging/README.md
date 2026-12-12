@@ -22,7 +22,17 @@ go build -o "$out/budget-bridge" ./tests/poc_s3/budget_bridge
 LD_LIBRARY_PATH="$release" python3.11 -m tests.poc_s3.staging_pressure "$release" "$out/budget-bridge"
 ```
 
-The probe authenticates the signed headers, reserves Staging capacity and only then reads the PUT payload. Exhausting each ordinary class's borrowing headroom makes a signed PUT return `503 SlowDown`. A client that sends headers alone receives the same status before transmitting its payload. Invalid signatures cannot reserve bytes. With capacity available, an invalid payload hash returns `BadDigest` and the unused reservation is released. The successful retry stages bytes and verifies the receipt before writing the isolated FoundationDB object record. GET and an independent read of the Go Staging blob verify the same bytes. The three class holds are fixture reservations. The protocol exercised here is PUT with local Staging. Shared storage, Restore and replication admission have their own integration tests and gates.
+The probe authenticates the signed headers, reserves Staging capacity and only then reads the PUT payload. Exhausting each ordinary class's borrowing headroom makes a signed PUT return `503 SlowDown`. A client that sends headers alone receives the same status before transmitting its payload. Invalid signatures cannot reserve bytes. With capacity available, an invalid payload hash returns `BadDigest` and the unused reservation is released. The successful retry stages bytes and verifies the receipt before writing the isolated FoundationDB object record. GET and an independent read of the Go Staging blob verify the same bytes. The three class holds are fixture reservations.
+
+## Signed RestoreObject admission
+
+Reuse the same Go budget fixture with the directory-backed media probe.
+
+```sh
+LD_LIBRARY_PATH="$release" python3.11 -m tests.poc_s3.restore_pressure "$release" "$out/budget-bridge"
+```
+
+`RestoreObject` reserves recall capacity before publishing `RUNNING` or starting a reader. At capacity it returns `503 SlowDown`. After capacity is restored, two requests race for the same object. The request whose transaction receives native FDB conflict `1020` releases its unused reservation. The other starts one reader. A request for a running recall returns `RestoreAlreadyInProgress`; a repeat after `READY` returns 200 without another read or charge. Corruption detected before staging releases the unused charge, and another attempt can proceed once the fixture manifest is repaired. Ambiguous commits retain the reservation for reconciliation. The fixture uses local Staging and simulated media. Shared storage durability, ambiguous restart recovery, actual replication admission and physical tape remain separate acceptance items.
 
 A caller with an expected SHA-256 and length can call StageVerified. The tentative file stays within the reservation, including when input is oversized. A failure retains the byte charge and binds a retry to the original receipt. A successful local file sync converts the reservation to a charge for the actual bytes and releases its concurrent slot. Replaying that receipt rechecks the stored file without reading the input stream or allocating a second candidate. If the file is missing or corrupt, the retry reports an error and keeps its capacity charge. Cancel handles reservations that have never started writing. Once a write has started, ConfirmReleased requires the caller's independent evidence that capacity can be released. Deletion of published data belongs to the ownership layer.
 

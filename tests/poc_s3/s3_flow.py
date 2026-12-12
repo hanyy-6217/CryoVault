@@ -1,7 +1,7 @@
 """Bounded CV-010/S3 acceptance gateway for isolated FDB and one test volume."""
 
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import datetime
 import email.utils
 import hashlib
@@ -217,11 +217,19 @@ class Flow:
         if current["state"] == "READY" and current["expires"] > self.clock():
             return 200
         job = {"id": secrets.token_hex(16), "state": "RUNNING"}
-        tr[self.key("restore", obj["id"])] = encoded(job)
-        tr.commit().wait()
+        with self.admit_restore(obj, job):
+            tr[self.key("restore", obj["id"])] = encoded(job)
+            tr.commit().wait()
         self.restore_thread = threading.Thread(target=self.restore, args=(obj, archive, job, days))
         self.restore_thread.start()
         return 202
+
+    def admit_restore(self, obj, job):
+        return nullcontext()
+
+    def materialize_restore(self, obj, archive, job):
+        raw = self.checked_candidate(self.restore_volume, obj, archive)
+        save_exclusive(self.work / "restore" / job["id"], raw, durable=True)
 
     def restore(self, obj, archive, job, days):
         self.restore_started.set()
@@ -229,8 +237,7 @@ class Flow:
         try:
             if not self.restore_gate.wait(30):
                 raise RuntimeError("acceptance barrier timed out")
-            raw = self.checked_candidate(self.restore_volume, obj, archive)
-            save_exclusive(self.work / "restore" / job["id"], raw, durable=True)
+            self.materialize_restore(obj, archive, job)
             result = {**job, "state": "READY", "expires": self.clock() + days * 86400}
         except (OSError, RuntimeError, S3Error) as error:
             print(f"Restore failed: {error}", flush=True)

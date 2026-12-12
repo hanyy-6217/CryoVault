@@ -90,6 +90,7 @@ jobs:
           python -u -m tests.poc_s3.multipart_recovery "$dir"
           go build -o "$RUNNER_TEMP/staging-budget-bridge" ./tests/poc_s3/budget_bridge
           python -u -m tests.poc_s3.staging_pressure "$dir" "$RUNNER_TEMP/staging-budget-bridge"
+          python -u -m tests.poc_s3.restore_pressure "$dir" "$RUNNER_TEMP/staging-budget-bridge"
       - name: CR4-001 publication and lifecycle faults
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
