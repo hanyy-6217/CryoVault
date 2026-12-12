@@ -190,3 +190,39 @@ func writeSegmentFixture(t *testing.T, path string, offset int64, data string) {
 		t.Fatalf("create raw fixture: %v, %v", writeErr, closeErr)
 	}
 }
+
+func TestExtractManifestExtentRequiresCompleteEvidenceAndExactBytes(t *testing.T) {
+	input, paths := goldenManifestEvidence(t)
+	root := t.TempDir()
+	segment := filepath.Join(root, "segment-F")
+	writeSegmentFixture(t, segment, 1<<20, "abc")
+	writeSegmentFixture(t, filepath.Join(root, "segment-G"), (1<<20)+3, "continuation")
+	for _, tc := range []struct {
+		ordinal, contents string
+	}{
+		{"12", "abc"},
+		{"13", ""},
+		{"14", "continuation"},
+	} {
+		payload, err := extractManifestExtent(strings.NewReader(input),
+			append([]string{"--segment-dir", root, "--ordinal", tc.ordinal}, paths...))
+		if err != nil || string(payload) != tc.contents {
+			t.Fatalf("ordinal %s: wanted %q, got %q, %v", tc.ordinal, tc.contents, payload, err)
+		}
+	}
+	writeSegmentFixture(t, segment, 1<<20, "xyz")
+	for _, tc := range []struct {
+		ordinal, evidence, diagnostic string
+	}{
+		{"12", input, "extent SHA-256 mismatch"},
+		{"12", strings.Replace(input, "580e87a4", "680e87a4", 1), "manifest page 10: SHA-256 mismatch"},
+		{"15", input, "outside the verified manifest sequence"},
+		{"4294967296", input, "32-bit member ordinal"},
+	} {
+		payload, err := extractManifestExtent(strings.NewReader(tc.evidence),
+			append([]string{"--segment-dir", root, "--ordinal", tc.ordinal}, paths...))
+		if payload != nil || err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
+			t.Fatalf("wanted no output and %q, got %q, %v", tc.diagnostic, payload, err)
+		}
+	}
+}

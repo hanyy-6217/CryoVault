@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strings"
 
@@ -70,6 +71,30 @@ func verifyManifestExtents(evidence io.Reader, args []string) (extentVerificatio
 		return extentVerification{}, err
 	}
 	return extentVerification{candidateManifestResult(want, "candidate_manifest_extents_verified"), count}, nil
+}
+
+func extractManifestExtent(evidence io.Reader, args []string) ([]byte, error) {
+	flags := flag.NewFlagSet("manifest extract-extent", flag.ContinueOnError)
+	dir := flags.String("segment-dir", "", "directory with local raw files named by segment ID")
+	ordinal := flags.Uint64("ordinal", math.MaxUint64, "manifest member ordinal to extract")
+	if err := flags.Parse(args); err != nil {
+		return nil, err
+	}
+	if *dir == "" || *ordinal > math.MaxUint32 || flags.NArg() == 0 {
+		return nil, fmt.Errorf("extent extraction requires a segment directory, 32-bit member ordinal and page paths")
+	}
+	want, openPage, err := prepareManifestVerification(evidence, flags.Args())
+	if err != nil {
+		return nil, err
+	}
+	segments, err := openManifestSegments(*dir)
+	if err != nil {
+		return nil, err
+	}
+	defer segments.Close()
+	return manifest.ExtractExtent(want, uint32(*ordinal), openPage, func(id string) (manifest.Segment, int64, error) {
+		return openManifestSegment(segments, id)
+	})
 }
 
 func prepareManifestVerification(evidence io.Reader, paths []string) (manifest.SequenceExpectation, func(uint32) (io.ReadCloser, error), error) {

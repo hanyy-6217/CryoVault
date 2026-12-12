@@ -42,3 +42,10 @@ cryovaultctl manifest verify-extents --segment-dir /path/to/read-only-spool \
 ```
 
 工具在读取某页引用的段前核对该页的独立 SHA-256，按偏移和长度分块验证每个成员摘要，并拒绝缺失、短读、超限和非普通文件。每个范围核对完成后，输出候选物理证据和累计字节数。应提供稳定的本地段快照，介质身份、段布局和孤儿数据判定仍需各自的证据。
+
+`manifest extract-extent` 将指定成员序号对应的一个候选物理范围输出到标准输出。它先校验全部页面的独立证据，再从指定的只读本地段副本读取最多 32 MiB，核对内容摘要与段读取结果后才输出原始字节。空范围输出零字节，需检查命令退出码。输出用于离线救援分析；组装跨 Chunk 对象、判定版本存续和导入 S3 命名空间分别需要相应权威证据。
+
+```sh
+cryovaultctl manifest extract-extent --segment-dir /path/to/read-only-spool \
+  --ordinal 14 /path/to/page-9.json /path/to/page-10.json < /path/to/evidence.json
+```

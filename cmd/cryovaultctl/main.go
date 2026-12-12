@@ -43,6 +43,11 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
+	case len(args) >= 2 && args[0] == "manifest" && args[1] == "extract-extent":
+		result, err = extractManifestExtent(os.Stdin, args[2:])
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
 	case len(args) >= 1 && args[0] == "inventory":
 		result, err = inventory(args[1:])
 		if errors.Is(err, flag.ErrHelp) {
@@ -55,6 +60,13 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cryovaultctl: %v\n", err)
 		os.Exit(1)
+	}
+	if extent, ok := result.([]byte); ok {
+		if _, err := os.Stdout.Write(extent); err != nil {
+			fmt.Fprintf(os.Stderr, "cryovaultctl: write extent: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
