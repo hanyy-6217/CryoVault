@@ -1,0 +1,43 @@
+{
+  "module": "CV-014",
+  "source_commit": "9f5c572a21a11737c2981b95559e848819097c95",
+  "probe_sha256": "bc52e42111b0effaf5e9ad478956b306df99070953802b401bda17ee953333b8",
+  "baseline": {
+    "commit": "bda548c05f27a0046de29327f168b3ce19f0ab5a",
+    "stale_if_match_http_status": 200,
+    "current_version_changed": true
+  },
+  "environment": {
+    "node": "node94",
+    "start_utc": "2026-12-12T18:34:00Z",
+    "foundationdb": "7.4.8",
+    "botocore": "1.42.20",
+    "scope": "isolated versioned gateway and loopback FDB with synthetic object payloads",
+    "workdir": "/home/.cv-s3-condition.U4EjGjcC"
+  },
+  "checks": {
+    "signed_current_etag_overwrite": 200,
+    "missing_or_marker_if_match": 404,
+    "stale_if_match": 412,
+    "existing_if_none_match_star": 412,
+    "new_or_delete_marker_if_none_match_star": 200,
+    "conflict_with_still_matching_etag": 409,
+    "native_1020_conflicts": 4,
+    "rejected_payload_absent": true,
+    "older_version_references_preserved": true
+  },
+  "runs": [
+    {
+      "command": "python3.11 -u -m tests.poc_versions.s3_version_probe \"$s3_release\"",
+      "exit_code_node94": 0,
+      "exit_code_development": 0,
+      "log_sha256": "d2ce13a818fafd39e45fa13da8f6cb6d898a15c39f7db0c3c05abd2041df582b"
+    },
+    {
+      "command": "python3.11 -u -m tests.poc_versions.live_eviction_probe \"$s3_release\"",
+      "exit_code_node94": 0,
+      "exit_code_development": 0,
+      "log_sha256": "b339001f178e725b5bd53e7bf894b4bcfa257255f98dfa0992f5f6fed50196b5"
+    }
+  ]
+}
