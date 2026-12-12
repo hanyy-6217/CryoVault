@@ -22,6 +22,7 @@ HELD = b"HELD"
 RUNNING = b"RUNNING"
 CONFLICT = 1020
 VOLUMES = 16
+PREWRITE_BATCH = 50
 
 
 @contextmanager
@@ -86,15 +87,19 @@ class Probe:
             tr[self.key("vol_ref", vol, b"A")] = b"media-01"
         tr.commit().wait()
 
-    def prewrite(self, members):
+    def prepare_prewrite(self, start, stop):
         # Six writes per object; limit each test batch to 300 keys.
+        assert 0 <= start < stop <= start + PREWRITE_BATCH
+        tr = self.transaction()
         spaces = ("loc", "chk", "t_idx", "bnd_obj", "placement_ref", "attempt_gc")
-        for start in range(0, members, 50):
-            tr = self.transaction()
-            for member in range(start, min(members, start + 50)):
-                for space in spaces:
-                    tr[self.key(space, b"A", member)] = b"member"
-            tr.commit().wait()
+        for member in range(start, stop):
+            for space in spaces:
+                tr[self.key(space, b"A", member)] = b"member"
+        return tr
+
+    def prewrite(self, members):
+        for start in range(0, members, PREWRITE_BATCH):
+            commit(self.prepare_prewrite(start, min(members, start + PREWRITE_BATCH)))
 
     def prepared_publish(self, attempt, epoch):
         tr = self.transaction()
@@ -117,7 +122,9 @@ class Probe:
         return tr
 
     def locations(self, members):
-        tr = self.transaction()
+        return self.locations_at(self.transaction(), members)
+
+    def locations_at(self, tr, members):
         status, winner, _ = tuples.unpack(tr[self.key("archive")].value)
         if status != COMMITTED or tr[self.key("bnd", winner)].value != COMMITTED:
             return [None] * len(members)
