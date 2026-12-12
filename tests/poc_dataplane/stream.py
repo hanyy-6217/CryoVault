@@ -118,6 +118,7 @@ class Spool:
         try:
             self.db.execute("PRAGMA synchronous=FULL")
             with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
                 self.db.execute("""
                   CREATE TABLE IF NOT EXISTS checkpoint (
                     id INTEGER PRIMARY KEY CHECK(id=1),
@@ -138,6 +139,9 @@ class Spool:
                 actual, = self.db.execute("SELECT identity FROM checkpoint").fetchone()
                 if actual != encoded_identity:
                     raise Rejected("spool identity does not match")
+                # Do not expose a resume boundary before verifying the local
+                # prefix it claims. Hold one database snapshot for the check.
+                self._verify_checkpoint()
         except Exception:
             self.db.close()
             raise
@@ -168,17 +172,28 @@ class Spool:
 
     def digest(self):
         whole = sha256()
+        with self.db:
+            self.db.execute("BEGIN")
+            self._verify_checkpoint(whole)
+        return whole.digest()
+
+    def _verify_checkpoint(self, whole=None):
         seq = offset = 0
         for actual_seq, actual_offset, data, digest in self.db.execute(
-                "SELECT seq, offset, payload, digest FROM segments ORDER BY seq"):
-            if (seq, offset) != (actual_seq, actual_offset) or sha256(data).digest() != digest:
+                """SELECT seq, offset,
+                          CASE WHEN typeof(payload)='blob' AND length(payload) BETWEEN 1 AND ?
+                               THEN payload END,
+                          CASE WHEN typeof(digest)='blob' AND length(digest)=32 THEN digest END
+                   FROM segments ORDER BY seq""", (MAX_FRAME,)):
+            if (data is None or digest is None or seq >= MAX_OFFSET or len(data) > MAX_OFFSET - offset
+                    or (seq, offset) != (actual_seq, actual_offset) or sha256(data).digest() != digest):
                 raise Rejected("corrupt durable spool segment")
-            whole.update(data)
+            if whole is not None:
+                whole.update(data)
             seq += 1
             offset += len(data)
         if (seq, offset) != self.checkpoint():
             raise Rejected("durable checkpoint does not match segment range")
-        return whole.digest()
 
     def close(self):
         self.db.close()

@@ -93,6 +93,62 @@ class StreamProbe(unittest.TestCase):
             self.fail("corrupted frame admitted")
         self.assertEqual(credits.used, 0)
 
+    def test_resume_rejects_unverified_durable_prefix(self):
+        first = frame(0, 0, FIRST)
+        second = frame(1, len(FIRST), SECOND)
+        for name, sql, values, diagnostic in (
+            ("damaged bytes", "UPDATE segments SET payload=?", (b"X" * len(FIRST),), "corrupt durable spool"),
+            ("oversized frame", "UPDATE segments SET payload=zeroblob(?)", (MAX_FRAME + 1,), "corrupt durable spool"),
+            ("unexpected SQLite type", "UPDATE segments SET payload=?", (FIRST.decode(),), "corrupt durable spool"),
+            ("missing row", "DELETE FROM segments", (), "checkpoint does not match"),
+            ("forged gap", "UPDATE checkpoint SET next_seq=2", (), "checkpoint does not match"),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory(prefix="cryo-resume-") as root:
+                path = Path(root) / "spool.db"
+                with closing(Spool(path, IDENTITY)) as spool:
+                    self.assertEqual(spool.store(first), Ack("SPOOL_DURABLE", 0, len(FIRST)))
+                    with spool.db:
+                        spool.db.execute(sql, values)
+                # The constructor must reject the prefix before a sender can
+                # learn a resume point or obtain an ACK for any further frame.
+                with self.assertRaisesRegex(Rejected, diagnostic):
+                    with closing(Spool(path, IDENTITY)) as spool:
+                        spool.store(second)
+                        self.fail("unverified resume could acknowledge a later frame")
+
+    def test_digest_stays_on_one_snapshot_during_concurrent_append(self):
+        first = frame(0, 0, FIRST)
+        second = frame(1, len(FIRST), SECOND)
+        at_checkpoint, resume, timed_out = Event(), Event(), Event()
+        with tempfile.TemporaryDirectory(prefix="cryo-snapshot-") as root:
+            path = Path(root) / "spool.db"
+            with closing(Spool(path, IDENTITY)) as writer, ThreadPoolExecutor(max_workers=1) as pool:
+                # WAL lets an actual append commit while the verifying snapshot
+                # is held by another connection. This is a test topology only.
+                self.assertEqual(writer.db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+                writer.store(first)
+
+                def verify_old_snapshot():
+                    with closing(Spool(path, IDENTITY)) as reader:
+                        def before_read(query):
+                            if query.startswith("SELECT next_seq, next_offset FROM checkpoint"):
+                                at_checkpoint.set()
+                                if not resume.wait(5):
+                                    timed_out.set()
+
+                        reader.db.set_trace_callback(before_read)
+                        return reader.digest()
+
+                old = pool.submit(verify_old_snapshot)
+                try:
+                    self.assertTrue(at_checkpoint.wait(5), "verifier did not reach the checkpoint read")
+                    self.assertEqual(writer.store(second), Ack("SPOOL_DURABLE", 1, len(FIRST) + len(SECOND)))
+                finally:
+                    resume.set()
+                self.assertFalse(timed_out.is_set())
+                self.assertEqual(old.result(timeout=5), sha256(FIRST).digest())
+                self.assertEqual(writer.digest(), sha256(FIRST + SECOND).digest())
+
     def test_slow_receiver_windows_and_cancellation(self):
         credits = Credits(MAX_FRAME)
         data = frame(0, 0, b"\x00" * MAX_FRAME).encode()
