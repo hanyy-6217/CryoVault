@@ -215,3 +215,41 @@ func TestDurableBudgetRejectsUnsettledPublishAfterLedgerFailure(t *testing.T) {
 		t.Fatalf("unsettled file was accepted as committed: %+v, %v", got, err)
 	}
 }
+
+func TestDurableBudgetRejectsLossyReservationIdentities(t *testing.T) {
+	dir := t.TempDir()
+	cfg := durableConfig()
+	malformed := "\xff"
+	cfg.Tenants[malformed] = cfg.DefaultTenant
+	if b, err := staging.CreateDurableBudget(dir, cfg); err == nil {
+		b.Close()
+		t.Fatal("lossy tenant key accepted in persisted configuration")
+	}
+	delete(cfg.Tenants, malformed)
+	b, err := staging.CreateDurableBudget(dir, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	for _, req := range []staging.Request{
+		{ID: malformed, Tenant: "tenant", Class: staging.Upload, Bytes: 1},
+		{ID: "ordinary", Tenant: malformed, Class: staging.Upload, Bytes: 1},
+	} {
+		if err := b.Reserve(req); err == nil {
+			t.Fatalf("lossy reservation accepted: %+v", req)
+		}
+	}
+	reserve(t, b, "\ufffd", "tenant", staging.Upload, 1, nil)
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err = staging.OpenDurableBudget(dir, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if b.Usage().OrdinaryBytes != 1 {
+		t.Fatal("invalid requests affected durable charges")
+	}
+	reserve(t, b, "\ufffd", "tenant", staging.Upload, 1, nil)
+}

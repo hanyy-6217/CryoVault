@@ -8,7 +8,7 @@ Each Staging write keeps file creation, publication, candidate cleanup and direc
 
 ## Local restart-safe budget
 
-Use `CreateDurableBudget` once on a dedicated empty Linux directory. Subsequent owners use `OpenDurableBudget` with the same configuration. Use `Close` to release the process lock when no write is active. All writes to that directory must go through its active durable budget. Reserve capacity for the ledger files and filesystem overhead outside the configured payload budget.
+Use `CreateDurableBudget` once on a dedicated empty Linux directory. Subsequent owners use `OpenDurableBudget` with the same configuration. Use `Close` to release the process lock when no write is active. All writes to that directory must go through its active durable budget. Durable operation IDs and tenant keys must be valid UTF-8 so they round-trip without aliasing in the JSON ledger. Reserve capacity for the ledger files and filesystem overhead outside the configured payload budget.
 
 The ledger syncs the reservation before admission, the receipt and in-progress marker before input is read, and the settled charge after file and directory sync. It preserves tenant slots, watermark hysteresis and closed operation IDs across restarts. Reopening an interrupted or failed write preserves its full charge and receipt; `StageVerified` cannot consume input for that ID. `ConfirmReleased` requires independent caller evidence that releasing the charge is safe, including any candidate or published bytes left by the write. A ledger write failure rejects further budget mutations until the owner reopens and validates the persisted state. A missing ledger cannot be reopened or reinitialized in a previously claimed directory.
 

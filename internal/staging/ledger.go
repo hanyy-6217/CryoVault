@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -58,6 +59,11 @@ func openDurableBudget(dir string, cfg BudgetConfig, create bool) (*Budget, erro
 	b, err := NewBudget(dir, cfg)
 	if err != nil {
 		return nil, err
+	}
+	for tenant := range b.config.Tenants {
+		if !utf8.ValidString(tenant) {
+			return nil, errors.New("durable staging tenant identity must be valid UTF-8")
+		}
 	}
 	directory, err := os.Open(dir)
 	if err != nil {

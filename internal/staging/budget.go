@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"unicode/utf8"
 )
 
 var (
@@ -143,6 +144,9 @@ func (b *Budget) Reserve(req Request) error {
 	defer b.mu.Unlock()
 	if err := b.checkOwner(); err != nil {
 		return err
+	}
+	if b.ledger != nil && (!utf8.ValidString(req.ID) || !utf8.ValidString(req.Tenant)) {
+		return errors.New("durable staging reservation identity must be valid UTF-8")
 	}
 	if prior, exists := b.reservations[req.ID]; exists {
 		switch {
