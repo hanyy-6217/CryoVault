@@ -22,6 +22,7 @@ from tests.poc_recovery.format_completion_probe import exercise as exercise_form
 from tests.poc_recovery.replay_probe import Event, confirmed_prefix, digest
 
 NATIVE_TRIALS = 160
+MAX_NATIVE_BATCHES = 5
 RETIRE_DATA = b"permanent"
 ARCHIVE_DATA = b"stale-candidate"
 RETIRED = Event(11, "retire", "old", digest(RETIRE_DATA))
@@ -160,7 +161,7 @@ def outage(target, server, events):
           f"after recovery durable result={result}, scope stayed readonly", flush=True)
 
 
-def native_client(cluster_file):
+def native_client(cluster_file, first):
     if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
         raise ValueError("expected a disposable loopback cluster")
     fdb.api_version(740)
@@ -169,7 +170,7 @@ def native_client(cluster_file):
     fdb.options.set_client_buggify_enable()
     db = fdb.open(cluster_file)
     failures = {}
-    for index in range(NATIVE_TRIALS):
+    for index in range(first, first + NATIVE_TRIALS):
         fixture = Probe(db, f"native-replay-trial-{index}")
         try:
             prepared = prepare_apply(fixture, RETIRED, CHECKPOINT, PAGES)
@@ -183,35 +184,42 @@ def native_client(cluster_file):
 
 
 def native_faults(target, server, events):
-    for index in range(NATIVE_TRIALS):
-        fixture = Probe(target, f"native-replay-trial-{index}")
-        seed(fixture)
-        confirm_events(fixture, events, ARCHIVED.sequence)
     cluster_file = server.args[server.args.index("-C") + 1]
-    output = subprocess.check_output(
-        [sys.executable, "-m", "tests.poc_recovery.native_replay_probe", "--native-client", cluster_file],
-        text=True, timeout=90,
-    )
     measured = {"committed": 0, "uncommitted": 0}
-    for index, code in json.loads(output).items():
-        if code == UNKNOWN:
+    for batch in range(MAX_NATIVE_BATCHES):
+        first = batch * NATIVE_TRIALS
+        for index in range(first, first + NATIVE_TRIALS):
             fixture = Probe(target, f"native-replay-trial-{index}")
-            measured[recover(fixture)] += 1
+            seed(fixture)
+            confirm_events(fixture, events, ARCHIVED.sequence)
+        output = subprocess.check_output(
+            [sys.executable, "-m", "tests.poc_recovery.native_replay_probe",
+             "--native-client", str(first), cluster_file],
+            text=True, timeout=90,
+        )
+        for index, code in json.loads(output).items():
+            if code == UNKNOWN:
+                fixture = Probe(target, f"native-replay-trial-{index}")
+                measured[recover(fixture)] += 1
+        print(f"CR4-003 native {UNKNOWN} replay outcomes after batch {batch + 1}: {measured}",
+              flush=True)
+        if all(measured.values()):
+            break
 
-    assert all(measured.values()), measured
-    print(f"CR4-003 native {UNKNOWN} replay outcomes: {measured}; exactly one full receipt/cursor "
-          "transition per event, zero resurrection or writable transitions", flush=True)
+    assert all(measured.values()), f"native replay outcomes incomplete after {MAX_NATIVE_BATCHES} batches: {measured}"
+    print("CR4-003 native replay: exactly one full receipt/cursor transition per event, "
+          "zero resurrection or writable transitions", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
-    parser.add_argument("--native-client", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--native-client", type=int, metavar="FIRST", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions are required")
-    if args.native_client:
-        native_client(str(args.release))
+    if args.native_client is not None:
+        native_client(str(args.release), args.native_client)
         return
     fdb.api_version(740)
     release = args.release.resolve()
