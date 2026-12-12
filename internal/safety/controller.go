@@ -73,13 +73,13 @@ func Check(ctx context.Context, control, mirror Reader, request Admission, clock
 	if !clock().Before(request.Deadline) {
 		return ErrExpired
 	}
-	current, err := control.ReadSafety(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: control: %w", ErrUnavailable, err)
-	}
 	reflected, err := mirror.ReadSafety(ctx)
 	if err != nil {
 		return fmt.Errorf("%w: mirror: %w", ErrUnavailable, err)
+	}
+	current, err := control.ReadSafety(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: control: %w", ErrUnavailable, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)

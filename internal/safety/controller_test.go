@@ -49,6 +49,15 @@ func TestAdmissionFailsClosed(t *testing.T) {
 	if err := Check(context.Background(), reading(running), reading(running), destruction, func() time.Time { return now }); !errors.Is(err, ErrDenied) {
 		t.Fatalf("destruction without Volume Guard authorization: got %v", err)
 	}
+	current := running
+	laggingMirror := readFunc(func(context.Context) (State, error) {
+		current = State{Fence: Fence{Incarnation: fence.Incarnation, Epoch: fence.Epoch + 1}, Mode: HaltImmediate}
+		return running, nil
+	})
+	latest := readFunc(func(context.Context) (State, error) { return current, nil })
+	if err := Check(context.Background(), latest, laggingMirror, admission, func() time.Time { return now }); !errors.Is(err, ErrMismatch) {
+		t.Fatalf("stop committed during mirror read: got %v", err)
+	}
 
 	late := readFunc(func(context.Context) (State, error) {
 		now = admission.Deadline

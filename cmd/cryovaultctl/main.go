@@ -71,13 +71,16 @@ func inventory(args []string) (resource.Inventory, error) {
 func reconcileTopology(reader io.Reader) ([]resource.TopologyChange, error) {
 	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
-	var input resource.TopologyInput
+	var input *resource.TopologyInput
 	if err := decoder.Decode(&input); err != nil {
 		return nil, fmt.Errorf("read topology: %w", err)
+	}
+	if input == nil {
+		return nil, fmt.Errorf("expected an object containing topology evidence")
 	}
 	var trailing json.RawMessage
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return nil, fmt.Errorf("expected a single topology document")
 	}
-	return resource.ReconcileTopology(input)
+	return resource.ReconcileTopology(*input)
 }
