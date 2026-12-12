@@ -5,6 +5,8 @@ package resource
 type SCSIDevice struct {
 	WWID           string     `json:"wwid,omitempty"`
 	IdentityStatus string     `json:"identity_status"`
+	UnitSerial     string     `json:"unit_serial,omitempty"`
+	SerialStatus   string     `json:"serial_status"`
 	Paths          []SCSIPath `json:"paths"`
 }
 
@@ -53,6 +55,13 @@ func groupByWWID(paths []SCSIPath) []SCSIDevice {
 			device.IdentityStatus = "conflicting"
 		}
 		device.Paths = append(device.Paths, path)
+	}
+	for i := range devices {
+		device := &devices[i]
+		device.UnitSerial, device.SerialStatus = groupSerial(device.Paths)
+		if device.SerialStatus == SerialConflicting || device.SerialStatus == SerialMalformed {
+			device.IdentityStatus = "conflicting"
+		}
 	}
 	return devices
 }

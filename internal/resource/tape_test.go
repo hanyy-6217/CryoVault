@@ -43,6 +43,7 @@ func TestDiscoverTapeDrivesListsDefaultPathsOnce(t *testing.T) {
 	want := []resource.SCSIPath{{
 		KernelName: "st0", SCSIAddress: "1:0:2:0", Vendor: "IBM",
 		Model: "ULT3580-TD9", FirmwareRevision: "TEST", WWID: "naa.5000000000000001",
+		SerialStatus: resource.SerialMissing,
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("discovered %#v, want %#v", got, want)

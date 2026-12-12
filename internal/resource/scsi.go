@@ -23,19 +23,21 @@ type SCSIPath struct {
 	Model            string `json:"model"`
 	FirmwareRevision string `json:"firmware_revision"`
 	WWID             string `json:"wwid,omitempty"`
+	UnitSerial       string `json:"unit_serial,omitempty"`
+	SerialStatus     string `json:"serial_status,omitempty"`
 }
 
 // DiscoverTapeDrives lists mode-0 paths without opening tape device nodes.
 func DiscoverTapeDrives(sysfsRoot string) ([]SCSIPath, error) {
-	return discoverPaths(filepath.Join(sysfsRoot, "class", "scsi_tape"), defaultTapePath, "")
+	return discoverPaths(filepath.Join(sysfsRoot, "class", "scsi_tape"), defaultTapePath, "", 0x01)
 }
 
 // DiscoverChangers lists medium changers (SCSI peripheral device type 8).
 func DiscoverChangers(sysfsRoot string) ([]SCSIPath, error) {
-	return discoverPaths(filepath.Join(sysfsRoot, "class", "scsi_generic"), genericSCSIPath, "8")
+	return discoverPaths(filepath.Join(sysfsRoot, "class", "scsi_generic"), genericSCSIPath, "8", 0x08)
 }
 
-func discoverPaths(class string, names *regexp.Regexp, peripheralType string) ([]SCSIPath, error) {
+func discoverPaths(class string, names *regexp.Regexp, peripheralType string, vpdType byte) ([]SCSIPath, error) {
 	paths := make([]SCSIPath, 0)
 	entries, err := os.ReadDir(class)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -64,7 +66,7 @@ func discoverPaths(class string, names *regexp.Regexp, peripheralType string) ([
 			}
 		}
 
-		path, err := readSCSIPath(entry.Name(), device)
+		path, err := readSCSIPath(entry.Name(), device, vpdType)
 		if err != nil {
 			return nil, err
 		}
@@ -74,7 +76,7 @@ func discoverPaths(class string, names *regexp.Regexp, peripheralType string) ([
 	return paths, nil
 }
 
-func readSCSIPath(kernelName, device string) (SCSIPath, error) {
+func readSCSIPath(kernelName, device string, vpdType byte) (SCSIPath, error) {
 	path := SCSIPath{KernelName: kernelName, SCSIAddress: filepath.Base(device)}
 	attributes := []struct {
 		name string
@@ -95,5 +97,6 @@ func readSCSIPath(kernelName, device string) (SCSIPath, error) {
 		}
 		*attribute.dest = strings.TrimSpace(string(data))
 	}
+	path.UnitSerial, path.SerialStatus = readUnitSerial(device, vpdType)
 	return path, nil
 }
