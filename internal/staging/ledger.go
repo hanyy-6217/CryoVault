@@ -71,6 +71,13 @@ func openDurableBudget(dir string, cfg BudgetConfig, create bool, syncDirectory 
 		return nil, err
 	}
 	dirFD := int(directory.Fd())
+	// Lock the pinned directory so replacing the sidecar cannot open a
+	// second owner of the same staging namespace. Keep the sidecar lock
+	// for existing markers and owners that use the original protocol.
+	if err := tryOwnerLock(dirFD); err != nil {
+		directory.Close()
+		return nil, err
+	}
 	flags := unix.O_RDWR | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK
 	if create {
 		flags |= unix.O_CREAT | unix.O_EXCL
@@ -86,11 +93,8 @@ func openDurableBudget(dir string, cfg BudgetConfig, create bool, syncDirectory 
 		b.Close()
 		return nil, fmt.Errorf("%w: invalid owner lock", ErrBudgetLedger)
 	}
-	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	if err := tryOwnerLock(fd); err != nil {
 		b.Close()
-		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, ErrBudgetOwned
-		}
 		return nil, err
 	}
 	if create {
@@ -118,7 +122,15 @@ func openDurableBudget(dir string, cfg BudgetConfig, create bool, syncDirectory 
 	return b, nil
 }
 
-// Close relinquishes the local owner lock. Running writes keep ownership.
+func tryOwnerLock(fd int) error {
+	err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		return ErrBudgetOwned
+	}
+	return err
+}
+
+// Close relinquishes the local owner locks. Running writes keep ownership.
 func (b *Budget) Close() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -134,7 +146,7 @@ func (b *Budget) Close() error {
 	if b.ledger == nil {
 		return nil
 	}
-	return errors.Join(b.ledger.dir.Close(), b.ledger.lock.Close())
+	return errors.Join(b.ledger.lock.Close(), b.ledger.dir.Close())
 }
 
 func (b *Budget) checkOwner() error {
