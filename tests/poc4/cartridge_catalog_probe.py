@@ -1,4 +1,4 @@
-"""Validate a fresh local scheduler against an isolated native FDB catalog."""
+"""Validate scheduler bootstrap and catalog activation against isolated native FDB."""
 
 import argparse
 from hashlib import sha256
@@ -24,10 +24,14 @@ def read_catalog(db):
     return tr[KEY].value
 
 
-def run_allocator(binary, run, label, snapshot, misclassified):
+def run_allocator(binary, run, label, snapshot, misclassified, next_snapshot=None):
     fixture = run / f"{label}.json"
-    fixture.write_text(json.dumps({"Catalog": json.loads(snapshot) if snapshot is not None else None,
-                                   "Misclassified": misclassified}))
+    input_data = json.loads(snapshot) if snapshot is not None else {"Revision": 0, "Catalog": None}
+    input_data["Misclassified"] = misclassified
+    if next_snapshot is not None:
+        next_record = json.loads(next_snapshot)
+        input_data.update(NextCatalog=next_record["Catalog"], NextRevision=next_record["Revision"])
+    fixture.write_text(json.dumps(input_data))
     env = {**os.environ, "CRYOVAULT_CARTRIDGE_CATALOG_TEST": str(fixture)}
     with subprocess.Popen([str(binary), "-test.run", "^TestCartridgeCatalogBootstrapProcess$", "-test.v"],
                           env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
@@ -42,7 +46,7 @@ def run_allocator(binary, run, label, snapshot, misclassified):
 
 
 def exercise(db, server, run, binary):
-    content = json.dumps(CATALOG, sort_keys=True).encode()
+    content = json.dumps({"Catalog": CATALOG, "Revision": 3}, sort_keys=True).encode()
     db[KEY] = content
     first = read_catalog(db)
     assert first == content
@@ -65,8 +69,27 @@ def exercise(db, server, run, binary):
     recovered = read_catalog(db)
     assert recovered == content
     outcomes.append(run_allocator(binary, run, "recovered_authority", recovered, False))
+    old_decision = db.create_transaction()
+    old_decision.options.set_timeout(4000)
+    assert old_decision[KEY].value == recovered
+    old_decision[tuples.pack(("cartridge-catalog-bootstrap-poc", "old-decision"))] = b"fixture-only"
+    next_catalog = {"cleaner": "cleaning", "resident": "data", "unlisted": "data"}
+    next_content = json.dumps({"Catalog": next_catalog, "Revision": 4}, sort_keys=True).encode()
+    db[KEY] = next_content
+    try:
+        old_decision.commit().wait()
+    except fdb.FDBError as error:
+        assert error.code == 1020, error
+        stale_decision_code = error.code
+    else:
+        raise AssertionError("an old read point admitted a decision after catalog activation")
+    verified_next = read_catalog(db)
+    assert verified_next == next_content
+    outcomes.append(run_allocator(binary, run, "catalog_activation", recovered, False, verified_next))
     assert len({case["pid"] for case in outcomes}) == len(outcomes)
     return {"catalog_sha256": sha256(content).hexdigest(), "authority_outage_fdb_code": outage,
+            "activated_catalog_sha256": sha256(next_content).hexdigest(),
+            "stale_decision_fdb_code": stale_decision_code,
             "allocator_processes": outcomes}
 
 

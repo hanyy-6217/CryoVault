@@ -5,6 +5,7 @@ package scheduler
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -71,7 +72,9 @@ type Plan struct {
 	OutgoingVolume    string
 	Buffers           []string
 	InventoryRevision uint64
-	Authorized        bool
+	// CatalogRevision is required for allocators backed by an authoritative catalog.
+	CatalogRevision uint64
+	Authorized      bool
 	// CopySource adds a resident source and a bandwidth reservation to a
 	// resident target plan. Authorization must cover the source read pin,
 	// target write permit, and data path at the same inventory revision.
@@ -110,18 +113,19 @@ func (c *Claim) RequestID() string { return c.requestID }
 func (c *Claim) PlanID() string    { return c.planID }
 
 type Allocator struct {
-	mu          sync.Mutex
-	policy      Policy
-	revision    uint64
-	inventory   map[Resource]ResourceState
-	claimed     map[Resource]*Claim
-	active      map[string]*Claim
-	reobserve   map[Resource]*Claim
-	managedTape map[Resource]bool
-	cleaning    map[Resource]bool
-	catalogOnly bool
-	observation uint64
-	applied     uint64
+	mu              sync.Mutex
+	policy          Policy
+	revision        uint64
+	inventory       map[Resource]ResourceState
+	claimed         map[Resource]*Claim
+	active          map[string]*Claim
+	reobserve       map[Resource]*Claim
+	managedTape     map[Resource]bool
+	cleaning        map[Resource]bool
+	catalog         map[Resource]bool
+	catalogRevision uint64
+	observation     uint64
+	applied         uint64
 }
 
 func New(policy Policy) (*Allocator, error) {
@@ -144,30 +148,61 @@ const (
 // cartridge types keyed by verified volume identity. A nil catalog means
 // authority is unavailable. Unlisted identities cannot be admitted from
 // inventory alone. The allocator owns a copy of the supplied bindings.
-func NewWithCartridgeCatalog(policy Policy, catalog map[string]CartridgeType) (*Allocator, error) {
-	if catalog == nil {
-		return nil, errors.New("authoritative cartridge catalog is unavailable")
-	}
+func NewWithCartridgeCatalog(policy Policy, revision uint64, catalog map[string]CartridgeType) (*Allocator, error) {
 	a, err := New(policy)
 	if err != nil {
 		return nil, err
 	}
-	a.catalogOnly = true
+	if err := a.ActivateCartridgeCatalog(revision, catalog); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// ActivateCartridgeCatalog installs a complete, already-authorized snapshot.
+// Changing revisions invalidates observations and plans without releasing
+// in-flight claims or their post-completion reconciliation barriers.
+func (a *Allocator) ActivateCartridgeCatalog(revision uint64, catalog map[string]CartridgeType) error {
+	if revision == 0 || catalog == nil {
+		return errors.New("authoritative cartridge catalog or revision is unavailable")
+	}
+	bindings := make(map[Resource]bool, len(catalog))
 	for id, mediaType := range catalog {
 		if id == "" || strings.TrimSpace(id) != id ||
 			(mediaType != DataCartridge && mediaType != CleaningCartridge) {
-			return nil, errors.New("invalid authoritative cartridge binding")
+			return errors.New("invalid authoritative cartridge binding")
 		}
-		a.cleaning[Resource{Kind: Volume, ID: id}] = mediaType == CleaningCartridge
+		bindings[Resource{Kind: Volume, ID: id}] = mediaType == CleaningCartridge
 	}
-	return a, nil
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if revision == a.catalogRevision && maps.Equal(bindings, a.catalog) {
+		return nil
+	}
+	if revision <= a.catalogRevision {
+		return errors.New("stale or conflicting cartridge catalog revision")
+	}
+	if a.catalogRevision == 0 && a.revision != 0 {
+		return errors.New("cartridge catalog must be initialized before observing inventory")
+	}
+	for volume, cleaning := range bindings {
+		if prior, known := a.cleaning[volume]; known && prior != cleaning {
+			return errors.New("authoritative catalog changed a known cartridge type")
+		}
+	}
+	maps.Copy(a.cleaning, bindings)
+	a.catalog = bindings
+	a.catalogRevision = revision
+	a.inventory = nil
+	return nil
 }
 
 // InventoryObservation marks the beginning of one local inventory collection.
 // The collector must obtain it before reading any device in the snapshot.
 type InventoryObservation struct {
-	allocator *Allocator
-	sequence  uint64
+	allocator       *Allocator
+	sequence        uint64
+	catalogRevision uint64
 }
 
 func (a *Allocator) BeginInventoryObservation() InventoryObservation {
@@ -177,7 +212,7 @@ func (a *Allocator) BeginInventoryObservation() InventoryObservation {
 		return InventoryObservation{}
 	}
 	a.observation++
-	return InventoryObservation{allocator: a, sequence: a.observation}
+	return InventoryObservation{allocator: a, sequence: a.observation, catalogRevision: a.catalogRevision}
 }
 
 // UpdateInventory accepts snapshots in both capture and inventory revision
@@ -187,7 +222,8 @@ func (a *Allocator) BeginInventoryObservation() InventoryObservation {
 func (a *Allocator) UpdateInventory(observation InventoryObservation, revision uint64, inventory map[Resource]ResourceState) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if observation.allocator != a || observation.sequence <= a.applied || revision <= a.revision {
+	if observation.allocator != a || observation.catalogRevision != a.catalogRevision ||
+		observation.sequence <= a.applied || revision <= a.revision {
 		return false
 	}
 	a.applied = observation.sequence
@@ -203,7 +239,10 @@ func (a *Allocator) UpdateInventory(observation InventoryObservation, revision u
 			}
 		case Volume:
 			prior, known := a.cleaning[resource]
-			if !known && a.catalogOnly {
+			if a.catalogRevision != 0 {
+				prior, known = a.catalog[resource]
+			}
+			if !known && a.catalogRevision != 0 {
 				state.Available = false
 			} else if !known && state.Available {
 				a.cleaning[resource] = state.CleaningCartridge
@@ -290,7 +329,7 @@ type candidate struct {
 
 func (a *Allocator) assess(now time.Time, request Request, plan Plan) *candidate {
 	if !plan.Authorized || plan.ID == "" || plan.Drive == "" || plan.Volume == "" ||
-		plan.InventoryRevision != a.revision {
+		plan.InventoryRevision != a.revision || plan.CatalogRevision != a.catalogRevision {
 		return nil
 	}
 	drive := Resource{Kind: Drive, ID: plan.Drive}

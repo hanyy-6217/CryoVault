@@ -22,14 +22,14 @@ func TestCartridgeCatalogValidatesAndCopiesBindings(t *testing.T) {
 		"unknown type": {"volume": "unverified"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if allocator, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, invalid); err == nil || allocator != nil {
+			if allocator, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, 1, invalid); err == nil || allocator != nil {
 				t.Fatal("accepted invalid authoritative catalog")
 			}
 		})
 	}
 
 	catalog := map[string]scheduler.CartridgeType{"cleaner": scheduler.CleaningCartridge}
-	a, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, catalog)
+	a, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, 1, catalog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,14 +39,16 @@ func TestCartridgeCatalogValidatesAndCopiesBindings(t *testing.T) {
 		t.Fatal("could not install observations")
 	}
 	load := request("load", scheduler.Archive, base, plan("load-cleaner", "d1", "cleaner", "c1"))
+	load.Plans[0].CatalogRevision = 1
 	if a.Dispatch(base, []scheduler.Request{load}) != nil {
 		t.Fatal("mutation of caller catalog bypassed the stored identity")
 	}
 	unknown := request("unknown", scheduler.Archive, base, plan("unknown-data", "d1", "unlisted", "c1"))
+	unknown.Plans[0].CatalogRevision = 1
 	if a.Dispatch(base, []scheduler.Request{unknown}) != nil {
 		t.Fatal("unlisted media was learned from inventory")
 	}
-	empty, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, map[string]scheduler.CartridgeType{})
+	empty, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, 1, map[string]scheduler.CartridgeType{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +57,128 @@ func TestCartridgeCatalogValidatesAndCopiesBindings(t *testing.T) {
 	}
 	if empty.Dispatch(base, []scheduler.Request{unknown}) != nil {
 		t.Fatal("confirmed empty catalog admitted a cartridge")
+	}
+}
+
+func TestCartridgeCatalogActivationRetainsRunningAndUnreconciledClaims(t *testing.T) {
+	verifyCatalogActivation(t, 3, 4, map[string]scheduler.CartridgeType{
+		"cleaner": scheduler.CleaningCartridge, "data": scheduler.DataCartridge, "resident": scheduler.DataCartridge,
+	}, map[string]scheduler.CartridgeType{
+		"cleaner": scheduler.CleaningCartridge, "resident": scheduler.DataCartridge, "unlisted": scheduler.DataCartridge,
+	})
+}
+
+func TestCartridgeCatalogActivationRacesOldResidentDispatch(t *testing.T) {
+	catalog := map[string]scheduler.CartridgeType{"resident": scheduler.DataCartridge}
+	a, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, 1, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := cartridgeStartupInventory(false)
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 1, inventory) {
+		t.Fatal("could not install the first inventory")
+	}
+	old := plan("resident", "d2", "resident", "")
+	old.CatalogRevision = 1
+	job := request("read", scheduler.Recall, base, old)
+	start := make(chan struct{})
+	dispatched := make(chan *scheduler.Claim, 1)
+	go func() {
+		<-start
+		dispatched <- a.Dispatch(base, []scheduler.Request{job})
+	}()
+	close(start)
+	if err := a.ActivateCartridgeCatalog(2, catalog); err != nil {
+		t.Fatal(err)
+	}
+	claim := <-dispatched
+	if claim != nil && !a.Complete(claim) {
+		t.Fatal("activation lost a claim that won the race")
+	}
+	if a.Dispatch(base, []scheduler.Request{job}) != nil {
+		t.Fatal("old dispatch could acquire resources after activation")
+	}
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) {
+		t.Fatal("could not install fresh inventory after activation")
+	}
+	job.Plans[0].CatalogRevision = 2
+	job.Plans[0].InventoryRevision = 2
+	if a.Dispatch(base, []scheduler.Request{job}) == nil {
+		t.Fatal("the old race left a spurious claim on the resident drive")
+	}
+}
+
+func verifyCatalogActivation(t *testing.T, first, second uint64, original, replacement map[string]scheduler.CartridgeType) {
+	t.Helper()
+	a, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, first, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := cartridgeStartupInventory(false)
+	observe := func(revision uint64) {
+		t.Helper()
+		if !a.UpdateInventory(a.BeginInventoryObservation(), revision, inventory) {
+			t.Fatalf("inventory revision %d was rejected", revision)
+		}
+	}
+	dispatch := func(req scheduler.Request, inventoryRev, catalogRev uint64) *scheduler.Claim {
+		t.Helper()
+		req.Plans[0].InventoryRevision = inventoryRev
+		req.Plans[0].CatalogRevision = catalogRev
+		return a.Dispatch(base, []scheduler.Request{req})
+	}
+	observe(1)
+	running := request("running", scheduler.Archive, base, plan("mount-data", "d1", "data", "c1"))
+	claim := dispatch(running, 1, first)
+	if claim == nil {
+		t.Fatal("could not start a media move")
+	}
+	late := a.BeginInventoryObservation()
+	if err := a.ActivateCartridgeCatalog(second, replacement); err != nil {
+		t.Fatal(err)
+	}
+	resident := request("resident", scheduler.Recall, base, plan("read-resident", "d2", "resident", ""))
+	if a.UpdateInventory(late, 2, inventory) || dispatch(resident, 1, second) != nil {
+		t.Fatal("activation accepted an old observation or reused old inventory")
+	}
+	observe(2)
+	if dispatch(resident, 2, first) != nil {
+		t.Fatal("fresh inventory refreshed an old catalog plan")
+	}
+	if read := dispatch(resident, 2, second); read == nil || !a.Complete(read) {
+		t.Fatal("unrelated resident work did not resume on the current snapshot")
+	}
+	load := request("new-volume", scheduler.Archive, base, plan("new-volume", "d1", "unlisted", "c1"))
+	if dispatch(load, 2, second) != nil || !a.Complete(claim) {
+		t.Fatal("catalog change released or lost an in-flight claim")
+	}
+	// The removed volume is still involved in the unresolved mount. Even an
+	// empty drive observation cannot prove both volumes are available.
+	observe(3)
+	if dispatch(load, 3, second) != nil {
+		t.Fatal("catalog change removed the post-completion reconciliation barrier")
+	}
+	if a.ActivateCartridgeCatalog(first, original) == nil ||
+		a.ActivateCartridgeCatalog(second, original) == nil {
+		t.Fatal("accepted rollback or a conflicting replay")
+	}
+	rebound := map[string]scheduler.CartridgeType{
+		"cleaner": scheduler.CleaningCartridge, "resident": scheduler.DataCartridge,
+		"unlisted": scheduler.DataCartridge, "data": scheduler.CleaningCartridge,
+	}
+	if a.ActivateCartridgeCatalog(second+1, rebound) == nil {
+		t.Fatal("retired cartridge identity was reclassified")
+	}
+	rebound["data"] = scheduler.DataCartridge
+	if err := a.ActivateCartridgeCatalog(second+1, rebound); err != nil {
+		t.Fatal(err)
+	}
+	observe(4)
+	if err := a.ActivateCartridgeCatalog(second+1, rebound); err != nil {
+		t.Fatal(err)
+	}
+	if dispatch(load, 4, second+1) == nil {
+		t.Fatal("fresh reconciled inventory and idempotent catalog replay did not permit new work")
 	}
 }
 
@@ -83,6 +207,9 @@ func TestCartridgeCatalogBootstrapProcess(t *testing.T) {
 	}
 	type bootstrap struct {
 		Catalog       map[string]scheduler.CartridgeType
+		Revision      uint64
+		NextCatalog   map[string]scheduler.CartridgeType
+		NextRevision  uint64
 		Misclassified bool
 	}
 	var input bootstrap
@@ -93,7 +220,11 @@ func TestCartridgeCatalogBootstrapProcess(t *testing.T) {
 	if err := json.Unmarshal(data, &input); err != nil {
 		t.Fatal(err)
 	}
-	a, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, input.Catalog)
+	if input.NextCatalog != nil {
+		verifyCatalogActivation(t, input.Revision, input.NextRevision, input.Catalog, input.NextCatalog)
+		return
+	}
+	a, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, input.Revision, input.Catalog)
 	if input.Catalog == nil {
 		if err == nil || a != nil {
 			t.Fatal("unavailable authority allowed allocator startup")
@@ -109,6 +240,7 @@ func TestCartridgeCatalogBootstrapProcess(t *testing.T) {
 	dispatch := func(id, drive, volume, changer string, priority scheduler.Priority, cleaning bool) *scheduler.Claim {
 		candidate := plan(id, drive, volume, changer)
 		candidate.Cleaning = cleaning
+		candidate.CatalogRevision = input.Revision
 		return a.Dispatch(base, []scheduler.Request{request(id, priority, base, candidate)})
 	}
 	if dispatch("unknown", "d1", "unlisted", "c1", scheduler.Archive, false) != nil {
