@@ -22,6 +22,14 @@ func openManifestPage(path string) (io.ReadCloser, error) {
 	return file, nil
 }
 
+func openObjectEvidence(path string) (io.ReadCloser, error) {
+	file, _, err := openManifestFile(unix.AT_FDCWD, path, "object evidence file", maxManifestEvidenceBytes)
+	if err != nil {
+		return nil, err
+	}
+	return file, nil
+}
+
 func openManifestSegments(path string) (*os.File, error) {
 	fd, err := unix.Open(path, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {

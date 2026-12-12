@@ -48,6 +48,11 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
+	case len(args) >= 2 && args[0] == "manifest" && args[1] == "extract-object":
+		result, err = extractManifestObject(os.Stdin, args[2:])
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
 	case len(args) >= 1 && args[0] == "inventory":
 		result, err = inventory(args[1:])
 		if errors.Is(err, flag.ErrHelp) {

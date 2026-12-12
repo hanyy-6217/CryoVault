@@ -16,6 +16,10 @@ func openManifestPage(string) (io.ReadCloser, error) {
 	return nil, errManifestOpen
 }
 
+func openObjectEvidence(string) (io.ReadCloser, error) {
+	return nil, errManifestOpen
+}
+
 func openManifestSegments(string) (*os.File, error) {
 	return nil, errManifestOpen
 }

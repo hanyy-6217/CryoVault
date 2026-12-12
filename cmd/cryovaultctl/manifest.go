@@ -122,58 +122,13 @@ func candidateManifestResult(want manifest.SequenceExpectation, status string) m
 func readManifestEvidence(reader io.Reader) (manifest.SequenceExpectation, error) {
 	var want manifest.SequenceExpectation
 	var digests []string
-	raw, err := io.ReadAll(io.LimitReader(reader, maxManifestEvidenceBytes+1))
-	if err != nil {
-		return want, fmt.Errorf("read manifest evidence: %w", err)
-	}
-	if len(raw) > maxManifestEvidenceBytes {
-		return want, fmt.Errorf("manifest evidence exceeds %d bytes", maxManifestEvidenceBytes)
-	}
 	fields := map[string]any{
 		"bundle_id": &want.BundleID, "attempt_id": &want.AttemptID, "volume_uuid": &want.VolumeUUID,
 		"volume_generation": &want.VolumeGeneration, "first_page": &want.FirstPage,
 		"first_member": &want.FirstMember, "member_count": &want.MemberCount, "page_sha256": &digests,
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
-		return want, fmt.Errorf("expected a JSON object containing independent manifest evidence")
-	}
-	for decoder.More() {
-		token, err := decoder.Token()
-		if err != nil {
-			return want, fmt.Errorf("read manifest evidence key: %w", err)
-		}
-		key, ok := token.(string)
-		field, found := fields[key]
-		if !ok || !found {
-			return want, fmt.Errorf("unknown or duplicate manifest evidence field %q", key)
-		}
-		var value json.RawMessage
-		if err := decoder.Decode(&value); err != nil {
-			return want, fmt.Errorf("read manifest evidence field %q: %w", key, err)
-		}
-		if bytes.Equal(value, []byte("null")) {
-			return want, fmt.Errorf("manifest evidence field %q must not be null", key)
-		}
-		if err := json.Unmarshal(value, field); err != nil {
-			return want, fmt.Errorf("invalid manifest evidence field %q: %w", key, err)
-		}
-		delete(fields, key)
-	}
-	if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
-		return want, fmt.Errorf("invalid end of manifest evidence object")
-	}
-	var trailing json.RawMessage
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return want, fmt.Errorf("expected a single manifest evidence document")
-	}
-	if len(fields) > 0 {
-		missing := make([]string, 0, len(fields))
-		for key := range fields {
-			missing = append(missing, key)
-		}
-		sort.Strings(missing)
-		return want, fmt.Errorf("missing manifest evidence fields: %s", strings.Join(missing, ", "))
+	if err := readDetachedEvidence(reader, "manifest", fields); err != nil {
+		return want, err
 	}
 	if len(digests) == 0 {
 		return want, fmt.Errorf("manifest evidence must include at least one page digest")
@@ -189,4 +144,56 @@ func readManifestEvidence(reader io.Reader) (manifest.SequenceExpectation, error
 		}
 	}
 	return want, nil
+}
+
+func readDetachedEvidence(reader io.Reader, kind string, fields map[string]any) error {
+	raw, err := io.ReadAll(io.LimitReader(reader, maxManifestEvidenceBytes+1))
+	if err != nil {
+		return fmt.Errorf("read %s evidence: %w", kind, err)
+	}
+	if len(raw) > maxManifestEvidenceBytes {
+		return fmt.Errorf("%s evidence exceeds %d bytes", kind, maxManifestEvidenceBytes)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return fmt.Errorf("expected a JSON object containing independent %s evidence", kind)
+	}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return fmt.Errorf("read %s evidence key: %w", kind, err)
+		}
+		key, ok := token.(string)
+		field, found := fields[key]
+		if !ok || !found {
+			return fmt.Errorf("unknown or duplicate %s evidence field %q", kind, key)
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return fmt.Errorf("read %s evidence field %q: %w", kind, key, err)
+		}
+		if bytes.Equal(value, []byte("null")) {
+			return fmt.Errorf("%s evidence field %q must not be null", kind, key)
+		}
+		if err := json.Unmarshal(value, field); err != nil {
+			return fmt.Errorf("invalid %s evidence field %q: %w", kind, key, err)
+		}
+		delete(fields, key)
+	}
+	if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
+		return fmt.Errorf("invalid end of %s evidence object", kind)
+	}
+	var trailing json.RawMessage
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return fmt.Errorf("expected a single %s evidence document", kind)
+	}
+	if len(fields) > 0 {
+		missing := make([]string, 0, len(fields))
+		for key := range fields {
+			missing = append(missing, key)
+		}
+		sort.Strings(missing)
+		return fmt.Errorf("missing %s evidence fields: %s", kind, strings.Join(missing, ", "))
+	}
+	return nil
 }

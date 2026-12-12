@@ -49,3 +49,11 @@ cryovaultctl manifest verify-extents --segment-dir /path/to/read-only-spool \
 cryovaultctl manifest extract-extent --segment-dir /path/to/read-only-spool \
   --ordinal 14 /path/to/page-9.json /path/to/page-10.json < /path/to/evidence.json
 ```
+
+`manifest extract-object` 按独立对象证据重组单一 Manifest 序列中的一个完整副本，适用于最多 32 MiB、4096 个 Chunk 的候选对象。对象证据是独立留存的 JSON，包含 `bucket_id`、标准 Base64 `object_key`、`version_id`、`copy_slot`、总 `length`、小写 `sha256` 和按 Chunk 索引从零顺序排列的 `chunk_ordinals`。不同 Chunk 的物理成员序号可与逻辑顺序不同。工具在读取段前核对完整页证据和所有对象成员，并在输出原始字节前验证每个范围和整对象摘要。对象证据需从独立可信记录获取；救援输出保留候选属性，版本存续和导入授权由源站权威证据确认。
+
+```sh
+cryovaultctl manifest extract-object --segment-dir /path/to/read-only-spool \
+  --object-evidence /path/to/object.json /path/to/page-9.json /path/to/page-10.json \
+  < /path/to/evidence.json
+```
