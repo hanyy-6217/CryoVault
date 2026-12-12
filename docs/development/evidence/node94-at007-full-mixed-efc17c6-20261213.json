@@ -1,0 +1,90 @@
+{
+  "environment": "node94, isolated FoundationDB 7.4.8 and directory-backed simulated media",
+  "full_mixed_readback": {
+    "archive_events": 5,
+    "corpus_id": "3fcf9ff52ab89cd602c375c4ffa3869e0f318ad0a517a5f229b40b8c4adc41b9",
+    "io_timeout_seconds": 720,
+    "multipart_objects": 3,
+    "object_sizes": [
+      4096,
+      1048576,
+      67108864,
+      1073741824,
+      2147483648
+    ],
+    "ordered_readback_sha256": "9072356651cecec62afc6d49393cd73e090390fb56ed93b3f4cae9a10b1d02b9",
+    "peak_rss_kib": 143284,
+    "rss_limit_kib": 262144,
+    "status": "synthetic_corpus_bytes_verified",
+    "verified_bytes": 3289387008,
+    "verified_objects": 5
+  },
+  "logs": {
+    "full": {
+      "lines": [
+        "",
+        "WARNING: Long delay (Ctrl-C to interrupt)",
+        "",
+        "The database is unavailable; type `status' for more information.",
+        "",
+        "Database created",
+        "Archived object 1/5: 4096 bytes",
+        "Archived object 2/5: 1048576 bytes",
+        "Archived object 3/5: 67108864 bytes",
+        "Retrying multipart part commit after FDB 1007",
+        "Retrying multipart part commit after FDB 1007",
+        "Archived object 4/5: 1073741824 bytes",
+        "Retrying multipart part commit after FDB 1007",
+        "Archived object 5/5: 2147483648 bytes",
+        "Verified recalled object: 4096 bytes",
+        "Verified recalled object: 1048576 bytes",
+        "Verified recalled object: 67108864 bytes",
+        "Verified recalled object: 1073741824 bytes",
+        "Verified recalled object: 2147483648 bytes",
+        "{\"archive_events\": 5, \"corpus_id\": \"3fcf9ff52ab89cd602c375c4ffa3869e0f318ad0a517a5f229b40b8c4adc41b9\", \"io_timeout_seconds\": 720, \"multipart_objects\": 3, \"object_sizes\": [4096, 1048576, 67108864, 1073741824, 2147483648], \"ordered_readback_sha256\": \"9072356651cecec62afc6d49393cd73e090390fb56ed93b3f4cae9a10b1d02b9\", \"peak_rss_kib\": 143284, \"rss_limit_kib\": 262144, \"status\": \"synthetic_corpus_bytes_verified\", \"verified_bytes\": 3289387008, \"verified_objects\": 5}"
+      ],
+      "sha256": "484bcb280a6c42394defc387121fa027da15b71e491cb2c7bd7fd292242fd39c"
+    },
+    "multipart": {
+      "lines": [
+        "Database created",
+        "Retrying multipart part commit after FDB 1007",
+        "Retrying multipart part commit after FDB 1021",
+        "Signed LIST and multipart: pagination, invalid parts, interrupted completion, lost commit reply, racing abort and part replacement, over-quota and late-part denial passed"
+      ],
+      "sha256": "b7492e2be86f18afa0e1047be36385c6dca220fae84533cd2ad5d47d5c8bdb5c"
+    },
+    "native": {
+      "lines": [
+        "Database created",
+        "AT-013 native 1021 multipart: {'committed': 16, 'missing': 3} over 120 attempts",
+        "AT-013: both outcomes reconciled through signed retry, same staged file; exact part replay preserved bytes, completion and abort retained physical part accounting"
+      ],
+      "sha256": "8a76863c06cc6ed566de854fb39609c8ef342e77d0bb2ab2c17d52439c077adc"
+    }
+  },
+  "matches_development_readback": true,
+  "native_unknown_commit": {
+    "attempts": 120,
+    "committed": 16,
+    "fdb_code": 1021,
+    "missing": 3
+  },
+  "node": "node94",
+  "run_directory": "/home/.cv-at007-multipart.EhOJMsBs",
+  "source_commit": "efc17c6cb88c42e9029cb6552e11e6ee7237a0ea",
+  "source_sha256": {
+    "tests/poc_s3/acceptance.py": "8d8d0948d2e5b4eb673d5314360cafa2f1ff70a6040e852c04bddedcfcd57041",
+    "tests/poc_s3/at007_corpus.py": "407a0862a0e717846dbf68e5d6c855b9bada21e0978dd0d8f79542d49e7430e8",
+    "tests/poc_s3/at007_multipart_smoke.py": "8f3ee5d798354b2072598f7fe60c99e1120fc69b1d5cfb022c8a0bc313ea3651",
+    "tests/poc_s3/multipart.py": "72b7e4ae52534ec066bf9348e5edfab134e655fde666f48c544763c71620c7cb",
+    "tests/poc_s3/multipart_recovery.py": "b258afdcfc7409722d5f8c38d999a96921bc672904443d22007fa8a5a9fe4339",
+    "tests/poc_s3/s3_flow.py": "449230e708c9bfafe346b299d44889f258fb89198111a2f318728053ee63980e",
+    "tests/poc_s3/tape.py": "77ce6a66a1ca49a97d65c77edfa25229dca1b4a901d83467368305aa92d110c5"
+  },
+  "status": {
+    "full": 0,
+    "multipart": 0,
+    "native": 0
+  }
+}

@@ -40,3 +40,5 @@ node94 的运行根为 `/var/tmp/cv-endurance-900.9HcAIpIu`。驱动按 `duratio
 ## AT‑007 全尺寸复验
 
 开发机的首次成功报告为 `/var/tmp/cv-at007-local.C0LmJzOA/full.log`。node94 首轮在 `/var/tmp/cv-at007-multipart.d5oJw3Od` 完成 1 GiB 对象归档并接收全部 2 GiB 对象分段，随后因根卷剩余约 2.8 GB 终止本次探针，已转到独立测试目录 `/home/.cv-at007-multipart.EhOJMsBs`，源码为 `efc17c6`。旧目录 `/home/.cv-at007-multipart.5SUDLu4U` 的模拟取消因 HTTP 路径延迟返回 `1031`，新版探针直接在 FDB 层触发并核对 `1020`。完整语料、协议和原生故障各自记录状态，分别查看 `full.status`、`multipart.status` 和 `native.status` 与对应日志。恢复会话时先检查该目录的进程与结果再决定是否需要复跑。[开发机证据](evidence/development-at007-full-mixed-20261213.json)
+
+`/home/.cv-at007-multipart.EhOJMsBs` 已结束，三份状态文件均为 0。完整读回摘要与开发机一致，原生结果未知回归比对了已提交与未提交两种结果。保留该目录用于复核日志和源码摘要。[node94 结果](evidence/node94-at007-full-mixed-efc17c6-20261213.json)
