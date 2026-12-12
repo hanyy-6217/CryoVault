@@ -371,3 +371,6 @@
 - **S3 签名链路及 AT‑007 小样复验。** 从 `7afd6e6` 在开发机及 node94 运行 `tests.poc_s3.acceptance` 和 `tests.poc_s3.at007_s3_smoke`。签名单对象上传、冷态拒读及召回通过。六个合成对象全部归档，清除缓存并重启网关后逐对象召回，核对共 15,732,947 字节和六个逻辑身份，两机得到相同的有序读回摘要。存储使用隔离 FDB 与目录模拟介质，1 TB 真带验收仍待执行。[node94 证据](evidence/node94-s3-current-regression-20261213.json)
 - **CV‑002 / AT‑029 当前开发包。** `7afd6e6` 在 Rocky Linux 9 构建通过两项 CTest。node94 比对 ABI 报告逐字节相同，并通过私有根安装切换、回滚、重命名中断与补同步。未启动实际设备指令。[构建及验证记录](evidence/node94-worker-release-7afd6e6-20261213.json)
 - **远端并行验收。** `7afd6e6` 的 S3、P0、基础设施三组分别在 2 分 53 秒、4 分 30 秒和 2 分 08 秒通过，`isolated-s3` 汇总检查通过。此次工作流耗时 4 分 39 秒，上一轮串行运行耗时 8 分 08 秒。原验收命令均保留，隔离试验结论继续按原门禁适用。[并行运行](https://github.com/hanyy-6217/CryoVault/actions/runs/49004171206) · [串行运行](https://github.com/hanyy-6217/CryoVault/actions/runs/49003780499)
+
+- **AT‑007 五档实尺寸签名 S3。** 开发机在隔离 FDB 7.4.8 与目录模拟介质上完成 4 KiB、1 MiB、64 MiB、1 GiB 和 2 GiB 五个对象的归档、清缓存、重建网关与逐对象摘要校验。共读回 3,289,387,008 字节，保留五个原逻辑身份及五条归档事件，Python 网关与签名客户端进程峰值 141,576 KiB。1 TB 真带试验仍待执行。[实测证据](evidence/development-at007-full-mixed-20261213.json) · [复现命令](../../tests/poc_s3/README-at007.md#真实尺寸的签名-multipart-验证)
+- **AT‑013 分段持久化与重试。** 开发机用相同 4.2 秒延迟复现旧实现的原生 `1031`，修复后同一签名请求正常写入。补充注入提交前 `1007` 及提交后 `1021`，以原候选文件和原段记录收敛为单次持久化及单次计费。并发取消保持原有冲突语义，合并期间替换已选段使旧请求失败，新段可正常完成。FDB 原生未知完成结果回归两侧均通过。[证据](evidence/development-at007-full-mixed-20261213.json)

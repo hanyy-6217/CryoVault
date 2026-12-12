@@ -36,3 +36,7 @@ node94 的运行根为 `/var/tmp/cv-endurance-900.9HcAIpIu`。驱动按 `duratio
 ## 当前签名链路与安装包检查点
 
 `7afd6e6` 的 S3 回归使用 node94 的 `/var/tmp/cv-s3-current.Fo8RhSxN`，隔离目录保存验收及六对象读回日志。开发包在 `/var/tmp/cv-release-7afd6e6.5uiWFyR8` 验证，测试使用独立临时安装根。[S3 证据](evidence/node94-s3-current-regression-20261213.json) · [开发包证据](evidence/node94-worker-release-7afd6e6-20261213.json)
+
+## AT‑007 全尺寸复验
+
+开发机的首次成功报告为 `/var/tmp/cv-at007-local.C0LmJzOA/full.log`。node94 复验使用 `/var/tmp/cv-at007-multipart.d5oJw3Od`，按 `full.log`、`multipart.log` 和 `native.log` 核对状态。恢复会话时先检查该目录的进程与结果再决定是否需要复跑。[开发机证据](evidence/development-at007-full-mixed-20261213.json)
