@@ -1,0 +1,54 @@
+{
+  "scope": [
+    "CV-014",
+    "AT-013"
+  ],
+  "source_commit": "5312d8748b7f64d8a7973e27db3fd7582ce90d91",
+  "source_sha256": {
+    "tests/poc_s3/multipart.py": "c37d0a04d7a89356e37745d7ed93d1eeeb9a9e16bb19d2a691ffbf5c8d7deaef",
+    "tests/poc_s3/multipart_recovery.py": "33052e82ba0a083e245a851672a3c7a49e04ef1e668ddfbec9fd0ad9427ceb08"
+  },
+  "baseline": {
+    "commit": "f715b4b2809e1b0f5afabc53a2beb58ddc23f742",
+    "ignored_absent_if_match": true,
+    "part_replay_returns_200_after_abort": true
+  },
+  "environment": {
+    "node": "node94",
+    "start_utc": "2026-12-12T18:49:47Z",
+    "workdir": "/home/.cv-multipart-conditions.mmlBgmZX",
+    "foundationdb": "7.4.8",
+    "botocore": "1.42.20",
+    "scope": "isolated synthetic flows and loopback FDB"
+  },
+  "runs": [
+    {
+      "module": "tests.poc_s3.multipart",
+      "exit_code": 0,
+      "log_sha256": "b830dc9c77acac5abac64b48bdc50052d8f60186b12cde923101acce5fe1680f",
+      "checks": [
+        "signed 404, 412, 409",
+        "conditional overwrite",
+        "exact receipt replay after newer head",
+        "missing v2 publication witness refused",
+        "intervening abort and part replacement refused"
+      ]
+    },
+    {
+      "module": "tests.poc_s3.multipart_recovery",
+      "exit_code": 0,
+      "log_sha256": "00d82c562fd344295d4ed17ab8a2509304f8602024f7e186996495fd4dc72610",
+      "attempts": 120,
+      "native_1021": {
+        "unconditional": {
+          "committed": 7,
+          "missing": 2
+        },
+        "create_only": {
+          "committed": 7,
+          "missing": 2
+        }
+      }
+    }
+  ]
+}

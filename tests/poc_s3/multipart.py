@@ -19,15 +19,16 @@ from xml.etree import ElementTree as ET
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc4.fdb_probe import local_cluster
+from tests.poc4.fdb_probe import CONFLICT, local_cluster
 from tests.poc_s3.acceptance import expect_error, sdk
-from tests.poc_s3.s3_flow import (BUCKET, MAX_DATA, Flow, Handler, S3Error, encoded,
-                                  gateway, save_exclusive, sha256, sync_directory, verified_stream)
+from tests.poc_s3.s3_flow import (BUCKET, MAX_DATA, Flow, Handler, S3Error, encoded, gateway, matches_etag,
+                                  save_exclusive, sha256, sync_directory, verified_stream)
 
 MIN_PART = 5 * 1024 * 1024
 MAX_PARTS = 16
 PART_DB_ATTEMPTS = 4
 RETRYABLE_PART_ERRORS = {1007, 1020, 1021, 1031}
+COMPLETE_RECEIPT_V2 = 2
 
 
 def etag(data):
@@ -65,6 +66,8 @@ class Multipart(Flow):
             prior_id, prior_size, prior_etag, prior_digest = tuples.unpack(previous)
             if (prior_size, prior_etag, prior_digest) == (size, digest, strong):
                 self.checked_bytes(self.parts / prior_id, {"size": prior_size, "sha256": prior_digest})
+                # The session or part may have changed while the file was read.
+                self.commit_part(name, upload, part, total_key, previous, previous, size)
                 return digest
 
         file_id = secrets.token_hex(16)
@@ -116,20 +119,35 @@ class Multipart(Flow):
             raise S3Error(400, "EntityTooLarge")
         return total
 
-    def complete(self, name, upload, selected, before_commit=lambda: None, after_commit=lambda: None):
+    def complete_target(self, tr, name, if_match, create_only):
+        current = tr[self.key("object", name)].value
+        if if_match:
+            if current is None:
+                raise S3Error(404, "NoSuchKey")
+            if not matches_etag(if_match, '"' + json.loads(current)["etag"] + '"'):
+                raise S3Error(412, "PreconditionFailed")
+        if create_only and current is not None:
+            raise S3Error(412, "PreconditionFailed")
+        if not (if_match or create_only) and current is not None:
+            raise S3Error(409, "OperationAborted")
+        return current
+
+    def complete(self, name, upload, selected, before_commit=lambda: None, after_commit=lambda: None,
+                 *, if_match=(), create_only=False):
         if not selected or len(selected) > self.part_limit:
             raise S3Error(400, "InvalidPart")
         order = [number for number, _ in selected]
         if any(left >= right for left, right in zip(order, order[1:])):
             raise S3Error(400, "InvalidPartOrder")
-        fingerprint = sha256(encoded(selected))
+        conditional = bool(if_match or create_only)
+        identity = (selected, if_match, create_only) if conditional else selected
+        fingerprint = sha256(encoded(identity))
         snapshot = self.transaction()
         previous = self.completed_etag(snapshot, name, upload, fingerprint)
         if previous is not None:
             return previous
         self.open_upload(snapshot, name, upload)
-        if snapshot[self.key("object", name)].value is not None:
-            raise S3Error(409, "OperationAborted")
+        observed_head = self.complete_target(snapshot, name, if_match, create_only)
 
         records = []
         piece_digests = bytearray()
@@ -178,17 +196,24 @@ class Multipart(Flow):
         if previous is not None:
             return previous
         session = self.open_upload(tr, name, upload)
-        if (tr[self.key("object", name)].value is not None or
-                any(tr[key].value != raw for key, raw, *_ in records)):
+        if self.complete_target(tr, name, if_match, create_only) != observed_head:
+            raise S3Error(409, "ConditionalRequestConflict")
+        if any(tr[key].value != raw for key, raw, *_ in records):
             raise S3Error(409, "OperationAborted")
         completion = self.key("complete-receipt", upload)
         tr[self.key("object", name)] = encoded(obj)
         tr[self.key("archive", object_id)] = encoded({"state": "PENDING"})
+        tr[self.key("multipart-published", object_id)] = tuples.pack((name, upload, digest))
         tr[session] = b"COMPLETED"
-        tr[completion] = tuples.pack((fingerprint, digest, object_id))
+        tr[completion] = tuples.pack((fingerprint, digest, object_id, COMPLETE_RECEIPT_V2))
         self.close_part_budget(tr, upload)
         before_commit()
-        tr.commit().wait()
+        try:
+            tr.commit().wait()
+        except fdb.FDBError as error:
+            if conditional and error.code == CONFLICT:
+                raise S3Error(409, "ConditionalRequestConflict") from error
+            raise
         after_commit()
         return digest
 
@@ -198,12 +223,23 @@ class Multipart(Flow):
         confirmed = tr[self.key("complete-receipt", upload)].value
         if confirmed is None:
             raise S3Error(503, "ServiceUnavailable")
-        previous, digest, object_id = tuples.unpack(confirmed)
+        try:
+            previous, digest, object_id, *layout = tuples.unpack(confirmed)
+        except (IndexError, ValueError) as error:
+            raise S3Error(503, "ServiceUnavailable") from error
         if previous != fingerprint:
             raise S3Error(409, "OperationAborted")
-        current = tr[self.key("object", name)].value
-        metadata = json.loads(current) if current is not None else {}
-        if (metadata.get("id"), metadata.get("etag")) != (object_id, digest):
+        if tr[self.key("archive", object_id)].value is None:
+            raise S3Error(503, "ServiceUnavailable")
+        if not layout:
+            # A receipt from the older test layout can only be reconciled
+            # while its original object is still the current head.
+            current = tr[self.key("object", name)].value
+            metadata = json.loads(current) if current is not None else {}
+            if (metadata.get("id"), metadata.get("etag")) != (object_id, digest):
+                raise S3Error(503, "ServiceUnavailable")
+        elif (layout != [COMPLETE_RECEIPT_V2] or
+              tr[self.key("multipart-published", object_id)].value != tuples.pack((name, upload, digest))):
             raise S3Error(503, "ServiceUnavailable")
         return digest
 
@@ -374,7 +410,11 @@ class MultipartHandler(Handler):
                 raise S3Error(400, "MalformedXML")
             selected = [(int(part.findtext("{*}PartNumber", "")), part.findtext("{*}ETag", "").strip('"'))
                         for part in root.findall("{*}Part")]
-            digest = flow.complete(name, upload, selected)
+            if_match = tuple(value.strip() for value in self.headers.get_all("If-Match", []))
+            if_none_match = [value.strip() for value in self.headers.get_all("If-None-Match", [])]
+            if if_none_match and if_none_match != ["*"]:
+                raise S3Error(400, "InvalidArgument")
+            digest = flow.complete(name, upload, selected, if_match=if_match, create_only=bool(if_none_match))
             response = ET.Element("CompleteMultipartUploadResult")
             ET.SubElement(response, "Bucket").text = BUCKET
             ET.SubElement(response, "Key").text = name
@@ -382,6 +422,81 @@ class MultipartHandler(Handler):
             self.xml(response)
         else:
             raise S3Error(405, "MethodNotAllowed")
+
+
+def exercise_conditional_completion(flow, client):
+    obj = {"Bucket": BUCKET, "Key": "conditional-multipart"}
+
+    def upload_part(request, data):
+        upload = client.create_multipart_upload(**request)["UploadId"]
+        part = client.upload_part(**request, UploadId=upload, PartNumber=1, Body=data)["ETag"]
+        return {**request, "UploadId": upload,
+                "MultipartUpload": {"Parts": [{"PartNumber": 1, "ETag": part}]}}
+
+    first = upload_part(obj, b"original")
+    expect_error("NoSuchKey", lambda: client.complete_multipart_upload(**first, IfMatch='"missing"'))
+    tag = client.complete_multipart_upload(**first, IfNoneMatch="*")["ETag"]
+    assert client.complete_multipart_upload(**first, IfNoneMatch="*")["ETag"] == tag
+    expect_error("OperationAborted", lambda: client.complete_multipart_upload(**first))
+    _, _, object_id, _ = tuples.unpack(flow.database[flow.key("complete-receipt", first["UploadId"])])
+    witness = flow.key("multipart-published", object_id)
+    original = flow.database[witness]
+    del flow.database[witness]
+    expect_error("ServiceUnavailable", lambda: client.complete_multipart_upload(**first, IfNoneMatch="*"))
+    flow.database[witness] = original
+
+    second = upload_part(obj, b"replacement")
+    expect_error("PreconditionFailed", lambda: client.complete_multipart_upload(**second, IfNoneMatch="*"))
+    expect_error("PreconditionFailed", lambda: client.complete_multipart_upload(**second, IfMatch='"stale"'))
+    assert flow.database[flow.key("complete-receipt", second["UploadId"])] is None
+    fresh = client.complete_multipart_upload(**second, IfMatch=tag)["ETag"]
+    assert fresh != tag and client.head_object(**obj)["ETag"] == fresh
+    assert client.complete_multipart_upload(**first, IfNoneMatch="*")["ETag"] == tag
+    with closing(client.get_object(**obj)["Body"]) as body:
+        assert body.read() == b"replacement"
+
+    other = {**obj, "Key": "conditional-multipart-race"}
+    competing = upload_part(other, b"losing multipart")
+    complete = flow.complete
+
+    def publish_competing_head(*args, **kwargs):
+        return complete(*args, before_commit=lambda: flow.put(other["Key"], b"winner"), **kwargs)
+
+    with patch.object(flow, "complete", side_effect=publish_competing_head):
+        expect_error("ConditionalRequestConflict",
+                     lambda: client.complete_multipart_upload(**competing, IfNoneMatch="*"))
+    assert flow.database[flow.key("upload", other["Key"], competing["UploadId"])] == b"OPEN"
+    assert flow.database[flow.key("complete-receipt", competing["UploadId"])] is None
+    assert flow.database[flow.key("part-bytes", competing["UploadId"])] == tuples.pack((len(b"losing multipart"),))
+    with closing(client.get_object(**other)["Body"]) as body:
+        assert body.read() == b"winner"
+    print("AT-013 signed conditional completion: 404, 412 and 409, guarded overwrite, "
+          "and exact prior receipt replay after replacement", flush=True)
+
+
+def exercise_part_replay_races(flow, client):
+    original = b"same part replay"
+    checked = flow.checked_bytes
+    for action, expected in (("abort", "NoSuchUpload"), ("replace", "OperationAborted")):
+        name = f"multipart-replay-{action}"
+        upload = flow.create(name)
+        flow.store_part(name, upload, 1, original)
+
+        def race_after_verification(*args):
+            payload = checked(*args)
+            if action == "abort":
+                flow.abort(name, upload)
+            else:
+                flow.store_part(name, upload, 1, b"replacement part")
+            return payload
+
+        with patch.object(flow, "checked_bytes", side_effect=race_after_verification):
+            expect_error(expected, lambda: client.upload_part(Bucket=BUCKET, Key=name, UploadId=upload,
+                                                               PartNumber=1, Body=original))
+        part = tuples.unpack(flow.database[flow.key("part", upload, 1)])
+        expected_bytes = original if action == "abort" else b"replacement part"
+        assert (flow.parts / part[0]).read_bytes() == expected_bytes
+    print("AT-013 signed part replay: intervening abort and replacement rejected", flush=True)
 
 
 def exercise_grouped_listing(flow, client):
@@ -568,6 +683,8 @@ def exercise(db, root):
         with closing(s3.get_object(**changing)["Body"]) as body:
             assert body.read() == b"replacement"
         exercise_grouped_listing(flow, s3)
+        exercise_conditional_completion(flow, s3)
+        exercise_part_replay_races(flow, s3)
     print("Signed LIST and multipart: pagination, invalid parts, interrupted completion, "
           "lost commit reply, racing abort and part replacement, over-quota and late-part denial passed")
 
