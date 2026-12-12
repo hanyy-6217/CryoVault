@@ -1,0 +1,267 @@
+"""Observe transient and settled disk use with isolated FDB 7.4.8 SSD metadata."""
+
+import argparse
+from collections import Counter
+from contextlib import nullcontext
+from hashlib import shake_256
+import json
+from pathlib import Path
+from stat import S_ISREG
+import time
+
+import fdb
+
+from tests.poc3.capacity_probe import BATCH_SIZE, metadata
+from tests.poc3.fdb_ha_probe import get_status
+from tests.poc4.fdb_probe import commit, local_cluster
+
+
+WINDOW_SAMPLES = 3
+PHYSICAL_INTERVAL = 0.25
+CHURN_FAMILIES = frozenset(("event", "idempotency", "q_arc", "q_rep"))
+STORAGE_FILES = ("storage_db", "storage_wal")
+TLOG_FILES = ("tlog_db", "tlog_wal", "tlog_queue")
+FILE_CLASSES = (*STORAGE_FILES, *TLOG_FILES, "other")
+
+
+def file_group(relative):
+    # This categorization is for the single-node ssd-2 fixture, not a
+    # general mapping for Redwood/RocksDB or a production filesystem.
+    role_file = relative.parts[0]
+    if role_file.startswith("storage-") and role_file.endswith(".sqlite"):
+        return "storage_db"
+    if role_file.startswith("storage-") and role_file.endswith(".sqlite-wal"):
+        return "storage_wal"
+    if role_file.startswith("log2-") and role_file.endswith(".sqlite"):
+        return "tlog_db"
+    if role_file.startswith("log2-") and role_file.endswith(".sqlite-wal"):
+        return "tlog_wal"
+    if role_file.startswith("logqueue-") and role_file.endswith(".fdq"):
+        return "tlog_queue"
+    return "other"
+
+
+def filesystem_sample(root):
+    allocation = dict.fromkeys(FILE_CLASSES, 0)
+    for path in root.rglob("*"):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if S_ISREG(info.st_mode):
+            allocation[file_group(path.relative_to(root))] += info.st_blocks * 512
+    return allocation
+
+
+def role_sample(release, cluster_file):
+    status = get_status(release, cluster_file)["cluster"]
+    engine = status.get("configuration", {}).get("storage_engine")
+    if engine is not None and engine != "ssd-2":
+        raise RuntimeError(f"expected only the development SSD fixture, got engine {engine}")
+    roles = [role for proc in status.get("processes", {}).values() for role in proc.get("roles", ())]
+    storage = [role for role in roles if role["role"] == "storage" and not role.get("tss")]
+    tlog = [role for role in roles if role["role"] == "log"]
+    result = {"engine": engine, "storage": None, "tlog": None}
+    if len(storage) == 1:
+        result["storage"] = {key: storage[0].get(key) for key in
+                             ("data_version", "durable_version", "kvstore_used_bytes", "stored_bytes")}
+    if len(tlog) == 1:
+        result["tlog"] = {key: tlog[0].get(key) for key in
+                          ("data_version", "kvstore_used_bytes", "queue_disk_used_bytes")}
+    return result
+
+
+def steady_window(samples, role, committed_version, tolerance):
+    window = samples[-WINDOW_SAMPLES:]
+    if len(window) != WINDOW_SAMPLES or any(item["engine"] != "ssd-2" or item[role] is None for item in window):
+        return False
+    if any(item["allocated"]["storage_db" if role == "storage" else "tlog_db"] == 0 for item in window):
+        return False
+    series = [[item["allocated"][field] for item in window]
+              for field in (STORAGE_FILES if role == "storage" else TLOG_FILES)]
+    if role == "storage":
+        durable = [item[role]["durable_version"] for item in window]
+        if any(version is None or version < committed_version for version in durable):
+            return False
+        series.append([item[role]["kvstore_used_bytes"] for item in window])
+    else:
+        series.extend([item[role][field] for item in window]
+                      for field in ("queue_disk_used_bytes", "kvstore_used_bytes"))
+    return all(None not in points and max(points) - min(points) <= tolerance for points in series)
+
+
+def observe_idle(release, cluster_file, data_dir, last_commit, args):
+    start = time.monotonic()
+    deadline = start + args.settle_seconds
+    samples = []
+    settled = {"storage": False, "tlog": False}
+    while True:
+        native = role_sample(release, cluster_file)
+        samples.append({"idle_seconds": time.monotonic() - start,
+                        "allocated": filesystem_sample(data_dir), **native})
+        settled = {role: steady_window(samples, role, last_commit, args.tolerance_bytes)
+                   for role in settled}
+        if all(settled.values()) or time.monotonic() >= deadline:
+            return samples, settled
+        time.sleep(min(args.sample_seconds, max(0, deadline - time.monotonic())))
+
+
+def stored_value(family, key, value, churned):
+    if churned and family in CHURN_FAMILIES:
+        return shake_256(b"same-size-rewrite/" + key).digest(len(value))
+    return value
+
+
+def write_phase(db, data_dir, start, stop, versions, chunks, churn, seconds):
+    keys, encoded = Counter(), Counter()
+    peak = filesystem_sample(data_dir)
+    peak_total = sum(peak.values())
+    phase_start = time.monotonic()
+    deadline = phase_start + seconds
+    next_sample = phase_start
+    last_commit = 0
+    for first in range(start, stop, BATCH_SIZE):
+        if time.monotonic() >= deadline:
+            raise TimeoutError("SSD calibration phase exceeded its bounded write time")
+        tr = db.create_transaction()
+        tr.options.set_timeout(4000)
+        for object_id in range(first, min(first + BATCH_SIZE, stop)):
+            for family, key, value in metadata(object_id, versions, chunks):
+                if churn and family not in CHURN_FAMILIES:
+                    continue
+                value = stored_value(family, key, value, churn)
+                tr[key] = value
+                keys[family] += 1
+                encoded[family] += len(key) + len(value)
+        commit(tr)
+        last_commit = tr.get_committed_version()
+        now = time.monotonic()
+        if now >= next_sample or first + BATCH_SIZE >= stop:
+            allocation = filesystem_sample(data_dir)
+            peak = {name: max(old, allocation[name]) for name, old in peak.items()}
+            peak_total = max(peak_total, sum(allocation.values()))
+            next_sample = now + PHYSICAL_INTERVAL
+    return {"keys_by_family": dict(keys), "encoded_bytes_by_family": dict(encoded),
+            "seconds": time.monotonic() - phase_start, "last_commit_version": last_commit,
+            "sampled_peak_allocated": peak, "sampled_peak_total_allocated": peak_total}
+
+
+def verify_spread(db, count, versions, chunks, churned):
+    objects = sorted({0, count // 2, count - 1})
+    checked = 0
+    for object_id in objects:
+        tr = db.create_transaction()
+        tr.options.set_timeout(4000)
+        rows = [(tr[key], stored_value(family, key, value, churned))
+                for family, key, value in metadata(object_id, versions, chunks)]
+        for actual, expected in rows:
+            assert actual.value == expected, f"metadata readback failed for object {object_id}"
+        checked += len(rows)
+    return checked
+
+
+def record(emit, phase, count, profile, base, live_keys, live_bytes, work, checked, args, samples, settled):
+    latest = samples[-1]
+    allocations = latest["allocated"]
+    peak = {name: max(allocations[name], *(sample["allocated"][name] for sample in samples),
+                      work["sampled_peak_allocated"][name] if work else 0)
+            for name in allocations}
+    peak_total = max(*(sum(sample["allocated"].values()) for sample in samples),
+                     work["sampled_peak_total_allocated"] if work else 0)
+    emit({
+        "phase": phase, "objects": count, "versions": profile[0], "chunks": profile[1],
+        "layout": "single process (Storage and TLog), ssd-2, loopback", "idle_window_samples": WINDOW_SAMPLES,
+        "settle_budget_seconds": args.settle_seconds, "tolerance_bytes": args.tolerance_bytes,
+        "live_keys_by_family": dict(live_keys), "live_encoded_bytes_by_family": dict(live_bytes),
+        "live_encoded_bytes": live_bytes.total(), "live_keys": live_keys.total(),
+        "write_phase": work, "verified_key_samples": checked,
+        "sampled_component_peak_allocated": peak, "sampled_peak_total_allocated": peak_total,
+        "ending_allocation": allocations,
+        "delta_from_baseline_allocated": {key: value - base[key] for key, value in allocations.items()},
+        "storage_steady_window": settled["storage"], "tlog_steady_window": settled["tlog"],
+        "idle_observations": samples,
+    })
+    return all(settled.values())
+
+
+def calibrate(release, profile, args, emit):
+    versions, chunks = profile
+    with local_cluster(release, with_process=True, storage_engine="ssd") as (db, server):
+        cluster_file = Path(server.args[server.args.index("-C") + 1])
+        data_dir = Path(server.args[server.args.index("-d") + 1])
+        baseline_samples, baseline_settled = observe_idle(release, cluster_file, data_dir, 0, args)
+        baseline = baseline_samples[-1]["allocated"]
+        keys, encoded = Counter(), Counter()
+        current_count = 0
+        complete = record(emit, "baseline", 0, profile, baseline, keys, encoded, None, 0, args,
+                          baseline_samples, baseline_settled)
+        phases = [("append", count, False) for count in args.objects]
+        phases.append(("same_size_rewrite", args.objects[-1], True))
+        for label, count, churn in phases:
+            metrics = write_phase(db, data_dir, 0 if churn else current_count, count, versions, chunks,
+                                  churn, args.write_seconds)
+            if not churn:
+                keys.update(metrics["keys_by_family"])
+                encoded.update(metrics["encoded_bytes_by_family"])
+                current_count = count
+            else:
+                for family in CHURN_FAMILIES:
+                    assert metrics["keys_by_family"][family] == keys[family]
+                    assert metrics["encoded_bytes_by_family"][family] == encoded[family]
+            samples, steady = observe_idle(release, cluster_file, data_dir, metrics["last_commit_version"], args)
+            checked = verify_spread(db, count, versions, chunks, churn)
+            phase_complete = record(emit, label, count, profile, baseline, keys, encoded, metrics, checked,
+                                    args, samples, steady)
+            complete = complete and phase_complete
+        return complete
+
+
+def parse_profile(text):
+    try:
+        versions, chunks = tuple(map(int, text.lower().split("x")))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("profile must use VxC, for example 3x4") from error
+    if not (1 <= versions <= 4 and 1 <= chunks <= 8):
+        raise argparse.ArgumentTypeError("profile requires 1–4 versions and 1–8 chunks")
+    return versions, chunks
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("release_dir", type=Path)
+    parser.add_argument("--objects", type=int, nargs="+", default=[1024, 4096],
+                        help="increasing cumulative object counts (up to 20,000)")
+    parser.add_argument("--profile", type=parse_profile, action="append", help="repeat for multiple version/Chunk profiles")
+    parser.add_argument("--report", type=Path, help="exclusive JSON Lines report path")
+    parser.add_argument("--sample-seconds", type=float, default=2)
+    parser.add_argument("--settle-seconds", type=int, default=30)
+    parser.add_argument("--write-seconds", type=int, default=90)
+    parser.add_argument("--tolerance-bytes", type=int, default=256 * 1024)
+    args = parser.parse_args()
+    if (not __debug__ or not 2 <= len(args.objects) <= 5 or args.objects != sorted(set(args.objects))
+            or not 1 <= args.objects[0] <= args.objects[-1] <= 20000
+            or not 0.5 <= args.sample_seconds <= 10
+            or not 2 * args.sample_seconds < args.settle_seconds <= 120
+            or not 1 <= args.write_seconds <= 180 or not 0 <= args.tolerance_bytes <= 1048576):
+        parser.error("expected assertions and bounded workloads, timing and tolerance")
+    profiles = args.profile or [(1, 1), (1, 4), (3, 4)]
+    if not 1 <= len(profiles) <= 4 or len(set(profiles)) != len(profiles):
+        parser.error("expected 1–4 distinct profiles")
+    fdb.api_version(740)
+    with args.report.open("x") if args.report else nullcontext() as log:
+        def emit(record):
+            if log:
+                log.write(json.dumps(record, sort_keys=True) + "\n")
+                log.flush()
+            print(f"phase={record['phase']} {record['versions']}x{record['chunks']} "
+                  f"objects={record['objects']} keys={record['live_keys']} encoded={record['live_encoded_bytes']} "
+                  f"storage_steady={record['storage_steady_window']} tlog_steady={record['tlog_steady_window']} "
+                  f"allocated={sum(record['ending_allocation'].values())} "
+                  f"observed_peak={record['sampled_peak_total_allocated']}", flush=True)
+        results = [calibrate(args.release_dir.resolve(), profile, args, emit) for profile in profiles]
+    if not all(results):
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()
