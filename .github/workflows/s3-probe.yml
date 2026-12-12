@@ -106,6 +106,8 @@ jobs:
           python -u -m tests.poc5.repair_probe "$dir"
       - name: Bounded replica data plane
         run: python -m unittest -v tests.poc_dataplane.test_stream
+      - name: Validate AT-007 synthetic corpus planning and readback
+        run: python -m unittest -v tests.poc_s3.test_at007_corpus
       - name: Short mixed-load endurance and resume check
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
