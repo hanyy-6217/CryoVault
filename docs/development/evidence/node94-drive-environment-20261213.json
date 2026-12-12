@@ -1,0 +1,38 @@
+{
+  "node": "node94",
+  "readings": [
+    {
+      "alert_codes": [
+        "23h"
+      ],
+      "device": "/dev/sg5",
+      "environment": {
+        "component_temperatures_c": {
+          "0010h": 76
+        },
+        "deck_relative_humidity_pct": 5,
+        "deck_temperature_c": 37
+      },
+      "observed_at": "2026-12-12T17:04:55+00:00",
+      "scsi_address": "3:0:2:0",
+      "wwid": "naa.5000e111eb4a80f1"
+    },
+    {
+      "alert_codes": [
+        "23h"
+      ],
+      "device": "/dev/sg9",
+      "environment": {
+        "component_temperatures_c": {
+          "0010h": 76
+        },
+        "deck_relative_humidity_pct": 5,
+        "deck_temperature_c": 37
+      },
+      "observed_at": "2026-12-12T17:04:56+00:00",
+      "scsi_address": "3:0:3:0",
+      "wwid": "naa.5000e111eb4a80f1"
+    }
+  ],
+  "source_sha256": "5d50e5a7f4debf1abdd3da65d3eaa497e4fc4a07a1dbb2885609d8cde121995f"
+}

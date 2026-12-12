@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +13,15 @@ def page(*parameters):
 
 def bitmap(data):
     return b"\x00\x00\x03" + bytes([len(data)]) + data
+
+
+def environment_page(*entries):
+    parameters = b"".join(code.to_bytes(2, "big") + bytes([0x40, len(data)]) + data for code, data in entries)
+    return b"\x4d\x01" + len(parameters).to_bytes(2, "big") + parameters
+
+
+def reading(current):
+    return bytes([0, current]) + bytes(6)
 
 
 class TapeAlertTests(unittest.TestCase):
@@ -42,6 +52,49 @@ class TapeAlertTests(unittest.TestCase):
              patch.object(probe.subprocess, "run"):
             with self.assertRaisesRegex(ValueError, "binding changed"):
                 probe.collect(Path("/dev/sg5"), "expected")
+
+    def test_environment_uses_sensor_codes_and_signed_temperature(self):
+        raw = environment_page((0x0100, reading(5)), (0x0010, reading(77)), (0x9000, b"extra"),
+                               (0x0000, reading(0xFB)), (0x0002, reading(0x80)))
+        self.assertEqual(probe.parse_environment(raw), {
+            "deck_temperature_c": -5,
+            "deck_relative_humidity_pct": 5,
+            "component_temperatures_c": {"0010h": 77, "0002h": None},
+        })
+        self.assertIsNone(probe.parse_environment(environment_page((0x0100, reading(0xFF))))["deck_relative_humidity_pct"])
+        self.assertIsNone(probe.parse_environment(environment_page((0x0010, reading(77))))["deck_temperature_c"])
+        self.assertEqual(probe.parse_environment(environment_page((0x0100, reading(0))))["deck_relative_humidity_pct"], 0)
+
+    def test_environment_rejects_wrong_response_and_reserved_humidity(self):
+        valid = environment_page((0x0100, reading(5)))
+        for bad in (valid[:-1], b"\x0d" + valid[1:], b"\x4d\x00" + valid[2:],
+                    environment_page((0x0100, b"\x00\x05")),
+                    environment_page((0x0100, reading(5)), (0x0100, reading(6))),
+                    environment_page((0x0100, reading(101)))):
+            with self.subTest(raw=bad.hex()), self.assertRaises(ValueError):
+                probe.parse_environment(bad)
+
+    def test_environment_is_opt_in_and_requires_the_same_identity_after_both_reads(self):
+        alert = SimpleNamespace(stdout=page(bitmap(bytes(8))))
+        environment = SimpleNamespace(stdout=environment_page((0x0100, reading(5))))
+        original = (Path("1:2:3:4"), 5, 6)
+        other = (Path("5:6:7:8"), 9, 10)
+        device = Path("/dev/sg5")
+        with patch.object(probe, "observe_drive", return_value=original), \
+             patch.object(probe.subprocess, "run", return_value=alert) as command:
+            self.assertNotIn("environment", probe.collect(device, "expected"))
+            command.assert_called_once()
+        with patch.object(probe, "observe_drive", return_value=original), \
+             patch.object(probe.subprocess, "run", side_effect=[alert, environment]) as command:
+            result = probe.collect(device, "expected", environment=True)
+            self.assertEqual(result["environment"]["deck_relative_humidity_pct"], 5)
+            self.assertEqual(command.call_count, 2)
+            self.assertIn("--readonly", command.call_args.args[0])
+            self.assertIn("--page=0x0d,0x01", command.call_args.args[0])
+        with patch.object(probe, "observe_drive", side_effect=[original, original, other]), \
+             patch.object(probe.subprocess, "run", side_effect=[alert, environment]):
+            with self.assertRaisesRegex(ValueError, "binding changed"):
+                probe.collect(device, "expected", environment=True)
 
 
 if __name__ == "__main__":

@@ -51,8 +51,11 @@ jq -n --slurpfile device device-inventory.json --slurpfile path_a volume-path-a.
 
 ```sh
 python3 tests/hardware/tapealert_response.py /dev/sgN naa.DRIVE_WWID
+python3 tests/hardware/tapealert_response.py /dev/sgN naa.DRIVE_WWID --environment
 python3 -m unittest -v tests.hardware.test_tapealert_response
 ```
+
+LTO‑9 的 `--environment` 在同一次采集中追加读取 `0Dh/01h`，分别报告 deck 温度、按参数编号区分的组件温度和 deck 相对湿度。每次只读命令后重新检查 SCSI 路径和 WWID。设备未报告的当前读数显示为 `null`，已知参数损坏、读页失败或路径改变时整次采集失败。环境采样用于健康诊断，正常派工仍使用独立的硬件准入与隔离证据。[IBM LTO 环境报告页及编码](https://www.ibm.com/support/pages/system/files/inline-files/%5BAPPROVED%5D%20LTO%20SCSI%20Reference%20GA32-0928-06.pdf#page=295)
 
 [IBM LTO TapeAlert Response 日志页](https://www.ibm.com/support/pages/system/files/inline-files/%5BAPPROVED%5D%20LTO%20SCSI%20Reference%20GA32-0928-06.pdf#page=318) · [IBM 告警码](https://www.ibm.com/docs/en/ts4300-tape-library?topic=flags-tapealert-supported-by-drive)
 

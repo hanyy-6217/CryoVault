@@ -13,25 +13,31 @@ import sys
 MAX_PAGE_BYTES = 4096
 
 
-def parse_response(raw):
-    if (not 4 <= len(raw) <= MAX_PAGE_BYTES or raw[0] & 0x7F != 0x12 or raw[1] != 0 or
+def parameters(raw, page, subpage=0):
+    expected_header = (page | (0x40 if subpage else 0), subpage)
+    if (not 4 <= len(raw) <= MAX_PAGE_BYTES or (raw[0] & 0x7F, raw[1]) != expected_header or
             int.from_bytes(raw[2:4], "big") != len(raw) - 4):
-        raise ValueError("invalid TapeAlert Response page or length")
-    bitmap = None
+        raise ValueError("invalid SCSI log page or length")
     position = 4
     while position < len(raw):
         if len(raw) - position < 4:
-            raise ValueError("truncated TapeAlert Response parameter header")
+            raise ValueError("truncated SCSI log parameter header")
         code = int.from_bytes(raw[position:position + 2], "big")
         length = raw[position + 3]
         end = position + 4 + length
         if end > len(raw):
-            raise ValueError("truncated TapeAlert Response parameter")
-        if code == 0:
-            if bitmap is not None or length != 8:
-                raise ValueError("duplicate or malformed TapeAlert bitmap")
-            bitmap = raw[position + 4:end]
+            raise ValueError("truncated SCSI log parameter")
+        yield code, raw[position + 4:end]
         position = end
+
+
+def parse_response(raw):
+    bitmap = None
+    for code, value in parameters(raw, 0x12):
+        if code == 0:
+            if bitmap is not None or len(value) != 8:
+                raise ValueError("duplicate or malformed TapeAlert bitmap")
+            bitmap = value
     if bitmap is None:
         raise ValueError("TapeAlert bitmap missing")
     return [
@@ -40,6 +46,29 @@ def parse_response(raw):
         for bit in range(8)
         if byte & (0x80 >> bit)
     ]
+
+
+def parse_environment(raw):
+    readings = {}
+    for code, value in parameters(raw, 0x0D, 0x01):
+        # 0000h is the deck sensor, 0001h–00FFh are component sensors,
+        # and 0100h is deck humidity. Other parameters may be vendor extensions.
+        if code > 0x0100:
+            continue
+        if len(value) != 8 or code in readings:
+            raise ValueError(f"duplicate or malformed environmental parameter {code:04X}h")
+        current = value[1]
+        if code == 0x0100:
+            if 100 < current < 0xFF:
+                raise ValueError("reserved relative humidity value")
+            readings[code] = None if current == 0xFF else current
+        else:
+            readings[code] = None if current == 0x80 else int.from_bytes(value[1:2], "big", signed=True)
+    return {
+        "deck_temperature_c": readings.get(0x0000),
+        "deck_relative_humidity_pct": readings.get(0x0100),
+        "component_temperatures_c": {f"{code:04X}h": value for code, value in readings.items() if 0 < code < 0x0100},
+    }
 
 
 def observe_scsi_device(device, expected_wwid, peripheral_type):
@@ -64,30 +93,39 @@ def observe_drive(device, expected_wwid):
     return observe_scsi_device(device, expected_wwid, 1)
 
 
-def collect(device, expected_wwid):
-    before = observe_drive(device, expected_wwid)
+def read_log_page(device, expected_wwid, binding, page):
     result = subprocess.run(
-        ["sg_logs", "--readonly", "--raw", "--page=0x12", f"--maxlen={MAX_PAGE_BYTES}", str(device)],
+        ["sg_logs", "--readonly", "--raw", f"--page={page}", f"--maxlen={MAX_PAGE_BYTES}", str(device)],
         capture_output=True, check=True, timeout=10,
     )
-    if observe_drive(device, expected_wwid) != before:
+    if observe_drive(device, expected_wwid) != binding:
         raise ValueError("drive binding changed during observation")
-    return {
-        "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    return result.stdout
+
+
+def collect(device, expected_wwid, *, environment=False):
+    binding = observe_drive(device, expected_wwid)
+    alerts = parse_response(read_log_page(device, expected_wwid, binding, "0x12"))
+    report = {
         "device": str(device),
         "wwid": expected_wwid,
-        "scsi_address": before[0].name,
-        "alert_codes": parse_response(result.stdout),
+        "scsi_address": binding[0].name,
+        "alert_codes": alerts,
     }
+    if environment:
+        report["environment"] = parse_environment(read_log_page(device, expected_wwid, binding, "0x0d,0x01"))
+    report["observed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("device", type=Path)
     parser.add_argument("expected_wwid")
+    parser.add_argument("--environment", action="store_true", help="also read the LTO Environmental Reporting page")
     args = parser.parse_args()
     try:
-        print(json.dumps(collect(args.device, args.expected_wwid), sort_keys=True))
+        print(json.dumps(collect(args.device, args.expected_wwid, environment=args.environment), sort_keys=True))
     except (OSError, ValueError, subprocess.SubprocessError) as err:
         print(f"TapeAlert observation unavailable: {err}", file=sys.stderr)
         return 1
