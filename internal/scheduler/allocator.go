@@ -86,6 +86,7 @@ type Claim struct {
 	planID       string
 	resources    []Resource
 	cleaningUses uint32
+	completedAt  uint64
 }
 
 func (c *Claim) RequestID() string { return c.requestID }
@@ -100,6 +101,8 @@ type Allocator struct {
 	active      map[string]*Claim
 	reobserve   map[Resource]*Claim
 	managedTape map[Resource]bool
+	observation uint64
+	applied     uint64
 }
 
 func New(policy Policy) (*Allocator, error) {
@@ -111,20 +114,37 @@ func New(policy Policy) (*Allocator, error) {
 		managedTape: make(map[Resource]bool)}, nil
 }
 
-// UpdateInventory accepts only newer complete snapshots. An unavailable
-// resource remains claimed until its owner confirms completion. A newer snapshot
-// advances the allocator revision. A completed switch remains blocked until a
-// snapshot includes consistent observations for its entire media group. The
-// caller must collect those observations after completion.
-func (a *Allocator) UpdateInventory(revision uint64, inventory map[Resource]ResourceState) bool {
+// InventoryObservation marks the beginning of one local inventory collection.
+// The collector must obtain it before reading any device in the snapshot.
+type InventoryObservation struct {
+	allocator *Allocator
+	sequence  uint64
+}
+
+func (a *Allocator) BeginInventoryObservation() InventoryObservation {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if revision <= a.revision {
+	if a.observation == ^uint64(0) {
+		return InventoryObservation{}
+	}
+	a.observation++
+	return InventoryObservation{allocator: a, sequence: a.observation}
+}
+
+// UpdateInventory accepts snapshots in both capture and inventory revision
+// order. A claimed resource stays claimed until completion. A completed
+// media operation also needs consistent evidence from a collection started
+// after that completion.
+func (a *Allocator) UpdateInventory(observation InventoryObservation, revision uint64, inventory map[Resource]ResourceState) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if observation.allocator != a || observation.sequence <= a.applied || revision <= a.revision {
 		return false
 	}
+	a.applied = observation.sequence
 	a.revision = revision
 	for resource, claim := range a.reobserve {
-		if resource.Kind == Drive && observedSwitch(resource, claim, inventory) {
+		if resource.Kind == Drive && observation.sequence > claim.completedAt && observedSwitch(resource, claim, inventory) {
 			for _, released := range claim.resources {
 				delete(a.reobserve, released)
 			}
@@ -324,6 +344,7 @@ func (a *Allocator) Complete(claim *Claim) bool {
 	if claim == nil || a.active[claim.requestID] != claim {
 		return false
 	}
+	claim.completedAt = a.observation
 	changedMedia := false
 	for _, resource := range claim.resources {
 		if resource.Kind == Changer {

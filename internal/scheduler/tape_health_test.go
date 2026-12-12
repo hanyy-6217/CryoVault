@@ -37,7 +37,7 @@ func TestCleaningRequiresStockEmptyDriveAndFreshReconciliation(t *testing.T) {
 	cleaner := resource(scheduler.Volume, "cleaner")
 	inventory[drive] = scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthCleanNow}
 	inventory[cleaner] = scheduler.ResourceState{Available: true, CleaningCartridge: true}
-	if !a.UpdateInventory(2, inventory) {
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) {
 		t.Fatal("install inventory")
 	}
 
@@ -55,12 +55,12 @@ func TestCleaningRequiresStockEmptyDriveAndFreshReconciliation(t *testing.T) {
 	}
 	inventory[cleaner] = scheduler.ResourceState{Available: true, CleaningCartridge: true, CleaningUsesRemaining: 1}
 	inventory[drive] = scheduler.ResourceState{Available: true, ResidentVolume: "v1", TapeHealth: scheduler.TapeHealthCleanNow}
-	a.UpdateInventory(3, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 3, inventory)
 	if try(3, clean) != nil {
 		t.Fatal("cleaning attempted to evict resident data")
 	}
 	inventory[drive] = scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthCleanNow}
-	a.UpdateInventory(4, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 4, inventory)
 	claim := try(4, clean)
 	if claim == nil || try(4, clean) != nil {
 		t.Fatal("cleaner was not reserved exclusively")
@@ -73,18 +73,18 @@ func TestCleaningRequiresStockEmptyDriveAndFreshReconciliation(t *testing.T) {
 	}
 
 	inventory[drive] = scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthReady}
-	a.UpdateInventory(5, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 5, inventory)
 	if try(5, ordinary) != nil {
 		t.Fatal("unchanged cleaning balance released claimed resources")
 	}
 	inventory[cleaner] = scheduler.ResourceState{Available: true, CleaningCartridge: true}
 	inventory[drive] = scheduler.ResourceState{Available: true, ResidentVolume: "cleaner", TapeHealth: scheduler.TapeHealthReady}
-	a.UpdateInventory(6, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 6, inventory)
 	if try(6, ordinary) != nil || try(6, clean) != nil {
 		t.Fatal("loaded cleaner released claimed resources")
 	}
 	inventory[drive] = scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthReady}
-	a.UpdateInventory(7, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 7, inventory)
 	if try(7, ordinary) == nil {
 		t.Fatal("verified empty drive with retired cleaner should accept work")
 	}
@@ -94,7 +94,7 @@ func TestPeriodicCleaningUsesFairnessAndNeverAdmitsCartridgeAsData(t *testing.T)
 	a, inventory := rig(t)
 	inventory[resource(scheduler.Drive, "d1")] = scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthCleanSoon}
 	inventory[resource(scheduler.Volume, "cleaner")] = scheduler.ResourceState{Available: true, CleaningCartridge: true, CleaningUsesRemaining: 4}
-	a.UpdateInventory(2, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory)
 	choice := plan("maintenance", "d1", "cleaner", "c1")
 	choice.InventoryRevision = 2
 	if a.Dispatch(base, []scheduler.Request{request("data", scheduler.Archive, base, choice)}) != nil {
@@ -116,18 +116,18 @@ func TestManagedTapeCannotLoseHealthGuardAcrossIncompleteSnapshots(t *testing.T)
 	a, inventory := rig(t)
 	drive := resource(scheduler.Drive, "d1")
 	inventory[drive] = scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthCleanNow}
-	a.UpdateInventory(2, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory)
 	delete(inventory, drive)
-	a.UpdateInventory(3, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 3, inventory)
 	inventory[drive] = scheduler.ResourceState{Available: true}
-	a.UpdateInventory(4, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 4, inventory)
 	choice := plan("mount-plan", "d1", "v3", "c1")
 	choice.InventoryRevision = 4
 	if a.Dispatch(base, []scheduler.Request{request("mount", scheduler.Archive, base, choice)}) != nil {
 		t.Fatal("missing health observation bypassed existing guard")
 	}
 	inventory[drive] = scheduler.ResourceState{Available: true, TapeHealth: scheduler.TapeHealthReady}
-	a.UpdateInventory(5, inventory)
+	a.UpdateInventory(a.BeginInventoryObservation(), 5, inventory)
 	choice.InventoryRevision = 5
 	if a.Dispatch(base, []scheduler.Request{request("mount", scheduler.Archive, base, choice)}) == nil {
 		t.Fatal("known healthy drive remained isolated")

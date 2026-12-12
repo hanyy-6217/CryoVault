@@ -1,6 +1,7 @@
 package scheduler_test
 
 import (
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -36,7 +37,7 @@ func rig(t *testing.T) (*scheduler.Allocator, map[scheduler.Resource]scheduler.R
 		resource(scheduler.Buffer, "b1"):  available,
 		resource(scheduler.Buffer, "b2"):  available,
 	}
-	if !a.UpdateInventory(1, inventory) {
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 1, inventory) {
 		t.Fatal("failed to initialize inventory")
 	}
 	return a, inventory
@@ -85,7 +86,7 @@ func TestTwoDriveFourVolumeClaimsExcludeChangerButPermitResidentRecall(t *testin
 	}
 	inventory[resource(scheduler.Drive, "d1")] = scheduler.ResourceState{Available: true,
 		ResidentVolume: "v3", ResidentSince: base}
-	if !a.UpdateInventory(2, inventory) || a.UpdateInventory(1, inventory) {
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) || a.UpdateInventory(a.BeginInventoryObservation(), 1, inventory) {
 		t.Fatal("inventory revision monotonicity failed")
 	}
 	if a.Dispatch(base, []scheduler.Request{mount4}) != nil {
@@ -113,7 +114,7 @@ func TestAgingAndResidenceLimitGiveOldEligibleWorkItsTurn(t *testing.T) {
 		t.Fatal("elapsed residence bound did not return selection to FIFO")
 	}
 	a.Complete(expired)
-	if !a.UpdateInventory(2, inventory) {
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) {
 		t.Fatal("could not refresh inventory")
 	}
 
@@ -196,7 +197,7 @@ func TestConflictingResidencyAndMissingResourcesStayIneligible(t *testing.T) {
 	}
 	inventory[resource(scheduler.Drive, "d1")] = scheduler.ResourceState{}
 	safety.Plans[0].InventoryRevision = 2
-	if !a.UpdateInventory(2, inventory) || a.Dispatch(base, []scheduler.Request{safety}) != nil {
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) || a.Dispatch(base, []scheduler.Request{safety}) != nil {
 		t.Fatal("unavailable drive or its outstanding claim bypassed new inventory")
 	}
 }
@@ -205,7 +206,7 @@ func TestVolumeSwitchRetainsOutgoingClaimUntilCompletionAndObservation(t *testin
 	a, inventory := rig(t)
 	inventory[resource(scheduler.Changer, "c2")] = scheduler.ResourceState{Available: true}
 	inventory[resource(scheduler.Drive, "d3")] = scheduler.ResourceState{Available: true}
-	if !a.UpdateInventory(2, inventory) {
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) {
 		t.Fatal("could not install second changer")
 	}
 	mount := request("mount", scheduler.Archive, base, switchPlan("v3-d1", "d1", "v3", "v1", "c1"))
@@ -218,7 +219,7 @@ func TestVolumeSwitchRetainsOutgoingClaimUntilCompletionAndObservation(t *testin
 	// An observation during the switch can see the drive already unloaded.
 	// The running task still owns the outgoing volume until completion.
 	inventory[resource(scheduler.Drive, "d1")] = scheduler.ResourceState{Available: true}
-	if !a.UpdateInventory(3, inventory) {
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 3, inventory) {
 		t.Fatal("could not update inventory during the switch")
 	}
 	recall := request("recall", scheduler.Recall, base, plan("v1-d3", "d3", "v1", "c2"))
@@ -226,16 +227,41 @@ func TestVolumeSwitchRetainsOutgoingClaimUntilCompletionAndObservation(t *testin
 	if a.Dispatch(base, []scheduler.Request{recall}) != nil {
 		t.Fatal("outgoing volume was dispatched through the second changer during the switch")
 	}
+	delayed := a.BeginInventoryObservation()
+	outOfOrder := a.BeginInventoryObservation()
+	transient := maps.Clone(inventory)
 	if !a.Complete(claim) || a.Dispatch(base, []scheduler.Request{recall}) != nil {
 		t.Fatal("completion must keep the outgoing volume blocked until post-completion observation")
+	}
+	// The poll saw an empty drive while the switch was still in flight.
+	// Delivering that poll after completion must not release the group.
+	if !a.UpdateInventory(delayed, 4, transient) {
+		t.Fatal("delayed observation could not advance the inventory for independent work")
+	}
+	recall.Plans[0].InventoryRevision = 4
+	if a.Dispatch(base, []scheduler.Request{recall}) != nil {
+		t.Fatal("late inventory delivery released the outgoing volume")
+	}
+	unrelated := request("unrelated", scheduler.Recall, base, plan("v2-d2", "d2", "v2", ""))
+	unrelated.Plans[0].InventoryRevision = 4
+	if other := a.Dispatch(base, []scheduler.Request{unrelated}); other == nil || !a.Complete(other) {
+		t.Fatal("delayed observation blocked independent resident work")
 	}
 	inventory[resource(scheduler.Drive, "d1")] = scheduler.ResourceState{
 		Available: true, ResidentVolume: "v3", ResidentSince: base,
 	}
-	if !a.UpdateInventory(4, inventory) {
+	foreign, _ := rig(t)
+	if a.UpdateInventory(foreign.BeginInventoryObservation(), 5, inventory) {
+		t.Fatal("another allocator supplied a valid observation")
+	}
+	fresh := a.BeginInventoryObservation()
+	if !a.UpdateInventory(fresh, 5, inventory) {
 		t.Fatal("could not observe final residency")
 	}
-	recall.Plans[0].InventoryRevision = 4
+	if a.UpdateInventory(outOfOrder, 6, transient) || a.UpdateInventory(fresh, 6, transient) {
+		t.Fatal("obsolete or reused capture replaced newer residency")
+	}
+	recall.Plans[0].InventoryRevision = 5
 	if got := a.Dispatch(base, []scheduler.Request{recall}); got == nil || got.RequestID() != "recall" {
 		t.Fatal("the outgoing volume remained blocked after completion and observation")
 	}
@@ -253,13 +279,13 @@ func TestVolumeSwitchRequiresSafeOutgoingVolume(t *testing.T) {
 	mount := request("mount", scheduler.Archive, base, switchPlan("v3-d1", "d1", "v3", "v1", "c1"))
 	mount.Plans[0].InventoryRevision = 2
 	inventory[resource(scheduler.Volume, "v1")] = scheduler.ResourceState{}
-	if !a.UpdateInventory(2, inventory) || a.Dispatch(base, []scheduler.Request{mount}) != nil {
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) || a.Dispatch(base, []scheduler.Request{mount}) != nil {
 		t.Fatal("switch can displace an unavailable volume")
 	}
 	inventory[resource(scheduler.Volume, "v1")] = scheduler.ResourceState{Available: true}
 	inventory[resource(scheduler.Drive, "d2")] = scheduler.ResourceState{Available: true, ResidentVolume: "v1"}
 	mount.Plans[0].InventoryRevision = 3
-	if !a.UpdateInventory(3, inventory) || a.Dispatch(base, []scheduler.Request{mount}) != nil {
+	if !a.UpdateInventory(a.BeginInventoryObservation(), 3, inventory) || a.Dispatch(base, []scheduler.Request{mount}) != nil {
 		t.Fatal("switch can displace a volume with contradictory residency")
 	}
 }
@@ -288,7 +314,7 @@ func TestIncompleteSwitchObservationKeepsEntireGroupBlocked(t *testing.T) {
 			a, inventory := rig(t)
 			inventory[resource(scheduler.Changer, "c2")] = scheduler.ResourceState{Available: true}
 			inventory[resource(scheduler.Drive, "d3")] = scheduler.ResourceState{Available: true}
-			if !a.UpdateInventory(2, inventory) {
+			if !a.UpdateInventory(a.BeginInventoryObservation(), 2, inventory) {
 				t.Fatal("could not install alternate drive and changer")
 			}
 			mount := request("mount", scheduler.Archive, base, switchPlan("v3-d1", "d1", "v3", "v1", "c1"))
@@ -303,7 +329,7 @@ func TestIncompleteSwitchObservationKeepsEntireGroupBlocked(t *testing.T) {
 			}
 			observed[drive] = scheduler.ResourceState{Available: true, ResidentVolume: "v3"}
 			tc.downgrade(observed)
-			if !a.UpdateInventory(3, observed) {
+			if !a.UpdateInventory(a.BeginInventoryObservation(), 3, observed) {
 				t.Fatal("incomplete observation prevented inventory advance for other work")
 			}
 			outgoingRecall := request("outgoing-recall", scheduler.Recall, base, plan("v1-d3", "d3", "v1", "c2"))
@@ -324,7 +350,7 @@ func TestIncompleteSwitchObservationKeepsEntireGroupBlocked(t *testing.T) {
 			// This snapshot independently confirms the original drive is empty
 			// and both affected volumes are available. It clears the whole group.
 			inventory[drive] = scheduler.ResourceState{Available: true}
-			if !a.UpdateInventory(4, inventory) {
+			if !a.UpdateInventory(a.BeginInventoryObservation(), 4, inventory) {
 				t.Fatal("could not install conclusive observation")
 			}
 			outgoingRecall.Plans[0].InventoryRevision = 4
