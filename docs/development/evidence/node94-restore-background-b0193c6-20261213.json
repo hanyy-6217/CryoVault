@@ -1,0 +1,104 @@
+{
+  "acceptance": [
+    "CV-010",
+    "AT-014",
+    "AT-021",
+    "AT-054"
+  ],
+  "environment": "node94, isolated FoundationDB 7.4.8, signed loopback gateway, native local durable budget and directory-backed media",
+  "source_commit": "b0193c6e333927053f54464538eb51c762909873",
+  "source_sha256": {
+    "tests/poc_s3/s3_flow.py": "e7b8ab18a6d13cb8ca1dddce8f490bb3685ce64dcdec77220129d86755065f54",
+    "tests/poc_s3/restore_pressure.py": "a6608d23c1eb81be75eb143dd2714373b5ea5a650b41418a33d09dcd7fae85b2",
+    "tests/poc_s3/restore_admission_native.py": "14bea1e567acb7c571677193fe511e69db82e3c6f124ce1f021e395c37778479",
+    "tests/poc_s3/restore_budget_recovery.py": "ffe7468b7f5f27b3573ba462c100c9c9293d3f95f5331cb8eb2977835fccaa68"
+  },
+  "bridge_sha256": "916eda699246ed0e054701d232c50b7dbb1145aebe3a3d437a7b1e4f3eacf215",
+  "run_directory": "/var/tmp/cv-restore-background.BBn1Te5Z",
+  "started_at_utc": "2026-12-12T19:59:27Z",
+  "finished_at_utc": "2026-12-12T20:00:35Z",
+  "commands": [
+    "python3.11 -u -m tests.poc_s3.restore_budget_recovery /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb ./bridge --background",
+    "python3.11 -u -m tests.poc_s3.restore_pressure /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb ./bridge",
+    "python3.11 -u -m tests.poc_s3.restore_admission_native /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb"
+  ],
+  "background_successful_rounds": 5,
+  "exit_codes": {
+    "background": 0,
+    "pressure": 0,
+    "native": 0
+  },
+  "rows_before_valid_job": 17,
+  "scan_page_limit": 16,
+  "competing_gateway_count": 2,
+  "new_restore_requests_after_restart": 0,
+  "case_results": [
+    {
+      "background": true,
+      "budget_owner_signal": "SIGKILL",
+      "child_exit_code": 71,
+      "damaged": false,
+      "exit_at": "admitted",
+      "foreign_receipt": false,
+      "media_reads_on_restart": 1,
+      "recall_charge": 22,
+      "recovery_charge": 20,
+      "result": "READY"
+    },
+    {
+      "background": true,
+      "budget_owner_signal": "SIGKILL",
+      "child_exit_code": 72,
+      "damaged": false,
+      "exit_at": "staged",
+      "foreign_receipt": false,
+      "media_reads_on_restart": 0,
+      "recall_charge": 22,
+      "recovery_charge": 20,
+      "result": "READY"
+    },
+    {
+      "background": true,
+      "budget_owner_signal": "SIGKILL",
+      "child_exit_code": 72,
+      "damaged": true,
+      "exit_at": "staged",
+      "foreign_receipt": false,
+      "media_reads_on_restart": 0,
+      "recall_charge": 22,
+      "recovery_charge": 20,
+      "result": "FAILED"
+    },
+    {
+      "background": true,
+      "budget_owner_signal": "SIGKILL",
+      "child_exit_code": 71,
+      "damaged": false,
+      "exit_at": "admitted",
+      "foreign_receipt": true,
+      "media_reads_on_restart": 1,
+      "recall_charge": 44,
+      "recovery_charge": 20,
+      "result": "READY"
+    }
+  ],
+  "native_fdb_1021": {
+    "attempts": 120,
+    "committed": 17,
+    "pending": 11
+  },
+  "log_sha256": {
+    "background-1.log": "81dd0a488c663d9453539eb6c0d80f198c8e579cdbca42cb1ee22d74cbd4a75a",
+    "background-2.log": "81dd0a488c663d9453539eb6c0d80f198c8e579cdbca42cb1ee22d74cbd4a75a",
+    "background-3.log": "81dd0a488c663d9453539eb6c0d80f198c8e579cdbca42cb1ee22d74cbd4a75a",
+    "background-4.log": "81dd0a488c663d9453539eb6c0d80f198c8e579cdbca42cb1ee22d74cbd4a75a",
+    "background-5.log": "81dd0a488c663d9453539eb6c0d80f198c8e579cdbca42cb1ee22d74cbd4a75a",
+    "pressure.log": "e308585a9b856519ad18a0fbbb8f9ffd6868b86ba90206b9187f898ddab52fb0",
+    "native.log": "8f15aaf7f5e9bdd48be175d08ae42afb013975382e03a3d8efec224c16b91eb0"
+  },
+  "baseline": {
+    "source_commit": "f42efc8cbcc89967ab58fd6bfa71fdcb1bb1f1f3",
+    "run_directory": "/var/tmp/cv-restore-background-baseline.2zH3tHo6",
+    "outcome": "original process exit 71; five signed HEAD requests still reported ongoing; GET rejected; zero dispatch"
+  }
+}
