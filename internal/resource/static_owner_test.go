@@ -246,3 +246,32 @@ func TestManualNoPRHandoffRejectsProofThatExpiresDuringVerification(t *testing.T
 		t.Fatalf("proof expired before all trusted replies and still succeeded: %v", err)
 	}
 }
+
+func TestManualNoPRHandoffKeepsComparedOwnerWhileReadingProofs(t *testing.T) {
+	current, request, observed := staticFixture()
+	expected := current
+	expected.Owner.Initiators = slices.Clone(current.Owner.Initiators)
+	intent, err := resource.StaticHandoffIntent(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readers := verifiedEvidence()
+	read := readers.ManualApproval.Read
+	readers.ManualApproval.Read = func(ctx context.Context, intent operation.Intent) (resource.HandoffProof, error) {
+		current.Owner.Initiators[0] = "1000000000000003"
+		return read(ctx, intent)
+	}
+
+	plan, err := resource.PlanStaticHandoff(t.Context(), current, request, observed, readers,
+		func() time.Time { return proofTime })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Intent != intent || !reflect.DeepEqual(plan.Previous, expected) {
+		t.Fatalf("handoff compared against an owner outside the proof intent: %+v", plan.Previous)
+	}
+	if reflect.DeepEqual(plan.Previous, current) || plan.Next.State != resource.StaticFencing {
+		t.Fatalf("changed owner must fail the authoritative comparison: %+v", plan)
+	}
+}

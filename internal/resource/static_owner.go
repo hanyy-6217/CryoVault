@@ -237,6 +237,8 @@ func PlanStaticHandoff(ctx context.Context, current StaticBinding, request Manua
 	if err != nil {
 		return StaticHandoffPlan{}, err
 	}
+	// Preserve the exact binding compared below while the evidence readers run.
+	current.Owner.Initiators = slices.Clone(current.Owner.Initiators)
 	if err := validateStaticClaim(current, request.From, StaticFencing); err != nil {
 		return StaticHandoffPlan{}, err
 	}
@@ -257,7 +259,6 @@ func PlanStaticHandoff(ctx context.Context, current StaticBinding, request Manua
 	if err != nil {
 		return StaticHandoffPlan{}, err
 	}
-	current.Owner.Initiators = slices.Clone(current.Owner.Initiators)
 	next := current
 	next.Owner = request.To
 	next.OwnerEpoch++
