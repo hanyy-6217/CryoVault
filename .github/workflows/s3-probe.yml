@@ -99,6 +99,7 @@ jobs:
           python -u -m tests.poc4.lifecycle_probe "$dir"
           python -u -m tests.poc4.fdb_probe "$dir" --races-only
           python -u -m tests.poc4.concurrent_publication_probe "$dir"
+          python -u -m tests.poc4.chunk_budget_probe "$dir"
           python -u -m tests.poc4.signed_overwrite_probe "$dir"
           python -u -m tests.poc4.paged_gc_probe "$dir"
       - name: Version deletion and disaster recovery proofs
