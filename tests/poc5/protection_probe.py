@@ -90,13 +90,16 @@ class Protection(Probe):
 
     def prepare_copy(self, copy):
         tr = self.transaction()
+        return tr if self.install_copy(tr, copy) else None
+
+    def install_copy(self, tr, copy):
         fields = copy.fields()
         position = self.key("copy", copy.slot)
         existing = tr[position].value
         if existing:
             previous = tuples.unpack(existing)
             if previous[:-1] == fields:
-                return None  # A duplicate must not revive an unhealthy slot.
+                return False  # A duplicate must not revive an unhealthy slot.
             if previous[1] >= copy.epoch:
                 raise Rejected("stale or changed copy identity")
         if tr[copy.proof].value != DIGEST or tr[copy.seal_key()].value != tuples.pack(fields):
@@ -106,7 +109,7 @@ class Protection(Probe):
             raise Rejected("physical media generation already bound to another slot")
         tr[position] = tuples.pack(fields + (HEALTHY,))
         self.evaluate(tr)
-        return tr
+        return True
 
     def prepare_health(self, copy, status):
         tr = self.transaction()
