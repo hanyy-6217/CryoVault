@@ -13,7 +13,9 @@ if(BUILD_TESTING)
   add_executable(cryovault-manifest-test cpp/manifest_test.cc)
   target_link_libraries(cryovault-manifest-test PRIVATE cryovault-manifest)
   add_test(NAME manifest-golden-and-damage
-           COMMAND cryovault-manifest-test "${CMAKE_CURRENT_SOURCE_DIR}/testdata/v1-page.json")
+           COMMAND cryovault-manifest-test "${CMAKE_CURRENT_SOURCE_DIR}/testdata/v1-page.json"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/testdata/v1-page-next.json"
+                   "${CMAKE_CURRENT_SOURCE_DIR}/testdata/v1-wire-cases.tsv")
   add_test(NAME inspect-candidate-manifest
            COMMAND cryovault-manifest-inspect "${CMAKE_CURRENT_SOURCE_DIR}/testdata/v1-page.json")
   set_tests_properties(inspect-candidate-manifest PROPERTIES

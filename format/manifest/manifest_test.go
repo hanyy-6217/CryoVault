@@ -1,8 +1,11 @@
 package manifest_test
 
 import (
+	"bufio"
 	"bytes"
+	"encoding/hex"
 	"os"
+	"strings"
 	"testing"
 
 	"cryovault/format/manifest"
@@ -58,6 +61,72 @@ func TestDecodeAcceptsCanonicalPaddedObjectKey(t *testing.T) {
 	}
 	if !bytes.Equal(page.Members[0].ObjectKey, []byte("a")) {
 		t.Fatalf("unexpected key bytes %x", page.Members[0].ObjectKey)
+	}
+}
+
+func TestSharedWireCompatibility(t *testing.T) {
+	raw := goldenPage(t)
+	table, err := os.Open("testdata/v1-wire-cases.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer table.Close()
+	scanner := bufio.NewScanner(table)
+	var count int
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) != 4 || !bytes.Contains(raw, []byte(fields[2])) {
+			t.Fatalf("invalid shared wire vector %q", line)
+		}
+		count++
+		t.Run(fields[0], func(t *testing.T) {
+			input := bytes.Replace(raw, []byte(fields[2]), []byte(fields[3]), 1)
+			page, err := manifest.Decode(bytes.NewReader(input))
+			if fields[1] == "reject" {
+				if err == nil {
+					t.Fatal("shared malformed input was accepted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if key := hex.EncodeToString(page.Members[0].ObjectKey); key != fields[1] {
+				t.Fatalf("decoded key %q does not match %q", key, fields[1])
+			}
+			if encoded, err := manifest.Encode(page); err != nil || !bytes.Equal(encoded, input) {
+				t.Fatalf("canonical round trip changed a shared accepted vector: %v", err)
+			}
+		})
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if count == 0 {
+		t.Fatal("no shared wire vectors")
+	}
+}
+
+func TestDecodeRejectsEveryTruncatedGoldenPrefix(t *testing.T) {
+	for _, name := range []string{"v1-page.json", "v1-page-next.json"} {
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := manifest.Decode(bytes.NewReader(data)); err != nil {
+				t.Fatalf("full fixture failed: %v", err)
+			}
+			for end := range len(data) {
+				if _, err := manifest.Decode(bytes.NewReader(data[:end])); err == nil {
+					t.Fatalf("accepted %d-byte prefix of %d", end, len(data))
+				}
+			}
+		})
 	}
 }
 

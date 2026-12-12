@@ -1,6 +1,7 @@
 #include "manifest.h"
 
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -71,10 +72,58 @@ void CheckGolden(const std::string& raw) {
           "second golden member differs");
 }
 
-void CheckDamage(const std::string& raw) {
+std::string Hex(std::string_view bytes) {
+    std::string result;
+    constexpr std::string_view digits = "0123456789abcdef";
+    for (const unsigned char byte : bytes) {
+        result.push_back(digits[byte >> 4]);
+        result.push_back(digits[byte & 15]);
+    }
+    return result;
+}
+
+void CheckSharedWireCases(const std::string& raw, const char* table) {
+    std::ifstream input(table, std::ios::binary);
+    Check(static_cast<bool>(input), "could not open shared wire vectors");
+    std::size_t count = 0;
+    for (std::string line; std::getline(input, line);) {
+        if (line.empty() || line.front() == '#') {
+            continue;
+        }
+        std::array<std::string_view, 4> fields;
+        std::string_view rest(line);
+        for (std::size_t i = 0; i < fields.size() - 1; ++i) {
+            const auto tab = rest.find('\t');
+            Check(tab != std::string_view::npos, "incomplete shared wire vector");
+            fields[i] = rest.substr(0, tab);
+            rest.remove_prefix(tab + 1);
+        }
+        Check(rest.find('\t') == std::string_view::npos, "too many shared vector fields");
+        fields.back() = rest;
+        auto vector = Substitute(raw, fields[2], fields[3]);
+        ++count;
+        if (fields[1] == "reject") {
+            Reject(std::move(vector), fields[0]);
+        } else {
+            try {
+                std::istringstream candidate(std::move(vector));
+                Check(Hex(Decode(candidate).members.at(0).object_key) == fields[1], "decoded object key differs");
+            } catch (const std::exception& error) {
+                throw std::runtime_error(std::string(fields[0]) + ": " + error.what());
+            }
+        }
+    }
+    Check(input.eof() && !input.bad(), "error reading shared wire vectors");
+    Check(count != 0, "no shared wire vectors");
+}
+
+void CheckTruncation(const std::string& raw) {
     for (std::size_t length = 0; length < raw.size(); ++length) {
         Reject(raw.substr(0, length), "truncated input");
     }
+}
+
+void CheckDamage(const std::string& raw) {
     Reject(raw + " ", "trailing whitespace");
     Reject(raw + raw, "multiple pages");
     Reject(Substitute(raw, R"("version":1)", R"("version":2)"), "future version");
@@ -103,16 +152,26 @@ void CheckDamage(const std::string& raw) {
     RejectStream(oversized, "oversized page", "encoded size limit");
 }
 
+std::string ReadFixture(const char* path) {
+    std::ifstream input(path, std::ios::binary);
+    Check(static_cast<bool>(input), "could not open the shared golden fixture");
+    return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     try {
-        Check(argc == 2, "expected the shared golden fixture path");
-        std::ifstream fixture(argv[1], std::ios::binary);
-        Check(static_cast<bool>(fixture), "could not open the shared golden fixture");
-        const std::string raw((std::istreambuf_iterator<char>(fixture)), std::istreambuf_iterator<char>());
+        Check(argc == 4, "expected two shared golden pages and wire vector paths");
+        const auto raw = ReadFixture(argv[1]);
+        const auto continuation = ReadFixture(argv[2]);
         CheckGolden(raw);
+        std::istringstream next(continuation);
+        Check(Decode(next).members.at(0).object_key == "/continued\xff", "continuation key differs");
         CheckDamage(raw);
+        CheckTruncation(raw);
+        CheckTruncation(continuation);
+        CheckSharedWireCases(raw, argv[3]);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

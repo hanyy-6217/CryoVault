@@ -1,0 +1,28 @@
+# case	expected first object key in hex or reject	find	replace
+original canonical	2f6c656166ff	"version":1	"version":1
+older version	reject	"version":1	"version":0
+future version	reject	"version":1	"version":2
+version is a decimal	reject	"version":1	"version":1.0
+version is an exponent	reject	"version":1	"version":1e0
+version is a string	reject	"version":1	"version":"1"
+unknown feature flag	reject	"version":1	"version":1,"feature_flags":1
+escaped field spelling	reject	"version":1	"\u0076ersion":1
+case-folded field spelling	reject	"version":1	"Version":1
+duplicate member field	reject	"copy_slot":1	"copy_slot":1,"copy_slot":1
+null zero-valued chunk	reject	"chunk_index":0	"chunk_index":null
+negative zero chunk	reject	"chunk_index":0	"chunk_index":-0
+leading zero page	reject	"page_number":9	"page_number":09
+maximum uint32 page	2f6c656166ff	"page_number":9	"page_number":4294967295
+overflowing uint32 page	reject	"page_number":9	"page_number":4294967296
+maximum offset empty extent	2f6c656166ff	"offset":1048579	"offset":18446744073709551615
+maximum offset nonempty extent	reject	"offset":1048576	"offset":18446744073709551615
+overflowing uint64 extent	reject	"offset":1048579	"offset":18446744073709551616
+byte-array key must be Base64	reject	"object_key":"L2xlYWb/"	"object_key":[47,108,101,97,102,255]
+escaped Base64 slash	reject	L2xlYWb/	L2xlYWb\/
+escaped newline inside Base64	reject	L2xlYWb/	L2xl\nYWb/
+wrong Base64 alphabet	reject	L2xlYWb/	L2xlYWb_
+binary key with null and ff	0001ff	L2xlYWb/	AAH/
+binary key with one pad	00ff	L2xlYWb/	AP8=
+binary key with two pads	00	L2xlYWb/	AA==
+one pad with nonzero unused bits	reject	L2xlYWb/	AP9=
+two pads with nonzero unused bits	reject	L2xlYWb/	AB==
