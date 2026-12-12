@@ -1,0 +1,43 @@
+{
+  "acceptance": [
+    "CV-013",
+    "AT-016",
+    "AT-020"
+  ],
+  "environment": "node94, Go allocator and simulated inventory only",
+  "source_commit": "ba90eddcea12361ca2bbffa7660b20075017a5e1",
+  "source_sha256": {
+    "internal/scheduler/allocator.go": "b03a16ab02196b82bd623c186f0c48c8f658d8f273aee4e56af67c1f9bbf1cfd",
+    "internal/scheduler/allocator_test.go": "b29017c2d9c320acc3bc9352a0ed30e4b180ae54885fa46e54d3ee1e1a1acdb9"
+  },
+  "build": {
+    "go_version": "go1.24.6 linux/amd64",
+    "command": "go test -race -c -o scheduler.test ./internal/scheduler",
+    "binary_sha256": "52376086bd40711880cbfaf711a9d037dcd5cb463a80990d338ac5086109b7d2"
+  },
+  "run_directory": "/var/tmp/cv-switch-residency.6LsNJ0Cp",
+  "started_at_utc": "2026-12-12T20:19:55Z",
+  "finished_at_utc": "2026-12-12T20:19:57Z",
+  "node_test_command": "./scheduler.test -test.v -test.count=60",
+  "scheduler_log_sha256": "8344ccf8a1d85ef03a8acf1b96749c98c6e58b09f08bf2799e8234a1855de7e7",
+  "passed_top_level_tests": 900,
+  "passed_subtests": 1440,
+  "rounds": 60,
+  "baseline": {
+    "source_commit": "6ed6f1fb556b59af95dcc40c739ef743a0dbf391",
+    "run_directory": "/var/tmp/cv-switch-residency-baseline.yZj9dWyr",
+    "log_sha256": "aabee032d74e7e318dfa557ac112b951f5b91771bb0da3f1cc4093051c28425f",
+    "failures": [
+      "allocator_test.go:368: omitted drive released outgoing-recall",
+      "allocator_test.go:348: inconclusive observation released outgoing-recall",
+      "allocator_test.go:348: inconclusive observation released reuse-changer",
+      "allocator_test.go:415: post-completion snapshot omitted the drive that reported the outgoing volume"
+    ]
+  },
+  "development": {
+    "race_rounds": 40,
+    "go_test_race_all_exit_code": 0,
+    "go_vet_all_exit_code": 0
+  },
+  "physical_operations_executed": false
+}
