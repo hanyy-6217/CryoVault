@@ -26,5 +26,15 @@
     "superseded_permit_after_signer_update": true,
     "historical_receipt_visible_after_new_stop": true,
     "historical_receipt_denied_for_mirror_reopening": true
+  },
+  "expiry_retest": {
+    "source_commit": "481859115955e92c1bc55db64da6e5c8d6941b4c",
+    "started_at_utc": "2026-12-12T23:46:09Z",
+    "finished_at_utc": "2026-12-12T23:46:15Z",
+    "binary_sha256": "7ab1511a4920908715e1ab4706c03650cf8ece7d397d1038e473a59961cfc433",
+    "log_sha256": "197389f73f2d0ec5d1952cf2d10c7bb2c3135f3ffeab46797b6b0b99e8dca205",
+    "exit_code": 0,
+    "status": "expired",
+    "apply_rejected": true
   }
 }
