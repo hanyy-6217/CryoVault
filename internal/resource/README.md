@@ -32,3 +32,5 @@ The tests cover sysfs VPD parsing, complete multipath groups, missing evidence, 
 ```sh
 go test -race -count=20 ./internal/resource -run 'Test(NoPRStaticAssignment|ManualNoPRHandoff)'
 ```
+
+原生并发检查由 S3 workflow 的基础设施套件启动独立 FDB，运行带 `foundationdb` 构建标签的 `TestManualNoPRHandoffFDBRejectsStaleBinding`。它在准备比较更新后变更旧 FC 清单，核对 FDB `1020`、旧计划重试拒绝、新计划写入及目标命令入口仍关闭。此处使用测试夹具提供的证据来源及持久状态键。实际 FC 隔离、生产权威证据接入与设备命令准入继续按 HAL-LLD 验收。

@@ -1,0 +1,27 @@
+{
+  "acceptance": [
+    "C05",
+    "CR4-006",
+    "AT-054"
+  ],
+  "source_commit": "4b1c0527c52a951eba6f1251cad904f0adca6880",
+  "environment": "node94, disposable FoundationDB 7.4.8 + etcd loopback services, Go resource and safety suites built with the race detector",
+  "run_directory": "/var/tmp/cv-handoff-cas-native.pEDLM84Q",
+  "started_at_utc": "2026-12-12T21:52:08Z",
+  "finished_at_utc": "2026-12-12T21:52:16Z",
+  "command": "python3.11 -u -m tests.poc_safety.run_go_mirror \"$release\" \"$etcd\" ./mirror.test --additional-test ./resource.test",
+  "sha256": {
+    "resource.test": "c886acdac0ac75f8c196daec09539a2a4917de9349e6f20a7a1e93e558a0ad27",
+    "mirror.test": "b29c0256677103ce02d4e91380c93ea0e73e09673a18e8c283254ca58a30f8d3",
+    "native.log": "d5431690a4ff72169834ce44c06d73c57524ff15b46884c0892f0c3d1e0e2ab8"
+  },
+  "exit_code": 0,
+  "result": {
+    "stale_transaction": 1020,
+    "retry_with_old_plan_rejected": true,
+    "reverified_plan_persisted": true,
+    "persisted_owner_epoch": 13,
+    "persisted_mode": "FENCING",
+    "target_command_admission_denied": true
+  }
+}
