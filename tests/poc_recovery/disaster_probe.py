@@ -16,6 +16,10 @@ CHECKPOINT = 10
 END = 18
 
 
+class ReplayRejected(Exception):
+    pass
+
+
 def source_batch(probe, predecessor, seq, operation, identifier, payload):
     event = Event(seq, operation, identifier, digest(payload))
     tr = probe.transaction()
@@ -58,18 +62,61 @@ def apply_change(fixture, tr, event, payload):
         raise ValueError(f"unsupported recovery event {event.operation}")
 
 
+def replay_identity(event, previous):
+    return tuples.pack((event.sequence, previous, event.operation, event.version, event.page_digest))
+
+
+def confirm_events(fixture, events, end):
+    """Record a prefix already authenticated by confirmed_prefix."""
+    tr = fixture.transaction()
+    marker = fixture.key("confirmed")
+    last = tuples.unpack(tr[marker].value or tuples.pack((CHECKPOINT,)))[0]
+    previous = CHECKPOINT
+    known_boundary = last == CHECKPOINT
+    for event in events:
+        expected = replay_identity(event, previous)
+        key = fixture.key("confirmed-event", event.sequence)
+        if event.sequence <= previous or (event.sequence <= last and tr[key].value != expected):
+            raise ReplayRejected("changed confirmed event or non-monotonic sequence")
+        if event.sequence > last:
+            tr[key] = expected
+        elif event.sequence == last:
+            known_boundary = True
+        previous = event.sequence
+    if previous != end or not known_boundary:
+        raise ReplayRejected("invalid confirmed prefix boundary")
+    tr[marker] = tuples.pack((end,))
+    commit(tr)
+
+
+def outcome(fixture, tr, event, previous):
+    expected = replay_identity(event, previous)
+    applied = tr[fixture.key("applied", event.sequence)].value
+    cursor = tuples.unpack(tr[fixture.key("cursor")].value)[0]
+    confirmed = tuples.unpack(tr[fixture.key("confirmed")].value or tuples.pack((CHECKPOINT,)))[0]
+    if (event.sequence > confirmed or
+            tr[fixture.key("confirmed-event", event.sequence)].value != expected):
+        raise ReplayRejected("event was not confirmed for this recovery run")
+    if applied is not None:
+        if applied != expected or cursor < event.sequence:
+            raise ReplayRejected("inconsistent durable replay receipt")
+        return True
+    if cursor != previous or event.sequence <= previous:
+        raise ReplayRejected("event does not follow the persisted replay cursor")
+    return False
+
+
 def prepare_apply(fixture, event, previous, pages):
     tr = fixture.transaction()
-    applied = fixture.key("applied", event.sequence)
-    if tr[applied].value == event.page_digest.encode():
+    if outcome(fixture, tr, event, previous):
         return None
-    if tr[applied].value is not None:
-        raise AssertionError("event identity reused with different data")
-    assert tuples.unpack(tr[fixture.key("cursor")].value) == (previous,)
-    payload = pages[event.page_digest]
-    assert digest(payload) == event.page_digest
+    if tr[fixture.key("mode")].value != READONLY:
+        raise ReplayRejected("replay attempted outside readonly recovery")
+    payload = pages.get(event.page_digest)
+    if payload is None or digest(payload) != event.page_digest:
+        raise ReplayRejected("event page is unavailable or corrupt")
     apply_change(fixture, tr, event, payload)
-    tr[applied] = event.page_digest.encode()
+    tr[fixture.key("applied", event.sequence)] = replay_identity(event, previous)
     tr[fixture.key("cursor")] = tuples.pack((event.sequence,))
     return tr
 
@@ -143,7 +190,7 @@ def exercise(source_db, restored_db):
     incomplete = {key: body for key, body in pages.items() if key != result_page}
     end, events = confirmed_prefix(CHECKPOINT, batches, incomplete)
     assert end == 15
-    restored_db[restored.key("confirmed")] = tuples.pack((end,))
+    confirm_events(restored, events, end)
     previous = CHECKPOINT
     for event in events:
         if event.operation == "retire":
@@ -164,11 +211,14 @@ def exercise(source_db, restored_db):
 
     last, confirmed = confirmed_prefix(CHECKPOINT, batches, pages)
     assert last == END and len(confirmed) == len(batches)
-    restored_db[restored.key("confirmed")] = tuples.pack((last,))
+    confirm_events(restored, confirmed, last)
+    predecessors = {batch.end: batch.predecessor for batch in batches}
     for event in confirmed:
+        predecessor = predecessors[event.sequence]
         if event.sequence <= previous:
-            assert prepare_apply(restored, event, previous, pages) is None
+            assert prepare_apply(restored, event, predecessor, pages) is None
             continue
+        assert predecessor == previous
         commit(prepare_apply(restored, event, previous, pages))
         previous = event.sequence
 
