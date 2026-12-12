@@ -10,6 +10,7 @@ on:
       - 'tests/poc_recovery/**'
       - 'tests/poc_versions/**'
       - 'tests/poc5/**'
+      - 'tests/poc_dataplane/**'
       - '.github/workflows/s3-probe.yml'
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - 'tests/poc_recovery/**'
       - 'tests/poc_versions/**'
       - 'tests/poc5/**'
+      - 'tests/poc_dataplane/**'
       - '.github/workflows/s3-probe.yml'
 
 permissions:
@@ -56,6 +58,7 @@ jobs:
           export LD_LIBRARY_PATH="$dir"
           python -u -m tests.poc_s3.acceptance "$dir"
           python -u -m tests.poc_s3.faults "$dir"
+          python -u -m tests.poc_s3.multipart "$dir"
       - name: CR4-001 publication and lifecycle faults
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
@@ -73,3 +76,5 @@ jobs:
           python -u -m tests.poc_recovery.fdb_watermark_probe "$dir"
           python -u -m tests.poc_recovery.disaster_probe "$dir"
           python -u -m tests.poc5.replica_probe "$dir"
+      - name: Bounded replica data plane
+        run: python -m unittest -v tests.poc_dataplane.test_stream

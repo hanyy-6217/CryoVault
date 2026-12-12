@@ -65,13 +65,23 @@ class Multipart(Flow):
         tr.commit().wait()
         return digest
 
-    def complete(self, name, upload, selected, before_commit=lambda: None):
+    def complete(self, name, upload, selected, before_commit=lambda: None, after_commit=lambda: None):
         if not selected or len(selected) > MAX_PARTS:
             raise S3Error(400, "InvalidPart")
         order = [number for number, _ in selected]
         if any(left >= right for left, right in zip(order, order[1:])):
             raise S3Error(400, "InvalidPartOrder")
         tr = self.transaction()
+        completion = self.key("complete-receipt", upload)
+        fingerprint = sha256(encoded(selected))
+        if tr[self.key("upload", name, upload)].value == b"COMPLETED":
+            confirmed = tr[completion].value
+            if confirmed is None:
+                raise S3Error(503, "ServiceUnavailable")
+            previous, digest = tuples.unpack(confirmed)
+            if previous != fingerprint:
+                raise S3Error(409, "OperationAborted")
+            return digest
         session = self.open_upload(tr, name, upload)
         if tr[self.key("object", name)].value is not None:
             raise S3Error(409, "OperationAborted")
@@ -99,8 +109,10 @@ class Multipart(Flow):
         tr[self.key("object", name)] = encoded(obj)
         tr[self.key("archive", object_id)] = encoded({"state": "PENDING"})
         tr[session] = b"COMPLETED"
+        tr[completion] = tuples.pack((fingerprint, digest))
         before_commit()
         tr.commit().wait()
+        after_commit()
         return digest
 
     def abort(self, name, upload):
@@ -229,15 +241,27 @@ def exercise(db, root):
         def crash():
             raise InterruptedError("before authoritative completion")
 
+        selected = [(1, etag(front)), (2, etag(back))]
         try:
-            flow.complete(request["Key"], upload, [(1, etag(front)), (2, etag(back))], crash)
+            flow.complete(request["Key"], upload, selected, before_commit=crash)
         except InterruptedError:
             pass
         else:
             raise AssertionError("completion fault was not reached")
         expect_error("NoSuchKey", lambda: s3.get_object(**request))
         assert s3.list_objects_v2(Bucket=BUCKET, Prefix="test/")["KeyCount"] == 1
-        s3.complete_multipart_upload(**request, UploadId=upload, MultipartUpload={"Parts": parts})
+        try:
+            flow.complete(request["Key"], upload, selected, after_commit=crash)
+        except InterruptedError:
+            pass
+        else:
+            raise AssertionError("lost completion response was not injected")
+        expected_tag = s3.head_object(**request)["ETag"]
+        complete = s3.complete_multipart_upload(**request, UploadId=upload, MultipartUpload={"Parts": parts})
+        assert complete["ETag"] == expected_tag
+        expect_error("NoSuchUpload", lambda: s3.abort_multipart_upload(**request, UploadId=upload))
+        expect_error("OperationAborted", lambda: s3.complete_multipart_upload(
+            **request, UploadId=upload, MultipartUpload={"Parts": parts[:1]}))
         with s3.get_object(**request)["Body"] as stream:
             assert stream.read() == front + back
         page = s3.list_objects_v2(Bucket=BUCKET, Prefix="test/", MaxKeys=1)
@@ -258,8 +282,24 @@ def exercise(db, root):
         s3.abort_multipart_upload(**other, UploadId=unfinished)
         expect_error("NoSuchUpload", lambda: s3.upload_part(**other, UploadId=unfinished, PartNumber=1, Body=b"late"))
         expect_error("NoSuchKey", lambda: s3.get_object(**other))
+        competing = s3.create_multipart_upload(**other)["UploadId"]
+        s3.upload_part(**other, UploadId=competing, PartNumber=1, Body=b"last")
+        try:
+            flow.complete(other["Key"], competing, [(1, etag(b"last"))],
+                          before_commit=lambda: s3.abort_multipart_upload(**other, UploadId=competing))
+        except fdb.FDBError as error:
+            assert error.code == 1020
+        else:
+            raise AssertionError("racing abort must conflict")
+        expect_error("NoSuchKey", lambda: s3.get_object(**other))
+
+        oversized = s3.create_multipart_upload(**other)["UploadId"]
+        s3.upload_part(**other, UploadId=oversized, PartNumber=1, Body=bytes(MAX_DATA))
+        expect_error("EntityTooLarge", lambda: s3.upload_part(
+            **other, UploadId=oversized, PartNumber=2, Body=b"over limit"))
+        s3.abort_multipart_upload(**other, UploadId=oversized)
     print("Signed LIST and multipart: pagination, invalid parts, interrupted completion, "
-          "verified publication, abort and late-part denial passed")
+          "lost commit reply, racing abort, over-quota and late-part denial passed")
 
 
 def main():
