@@ -4,6 +4,7 @@ package workerclient_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -477,10 +478,71 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 	siteGateway(t, ctx, &http.Client{Timeout: time.Second}, endpoint, "/v3/kv/put", map[string][]byte{
 		"key": []byte("/cryovault/safety/" + cluster + "/recovery-signers"), "value": registry,
 	}, &published)
-	if _, err := control.AuthorizeRegisteredRecovery(ctx, request, [2]safety.SignedRecoveryVote{votes[0], votes[0]}, mirror); err == nil {
+	recoveryCLI := os.Getenv("CRYOVAULT_TEST_RECOVERY_CLI")
+	run := func(action string, proof [2]safety.SignedRecoveryVote, output any) error {
+		args := []string{"safety", action, "--endpoint", endpoint, "--cluster", cluster,
+			"--fdb-cluster-file", os.Getenv("CRYOVAULT_TEST_FDB_CLUSTER")}
+		command := exec.CommandContext(ctx, recoveryCLI, args...)
+		if action == "reconcile-recovery" {
+			command.Args = append(command.Args, "--recovery-id", request.ID)
+		} else {
+			data, err := json.Marshal(struct {
+				Request safety.RecoveryRequest
+				Votes   [2]safety.SignedRecoveryVote
+			}{request, proof})
+			if err != nil {
+				return err
+			}
+			command.Stdin = bytes.NewReader(data)
+		}
+		out, err := command.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%s: %w: %s", action, err, out)
+		}
+		return json.Unmarshal(out, output)
+	}
+	authorize := func(proof [2]safety.SignedRecoveryVote) error {
+		if recoveryCLI == "" {
+			_, err := control.AuthorizeRegisteredRecovery(ctx, request, proof, mirror)
+			return err
+		}
+		var permit safety.RecoveryPermit
+		if err := run("authorize-recovery", proof, &permit); err != nil {
+			return err
+		}
+		if permit.Request != request {
+			return fmt.Errorf("operator CLI returned a different recovery permit")
+		}
+		return nil
+	}
+	apply := func() (safety.RecoveryResult, error) {
+		if recoveryCLI == "" {
+			return control.ApplyRegisteredRecovery(ctx, request, votes, mirror)
+		}
+		var result safety.RecoveryResult
+		err := run("apply-recovery", votes, &result)
+		return result, err
+	}
+	reconcile := func() (safety.State, error) {
+		if recoveryCLI == "" {
+			return mirror.ReconcileRecovery(ctx, control, request.ID)
+		}
+		var state safety.State
+		err := run("reconcile-recovery", votes, &state)
+		return state, err
+	}
+	if recoveryCLI != "" {
+		if _, err := apply(); err == nil {
+			t.Fatal("operator CLI applied a missing recovery permit")
+		}
+		if _, err := reconcile(); err == nil {
+			t.Fatal("operator CLI reopened the mirror without a recovery receipt")
+		}
+	}
+	if err := authorize([2]safety.SignedRecoveryVote{votes[0], votes[0]}); err == nil {
 		t.Fatal("one principal issued a dual approval")
 	}
-	if _, err := control.AuthorizeRegisteredRecovery(ctx, request, votes, mirror); err != nil {
+	if err := authorize(votes); err != nil {
 		t.Fatalf("authorize simulated recovery: %v", err)
 	}
 	inspect := func(wanted string, state safety.State) {
@@ -498,11 +560,12 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 		}
 	}
 	inspect("pending", halted)
-	if _, err := mirror.ReconcileRecovery(ctx, control, request.ID); err == nil {
+	if _, err := reconcile(); err == nil {
 		t.Fatal("a pending permit was sufficient to recover the FDB mirror")
 	}
-	result, err := control.ApplyRegisteredRecovery(ctx, request, votes, mirror)
-	if err != nil || result.State.Mode != safety.Running || result.State.Fence.Epoch != halted.Fence.Epoch+1 {
+	result, err := apply()
+	if err != nil || result.Request != request || result.State.Mode != safety.Running ||
+		result.State.Fence.Epoch != halted.Fence.Epoch+1 {
 		t.Fatalf("commit authorized recovery: %+v, %v", result, err)
 	}
 	inspect("committed", result.State)
@@ -515,9 +578,15 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 		t.Fatalf("generic state mirror accepted RUNNING: %v", err)
 	}
 	for range 2 {
-		if got, err := mirror.ReconcileRecovery(ctx, control, request.ID); err != nil || got != result.State {
+		if got, err := reconcile(); err != nil || got != result.State {
 			t.Fatalf("publish and replay verified recovery: %+v, %v", got, err)
 		}
+	}
+	if recoveryCLI != "" {
+		if replay, err := apply(); err != nil || replay != result {
+			t.Fatalf("operator CLI did not replay the committed recovery after mirror convergence: %+v, %v", replay, err)
+		}
+		t.Log("FDB-enabled operator CLI authorized, applied and reconciled the dual-signed recovery")
 	}
 	if err := oldWorker.Invoke(ctx, control, mirror, fresh, 12*time.Millisecond); err == nil {
 		t.Fatal("an old worker session executed at the recovered epoch")

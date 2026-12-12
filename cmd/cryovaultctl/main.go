@@ -28,6 +28,9 @@ const usage = `Usage:
   cryovaultctl safety status --endpoint URL --cluster ID [--stop-id ID | --recovery-id ID] [--format json|prometheus] [TLS options]
   cryovaultctl safety drain --endpoint URL --cluster ID --id ID --actor NAME --reason TEXT --incarnation ID --epoch N [TLS options]
   cryovaultctl safety halt --endpoint URL --cluster ID --id ID --actor NAME --reason TEXT --incarnation ID --epoch N [TLS options]
+  cryovaultctl safety authorize-recovery --endpoint URL --cluster ID --fdb-cluster-file PATH [TLS options] < signed.json
+  cryovaultctl safety apply-recovery --endpoint URL --cluster ID --fdb-cluster-file PATH [TLS options] < signed.json
+  cryovaultctl safety reconcile-recovery --endpoint URL --cluster ID --fdb-cluster-file PATH --recovery-id ID [TLS options]
   TLS options: --token-file PATH --ca PATH --cert PATH --key PATH`
 
 func main() {
@@ -69,6 +72,12 @@ func main() {
 		}
 	case len(args) >= 2 && args[0] == "safety" && args[1] == "halt":
 		result, err = safetyHalt(args[2:])
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+	case len(args) >= 2 && args[0] == "safety" &&
+		(args[1] == "authorize-recovery" || args[1] == "apply-recovery" || args[1] == "reconcile-recovery"):
+		result, err = safetyRecovery(args[2:], args[1], os.Stdin)
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
