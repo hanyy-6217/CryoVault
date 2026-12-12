@@ -1,0 +1,35 @@
+{
+  "acceptance": [
+    "CV-014",
+    "v1.1 section 8"
+  ],
+  "source_commit": "bcffbf64c2f480fc6a9b6c5be74720107a6e9303",
+  "source_sha256": "7b92abd31a9e02d1eb127ac0c53c07f88c76aeabec4125bc73cdd2374e760445",
+  "test": "signed list-object-versions-full-page",
+  "fdb_version": "7.4.8",
+  "version_rows": 1044,
+  "delete_markers": 108,
+  "groups": 1,
+  "page_entries": [
+    1000,
+    45
+  ],
+  "results": {
+    "development": {
+      "first_page_ms": 600.15,
+      "second_page_ms": 54.86,
+      "log_sha256": "ff9e2654d35ea3d72b2e8206085a038bac68643ccf17bb3fafb28f8fc5551b93",
+      "run_directory": "/var/tmp/cv-list-versions-full-local.qdNV4sWx",
+      "exit_code": 0
+    },
+    "node94": {
+      "first_page_ms": 680.89,
+      "second_page_ms": 38.88,
+      "log_sha256": "d7b3fb2cfdda8d1b6e9d82fb55994bcb1378bdd6fec9252ab9c95543",
+      "run_directory": "/var/tmp/cv-list-versions-full.mXELUQwQ",
+      "exit_code": 0,
+      "started_at_utc": "2026-12-12T22:00:38Z",
+      "finished_at_utc": "2026-12-12T22:01:14Z"
+    }
+  }
+}
