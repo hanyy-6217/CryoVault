@@ -131,3 +131,4 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           LD_LIBRARY_PATH="$dir" python -u -m tests.poc_recovery.backup_restore_probe "$dir" "$dir/client-sdk"
+          LD_LIBRARY_PATH="$dir" python -u -m tests.poc_recovery.backup_replay_probe "$dir" "$dir/client-sdk"
