@@ -1,0 +1,39 @@
+{
+  "node": "node94",
+  "scope": "read-only LOG SENSE",
+  "source_sha256": "1dd0d4d930dfc75a3be4c9ed0ed7af7412da7a0fb73db7379e8a98af13744ab7",
+  "readings": [
+    {
+      "alert_codes": [
+        "23h"
+      ],
+      "device": "/dev/sg5",
+      "environment": {
+        "component_temperatures_c": {
+          "0010h": 78
+        },
+        "deck_relative_humidity_pct": 5,
+        "deck_temperature_c": 37
+      },
+      "observed_at": "2026-12-12T23:44:54+00:00",
+      "scsi_address": "3:0:2:0",
+      "wwid": "naa.5000e111eb4a80f1"
+    },
+    {
+      "alert_codes": [
+        "23h"
+      ],
+      "device": "/dev/sg9",
+      "environment": {
+        "component_temperatures_c": {
+          "0010h": 78
+        },
+        "deck_relative_humidity_pct": 5,
+        "deck_temperature_c": 37
+      },
+      "observed_at": "2026-12-12T23:44:55+00:00",
+      "scsi_address": "3:0:3:0",
+      "wwid": "naa.5000e111eb4a80f1"
+    }
+  ]
+}
