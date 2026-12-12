@@ -72,3 +72,9 @@
 - **AT‑041～043 镜像与确认子场景。** node94 独立 FDB 与 etcd 实测 FDB 进程暂停、旧镜像写入冲突、旧会话拒绝、证明不齐时维持停止中，以及全部模拟确认后才提交 HALTED。复现命令为 `python3.11 -u -m tests.poc_safety.stop_mirror_probe /path/to/fdb /path/to/etcd`，按 POC‑4 方式加载 FDB Python 与原生库。Worker 和设备证据仍待集成验收。
 - **AT‑004 子场景。** PostgreSQL 17.12 原生与 Patroni 4.1.5 / etcd 3.6.17 严格同步试验通过。实际备库停止时客户端等待，恢复后稳定 ID 重试在主备均只产生一个凭证及事件。Patroni 试验验证多个 HA 周期持续等待。复现见 [控制面探针](../../tests/poc_control/README.md)。
 - **AT‑014 子场景。** node94 上的 AWS SDK 签名 GET/HEAD 测试覆盖 ETag 与日期条件、两组条件优先级、Range 与 304/412 先后、冷态拒读、召回后内容和到期。使用真实 FDB 和模拟介质，复现命令为 `python3.11 -u -m tests.poc_s3.acceptance /path/to/fdb --bytes 8388608`。
+
+### 原生镜像、集群切换与设备身份增量
+
+- **AT‑040～043 子场景。** node94 的原生 Go FDB 镜像与 etcd 真实适配器通过三轮；过时镜像拒绝，陈旧 FDB 事务实际冲突。全 roster 的停止证据齐备后，保持同一 epoch 提交 HALTED 并同步 FDB。除数据库确认外，设备证据使用模拟输入。[复现命令](../../internal/safety/fdbmirror/README.md)
+- **AT‑004/021/022 子场景。** 隔离容器的真实 Patroni 提升接管、两次 etcd 仲裁变化、已确认数据不丢与旧主写入拒绝通过。约 20.70 秒观察到备库提升，约 8.56 秒观察到仲裁丢失后的拒写。这里的时间是隔离采样，三物理节点及生产 RTO 未验收。[复现与边界](../../tests/poc_control/README.md)
+- **AT‑001 子场景。** node94 LTO‑9 的 st2/st3 与机械手 sg6/sg10 分别读到一致的序列号和 WWID。只读比较命令按当前基准匹配，人工缩减基准后报告新路径。物理链路更换与重启场景待验收。[复现命令](../../internal/resource/README.md)

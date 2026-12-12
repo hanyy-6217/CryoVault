@@ -32,12 +32,24 @@ func TestMirrorTuple(t *testing.T) {
 		}
 	}
 	for _, raw := range [][]byte{
-		nil, {0xff}, tuple.Tuple{"a", nil, "RUNNING"}.Pack(),
+		nil, {0xff}, {0x02}, {0x15}, tuple.Tuple{"a", nil, "RUNNING"}.Pack(),
 		tuple.Tuple{"a", -1, "RUNNING"}.Pack(), tuple.Tuple{"a", 0, "UNKNOWN"}.Pack(),
 	} {
 		if _, err := decode(raw); err == nil {
 			t.Fatalf("accepted malformed mirror %x", raw)
 		}
+	}
+	golden := encode(safety.State{Fence: safety.Fence{Incarnation: "golden", Epoch: 88}, Mode: safety.Halted})
+	for end := 0; end < len(golden); end++ {
+		if _, err := decode(golden[:end]); err == nil {
+			t.Fatalf("accepted a tuple truncated at byte %d", end)
+		}
+	}
+}
+
+func TestMirrorRequiresDatabaseHandle(t *testing.T) {
+	if _, err := New(fdb.Database{}, "valid-identity"); err == nil {
+		t.Fatal("constructed mirror without a native database handle")
 	}
 }
 
@@ -113,8 +125,13 @@ func TestRealSafetyMirror(t *testing.T) {
 		t.Fatal(err)
 	}
 	olderWriter.Set(mirror.key, encode(drain.State))
-	halt, err := control.ApplyStop(ctx, safety.StopCommand{ID: "request-halt", Actor: "test",
-		Reason: "verify escalation", Fence: drain.State.Fence, Target: safety.HaltImmediate})
+	command := safety.StopCommand{ID: "request-halt", Actor: "test",
+		Reason: "verify escalation", Fence: drain.State.Fence, Target: safety.HaltImmediate}
+	roster := []safety.WorkerIdentity{
+		{Node: "node-a", Worker: "tape", Session: "session-a"},
+		{Node: "node-b", Worker: "tape", Session: "session-b"},
+	}
+	halt, err := control.ApplyScopedHalt(ctx, command, roster)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,13 +153,26 @@ func TestRealSafetyMirror(t *testing.T) {
 		t.Fatalf("accepted foreign incarnation: %v", err)
 	}
 
-	// HALTED produced by the scoped confirmation protocol retains the same fence.
-	halted := halt.State
-	halted.Mode = safety.Halted
-	if got, err := mirror.ReconcileStop(ctx, fixedAuthority(halted)); err != nil || got != halted {
+	for i, worker := range roster {
+		if err := control.AcknowledgeStop(ctx, command.ID, safety.Confirmation{
+			Worker: worker, Fence: halt.State.Fence, QueueDrained: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if state, err := control.FinalizeHalt(ctx, command.ID, halt.State.Fence); err == nil || state.Mode == safety.Halted {
+				t.Fatalf("finalized without the second worker: %+v, %v", state, err)
+			}
+		}
+	}
+	halted, err := control.FinalizeHalt(ctx, command.ID, halt.State.Fence)
+	if err != nil || halted.Mode != safety.Halted || halted.Fence != halt.State.Fence {
+		t.Fatalf("real etcd finalization: %+v, %v", halted, err)
+	}
+	if got, err := mirror.ReconcileStop(ctx, control); err != nil || got != halted {
 		t.Fatalf("mirror final stop without epoch change: %+v, %v", got, err)
 	}
-	if _, err := mirror.ReconcileStop(ctx, control); !errors.Is(err, safety.ErrConflict) {
+	if _, err := mirror.ReconcileStop(ctx, fixedAuthority(halt.State)); !errors.Is(err, safety.ErrConflict) {
 		t.Fatalf("accepted same-epoch regression to HALT_IMMEDIATE: %v", err)
 	}
 	dead, release := context.WithCancel(ctx)

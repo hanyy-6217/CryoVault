@@ -12,6 +12,9 @@ on:
       - 'tests/poc5/**'
       - 'tests/poc_dataplane/**'
       - 'tests/poc_safety/**'
+      - 'internal/safety/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/scripts/test-etcd.sh'
       - '.github/workflows/s3-probe.yml'
   pull_request:
@@ -24,6 +27,9 @@ on:
       - 'tests/poc5/**'
       - 'tests/poc_dataplane/**'
       - 'tests/poc_safety/**'
+      - 'internal/safety/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/scripts/test-etcd.sh'
       - '.github/workflows/s3-probe.yml'
 
@@ -38,6 +44,10 @@ jobs:
       FDB_VERSION: '7.4.8'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
@@ -86,4 +96,13 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           etcd_binary=$(bash .github/scripts/test-etcd.sh)
-          LD_LIBRARY_PATH="$dir" python -u -m tests.poc_safety.stop_mirror_probe "$dir" "$etcd_binary"
+          export LD_LIBRARY_PATH="$dir"
+          python -u -m tests.poc_safety.stop_mirror_probe "$dir" "$etcd_binary"
+          sdk="foundationdb-clients_${FDB_VERSION}-1_amd64.deb"
+          url="https://github.com/apple/foundationdb/releases/download/$FDB_VERSION/$sdk"
+          curl -fLsS --retry 2 "$url" -o "$dir/$sdk"
+          curl -fLsS --retry 2 "$url.sha256" -o "$dir/$sdk.sha256"
+          (cd "$dir" && sha256sum -c "$sdk.sha256" && dpkg-deb -x "$sdk" client-sdk)
+          CGO_CFLAGS="-I$dir/client-sdk/usr/include" CGO_LDFLAGS="-L$dir" \
+            go test -race -tags foundationdb -c -o "$dir/mirror.test" ./internal/safety/fdbmirror
+          python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/mirror.test"

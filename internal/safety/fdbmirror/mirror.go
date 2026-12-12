@@ -25,6 +25,7 @@ const (
 var clusterID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
 // Mirror is the FoundationDB safety_admission record for one configured cluster.
+// The caller keeps the FDB database open for the mirror's lifetime.
 // A separate installation or recovery authority initializes the record and any
 // return to RUNNING. ReconcileStop only mirrors restrictive states.
 type Mirror struct {
@@ -33,6 +34,9 @@ type Mirror struct {
 }
 
 func New(db fdb.Database, cluster string) (*Mirror, error) {
+	if db == (fdb.Database{}) {
+		return nil, fmt.Errorf("missing FDB database handle")
+	}
 	if !clusterID.MatchString(cluster) {
 		return nil, fmt.Errorf("invalid safety mirror cluster identity")
 	}
@@ -50,10 +54,10 @@ func (m *Mirror) ReadSafety(ctx context.Context) (safety.State, error) {
 	}
 	defer done()
 	state, err := m.read(tr)
-	if err != nil {
-		return safety.State{}, unavailable(err)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return safety.State{}, unavailable(ctxErr)
 	}
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		return safety.State{}, unavailable(err)
 	}
 	return state, nil
@@ -63,6 +67,9 @@ func (m *Mirror) ReadSafety(ctx context.Context) (safety.State, error) {
 // FDB mirror writes conflict, and a stale authority observation cannot regress a
 // newer mirror. Command admission independently re-reads live authority.
 func (m *Mirror) ReconcileStop(ctx context.Context, authority safety.Reader) (safety.State, error) {
+	if authority == nil {
+		return safety.State{}, safety.ErrUnavailable
+	}
 	ctx, cancel := context.WithTimeout(ctx, transactionTimeout)
 	defer cancel()
 	observed, err := authority.ReadSafety(ctx)
@@ -96,10 +103,10 @@ func (m *Mirror) commitStop(ctx context.Context, next safety.State) error {
 	}
 	defer done()
 	current, err := m.read(tr)
-	if err != nil {
-		return err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
 	}
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		return err
 	}
 	if current == next {
@@ -109,7 +116,13 @@ func (m *Mirror) commitStop(ctx context.Context, next safety.State) error {
 		return safety.ErrConflict
 	}
 	tr.Set(m.key, encode(next))
-	return tr.Commit().Get()
+	if err := tr.Commit().Get(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("safety mirror commit outcome needs reconciliation: %w: %w", ctxErr, err)
+		}
+		return err
+	}
+	return nil
 }
 
 func (m *Mirror) transaction(ctx context.Context) (fdb.Transaction, func(), error) {
@@ -178,7 +191,7 @@ func decode(raw []byte) (safety.State, error) {
 	if len(raw) == 0 || len(raw) > maxStateBytes {
 		return safety.State{}, errors.New("missing or oversized safety_admission record")
 	}
-	parts, err := tuple.Unpack(raw)
+	parts, err := unpack(raw)
 	if err != nil || len(parts) != 3 {
 		return safety.State{}, errors.New("invalid safety_admission tuple")
 	}
@@ -201,6 +214,16 @@ func decode(raw []byte) (safety.State, error) {
 		return safety.State{}, errors.New("invalid safety_admission identity or mode")
 	}
 	return state, nil
+}
+
+func unpack(raw []byte) (parts tuple.Tuple, err error) {
+	// The 7.4.8 binding can panic on a truncated string or integer operand.
+	defer func() {
+		if recover() != nil {
+			parts, err = nil, errors.New("invalid safety_admission tuple payload")
+		}
+	}()
+	return tuple.Unpack(raw)
 }
 
 func unavailable(err error) error {

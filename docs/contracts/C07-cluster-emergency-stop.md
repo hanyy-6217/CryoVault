@@ -13,6 +13,6 @@
 | --- | --- |
 | EtcdStops.ApplyStop 与 ReadSafety | 使用线性化 etcd v3 事务，状态缺失或有租约时拒绝。提交结果未知时以同一 ID 重查或重试。 |
 | safety.Check | 先读镜像，再读权威状态。不可达、epoch 不一致和期限过期返回不同拒绝结果。 |
-| safety.CompleteHalt | 校验 roster 与确认身份。真实 ACK 持久化、命令排空和物理隔离由接入层执行。 |
+| EtcdStops.ApplyScopedHalt、AcknowledgeStop 与 FinalizeHalt | 冻结当前停止 roster，按节点、Worker 和会话持久化 ACK，以同一 Stop Epoch 比较更新 HALTED。命令排空和物理隔离证据由实际设备接入层核验。 |
 
-测试覆盖真实 etcd 丢应答、重启、并发 Stop CAS 和真实 FDB 的镜像、冲突及停机拒绝。隔离探针以模拟 Worker 证据验证持久 ACK 和全 roster 确认。生产 FDB 镜像与 Worker 接线、设备隔离和恢复授权按 [验收台账](../development/ACCEPTANCE.md) 继续。[etcd v3 HTTP 接口](https://etcd.io/docs/v3.6/dev-guide/api_grpc_gateway/)
+原生 [Go FDB 镜像](../../internal/safety/fdbmirror/README.md) 只允许更严格的停止状态，禁止用旧 epoch、旧 incarnation 或 RUNNING 观察放宽准入。测试覆盖真实 etcd 丢应答、重启、并发 Stop CAS 和真实 FDB 的镜像、冲突及停机拒绝。隔离联调以模拟 Worker 证据验证持久 ACK 和全 roster 确认。实际 Worker 接线、设备隔离和恢复授权按 [验收台账](../development/ACCEPTANCE.md) 继续。[etcd v3 HTTP 接口](https://etcd.io/docs/v3.6/dev-guide/api_grpc_gateway/)

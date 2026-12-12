@@ -14,7 +14,7 @@ import (
 	"cryovault/internal/workerclient"
 )
 
-const usage = "Usage: cryovaultctl drive list | cryovaultctl inventory [--tape-socket PATH --changer-socket PATH] | cryovaultctl topology reconcile < topology.json"
+const usage = "Usage: cryovaultctl drive list | cryovaultctl inventory [--tape-socket PATH --changer-socket PATH] | cryovaultctl topology reconcile < topology.json | cryovaultctl device compare < binding.json"
 
 func main() {
 	args := os.Args[1:]
@@ -29,6 +29,8 @@ func main() {
 		result, err = resource.DiscoverTapeDrives("/sys")
 	case len(args) == 2 && args[0] == "topology" && args[1] == "reconcile":
 		result, err = reconcileTopology(os.Stdin)
+	case len(args) == 2 && args[0] == "device" && args[1] == "compare":
+		result, err = compareDevice(os.Stdin, resource.DiscoverInventory)
 	case len(args) >= 1 && args[0] == "inventory":
 		result, err = inventory(args[1:])
 		if errors.Is(err, flag.ErrHelp) {
@@ -69,18 +71,39 @@ func inventory(args []string) (resource.Inventory, error) {
 }
 
 func reconcileTopology(reader io.Reader) ([]resource.TopologyChange, error) {
+	input, err := readEvidence[resource.TopologyInput](reader, "topology")
+	if err != nil {
+		return nil, err
+	}
+	return resource.ReconcileTopology(input)
+}
+
+func compareDevice(reader io.Reader, discover func(string) (resource.Inventory, error)) (resource.BindingReport, error) {
+	binding, err := readEvidence[resource.DeviceBinding](reader, "binding")
+	if err != nil {
+		return resource.BindingReport{}, err
+	}
+	observed, err := discover("/sys")
+	if err != nil {
+		return resource.BindingReport{}, err
+	}
+	return resource.CompareDeviceBinding(binding, observed)
+}
+
+func readEvidence[T any](reader io.Reader, kind string) (T, error) {
+	var empty T
 	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
-	var input *resource.TopologyInput
+	var input *T
 	if err := decoder.Decode(&input); err != nil {
-		return nil, fmt.Errorf("read topology: %w", err)
+		return empty, fmt.Errorf("read %s: %w", kind, err)
 	}
 	if input == nil {
-		return nil, fmt.Errorf("expected an object containing topology evidence")
+		return empty, fmt.Errorf("expected an object containing %s evidence", kind)
 	}
 	var trailing json.RawMessage
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		return nil, fmt.Errorf("expected a single topology document")
+		return empty, fmt.Errorf("expected a single %s document", kind)
 	}
-	return resource.ReconcileTopology(*input)
+	return *input, nil
 }
