@@ -155,6 +155,8 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.capacity_calibration /p
 
 该校准为容量矩阵提供按版本与 Chunk 拆分的编码项、基础分配、瞬时空间和保留开销的测量方法。生产矩阵必须代入真实 KV 分布与留存、目标存储引擎、实际 NVMe、复制与故障余量、恢复及扩容行为，并按 AT-048 核对各档正式容量。隔离采样不作为档位通过证据。
 
+10 万对象校准的逻辑样本为 550 万条 KV、594,181,385 编码字节。两端重写后的全量摘要一致。node94 的 Storage 主文件为 734,003,200 字节，TLog 主文件为 104,857,600 字节，TLog 队列为 323,842,048 字节。开发机重写后的总分配为 1,406,562,304 字节，node94 为 1,165,381,632 字节。在相同逻辑语料下仍需按运行环境解释分配结果，容量矩阵继续采用目标硬件和拓扑实测。[分阶段结构化证据](../../docs/development/evidence/node94-capacity-full-readback-62c51b9-20261213.json)
+
 [FoundationDB 7.4.8 状态说明](https://github.com/apple/foundationdb/blob/7.4.8/documentation/sphinx/source/mr-status.rst)
 
 ## 存储进程替换与副本重建

@@ -1,0 +1,234 @@
+{
+  "scope": [
+    "CR4-005",
+    "AT-048"
+  ],
+  "source_commit": "62c51b99bcfa3ffcf953a14653749503b0f7f874",
+  "sha256": {
+    "tests/poc3/capacity_calibration.py": "71e951f92666aa0b534aaca00fbea7cb7038754b25ecc0c10d0ea96dd543c8fa",
+    "tests/poc3/capacity_probe.py": "13d889a0fa053f503c9949e0e1f06b558f5a21d14621448a9ff35bea80844fc3"
+  },
+  "environment": "single-process SSD-2 FoundationDB 7.4.8 on separate loopback clusters",
+  "node94_filesystem": "XFS",
+  "node94_available_bytes_at_start": 120609710080,
+  "verification": {
+    "both_exit_code": 0,
+    "all_steady_windows_passed": true,
+    "last_storage_durable_versions_verified": true,
+    "rewrite_preserved_key_family_counts_and_bytes": true,
+    "full_readback_sha256_agreed": true,
+    "development_fault_controls": [
+      "value was corrupted at the first row of the second page",
+      "last row was removed",
+      "unexpected trailing key was inserted",
+      "restored exact original digest"
+    ]
+  },
+  "runs": [
+    {
+      "report_sha256": "83f329623f9370c3db661d8e18dfe6d5fc2cc3d49c0f33aafe7541d14ece018e",
+      "phases": [
+        {
+          "phase": "baseline",
+          "objects": 0,
+          "live_keys": 0,
+          "live_encoded_bytes": 0,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 104857600,
+            "storage_wal": 8192,
+            "tlog_db": 104857600,
+            "tlog_queue": 126976,
+            "tlog_wal": 8192
+          },
+          "sampled_peak_total_allocated": 209920000,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        },
+        {
+          "phase": "append",
+          "objects": 10000,
+          "live_keys": 550000,
+          "live_encoded_bytes": 59215865,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 104857600,
+            "storage_wal": 1966080,
+            "tlog_db": 104857600,
+            "tlog_queue": 82550784,
+            "tlog_wal": 8192
+          },
+          "sampled_peak_total_allocated": 294301696,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        },
+        {
+          "phase": "append",
+          "objects": 40000,
+          "live_keys": 2200000,
+          "live_encoded_bytes": 236905865,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 314572800,
+            "storage_wal": 2179072,
+            "tlog_db": 104857600,
+            "tlog_queue": 292265984,
+            "tlog_wal": 8192
+          },
+          "sampled_peak_total_allocated": 713945088,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        },
+        {
+          "phase": "append",
+          "objects": 100000,
+          "live_keys": 5500000,
+          "live_encoded_bytes": 594181385,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 734003200,
+            "storage_wal": 2506752,
+            "tlog_db": 104857600,
+            "tlog_queue": 565100544,
+            "tlog_wal": 32768
+          },
+          "sampled_peak_total_allocated": 1406562304,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        },
+        {
+          "phase": "same_size_rewrite",
+          "objects": 100000,
+          "live_keys": 5500000,
+          "live_encoded_bytes": 594181385,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 734003200,
+            "storage_wal": 2506752,
+            "tlog_db": 104857600,
+            "tlog_queue": 565100544,
+            "tlog_wal": 32768
+          },
+          "sampled_peak_total_allocated": 1406562304,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        }
+      ],
+      "readback": {
+        "chunks": 4,
+        "content_sha256": "128669c68af22adee80699ef884166b315997bad45e4e127bf6e297592adc533",
+        "encoded_bytes": 594181385,
+        "keys": 5500000,
+        "objects": 100000,
+        "phase": "full_readback",
+        "seconds": 73.41368424589746,
+        "versions": 3
+      },
+      "host": "development",
+      "report": "/var/tmp/cv-capacity-full-local.0JXn0FXq/calibration.jsonl"
+    },
+    {
+      "report_sha256": "bcf0c942f103ca837c170542f5c2dbb00e0cf78d5741619d194367cf11e844bc",
+      "phases": [
+        {
+          "phase": "baseline",
+          "objects": 0,
+          "live_keys": 0,
+          "live_encoded_bytes": 0,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 104857600,
+            "storage_wal": 8192,
+            "tlog_db": 104857600,
+            "tlog_queue": 126976,
+            "tlog_wal": 8192
+          },
+          "sampled_peak_total_allocated": 209920000,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        },
+        {
+          "phase": "append",
+          "objects": 10000,
+          "live_keys": 550000,
+          "live_encoded_bytes": 59215865,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 104857600,
+            "storage_wal": 1953792,
+            "tlog_db": 104857600,
+            "tlog_queue": 82526208,
+            "tlog_wal": 8192
+          },
+          "sampled_peak_total_allocated": 294264832,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        },
+        {
+          "phase": "append",
+          "objects": 40000,
+          "live_keys": 2200000,
+          "live_encoded_bytes": 236905865,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 314572800,
+            "storage_wal": 2183168,
+            "tlog_db": 104857600,
+            "tlog_queue": 292241408,
+            "tlog_wal": 24576
+          },
+          "sampled_peak_total_allocated": 713940992,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        },
+        {
+          "phase": "append",
+          "objects": 100000,
+          "live_keys": 5500000,
+          "live_encoded_bytes": 594181385,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 734003200,
+            "storage_wal": 2580480,
+            "tlog_db": 104857600,
+            "tlog_queue": 323842048,
+            "tlog_wal": 32768
+          },
+          "sampled_peak_total_allocated": 1165377536,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        },
+        {
+          "phase": "same_size_rewrite",
+          "objects": 100000,
+          "live_keys": 5500000,
+          "live_encoded_bytes": 594181385,
+          "ending_allocation": {
+            "other": 61440,
+            "storage_db": 734003200,
+            "storage_wal": 2580480,
+            "tlog_db": 104857600,
+            "tlog_queue": 323842048,
+            "tlog_wal": 36864
+          },
+          "sampled_peak_total_allocated": 1165381632,
+          "storage_steady_window": true,
+          "tlog_steady_window": true
+        }
+      ],
+      "readback": {
+        "chunks": 4,
+        "content_sha256": "128669c68af22adee80699ef884166b315997bad45e4e127bf6e297592adc533",
+        "encoded_bytes": 594181385,
+        "keys": 5500000,
+        "objects": 100000,
+        "phase": "full_readback",
+        "seconds": 150.16312378412113,
+        "versions": 3
+      },
+      "host": "node94",
+      "report": "/home/.cv-capacity-full.4Lx0cAiz/calibration.jsonl",
+      "started_utc": "2026-12-12T18:31:15Z"
+    }
+  ]
+}
