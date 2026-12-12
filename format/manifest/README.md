@@ -20,3 +20,16 @@ ctest --test-dir /tmp/cryovault-manifest --output-on-failure
 ```
 
 验收证据适用于 V1 JSON 页候选。ADR-005 仍需确认正式容器布局、跨页权威根与介质完整性、与既有介质的兼容路径和独立救援。
+
+## Linux 本地证据校验
+
+`cryovaultctl manifest verify` 从标准输入读取有界 JSON 证据，从命令行读取按页号排列的普通文件。证据列出 Bundle、Attempt、卷身份和代次、首页和首成员编号、预期成员数及逐页小写 SHA‑256。操作者从独立记录取得这些值，候选文件及路径只作为待核对输入。[示例证据](testdata/v1-sequence-evidence.json)
+
+```sh
+go run ./cmd/cryovaultctl manifest verify \
+  format/manifest/testdata/v1-page.json \
+  format/manifest/testdata/v1-page-next.json \
+  < format/manifest/testdata/v1-sequence-evidence.json
+```
+
+请传入本地收集的清单副本。工具逐个核对文件类型和大小，拒绝设备节点、FIFO 和文件符号链接。验证通过时输出 JSON 候选记录和已核对的页数、成员数。失败时返回非零退出码和对应页号或证据字段。逻辑发布、版本存续和实体数据仍由各自的权威证据确认。

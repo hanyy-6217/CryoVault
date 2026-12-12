@@ -14,7 +14,7 @@ import (
 	"cryovault/internal/workerclient"
 )
 
-const usage = "Usage: cryovaultctl drive list | cryovaultctl inventory [--tape-socket PATH --changer-socket PATH] | cryovaultctl topology reconcile < topology.json | cryovaultctl device compare < binding.json"
+const usage = "Usage: cryovaultctl drive list | cryovaultctl inventory [--tape-socket PATH --changer-socket PATH] | cryovaultctl topology reconcile < topology.json | cryovaultctl device compare < binding.json | cryovaultctl manifest verify PAGE... < evidence.json"
 
 func main() {
 	args := os.Args[1:]
@@ -31,6 +31,8 @@ func main() {
 		result, err = reconcileTopology(os.Stdin)
 	case len(args) == 2 && args[0] == "device" && args[1] == "compare":
 		result, err = compareDevice(os.Stdin, resource.DiscoverInventory)
+	case len(args) >= 3 && args[0] == "manifest" && args[1] == "verify":
+		result, err = verifyManifest(os.Stdin, args[2:])
 	case len(args) >= 1 && args[0] == "inventory":
 		result, err = inventory(args[1:])
 		if errors.Is(err, flag.ErrHelp) {

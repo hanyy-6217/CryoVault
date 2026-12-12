@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	maxEncodedBytes = 64 << 20
-	maxMembers      = 50_000
-	maxObjectKey    = 1024
+	// MaxEncodedPageBytes bounds a canonical candidate manifest page.
+	MaxEncodedPageBytes = 64 << 20
+	maxMembers          = 50_000
+	maxObjectKey        = 1024
 )
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
@@ -55,7 +56,7 @@ func Encode(page Page) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(encoded) > maxEncodedBytes {
+	if len(encoded) > MaxEncodedPageBytes {
 		return nil, errors.New("manifest page exceeds encoded size limit")
 	}
 	return encoded, nil
@@ -63,11 +64,11 @@ func Encode(page Page) ([]byte, error) {
 
 // Decode accepts exactly one canonical page, with a bound on encoded input.
 func Decode(reader io.Reader) (Page, error) {
-	raw, err := io.ReadAll(io.LimitReader(reader, maxEncodedBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(reader, MaxEncodedPageBytes+1))
 	if err != nil {
 		return Page{}, err
 	}
-	if len(raw) > maxEncodedBytes {
+	if len(raw) > MaxEncodedPageBytes {
 		return Page{}, errors.New("manifest page exceeds encoded size limit")
 	}
 	var page Page

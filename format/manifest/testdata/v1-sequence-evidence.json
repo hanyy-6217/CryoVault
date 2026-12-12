@@ -1,0 +1,13 @@
+{
+  "bundle_id": "bundle-A",
+  "attempt_id": "attempt-B",
+  "volume_uuid": "volume-C",
+  "volume_generation": 7,
+  "first_page": 9,
+  "first_member": 12,
+  "member_count": 3,
+  "page_sha256": [
+    "25ed8226dc4049e4be0f560e3c22e1ed02b1f72aadbef151124a08aa79056c24",
+    "580e87a4d5bcc3552f7506827ecd79152e098093cdadeeb5c696e756b3af6b94"
+  ]
+}
