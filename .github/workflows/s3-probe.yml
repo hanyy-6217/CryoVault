@@ -11,6 +11,8 @@ on:
       - 'tests/poc_versions/**'
       - 'tests/poc5/**'
       - 'tests/poc_dataplane/**'
+      - 'tests/poc_safety/**'
+      - '.github/scripts/test-etcd.sh'
       - '.github/workflows/s3-probe.yml'
   pull_request:
     paths:
@@ -21,6 +23,8 @@ on:
       - 'tests/poc_versions/**'
       - 'tests/poc5/**'
       - 'tests/poc_dataplane/**'
+      - 'tests/poc_safety/**'
+      - '.github/scripts/test-etcd.sh'
       - '.github/workflows/s3-probe.yml'
 
 permissions:
@@ -78,3 +82,8 @@ jobs:
           python -u -m tests.poc5.replica_probe "$dir"
       - name: Bounded replica data plane
         run: python -m unittest -v tests.poc_dataplane.test_stream
+      - name: Verify mirrored Stop Epoch and scoped ACKs
+        run: |
+          dir="$RUNNER_TEMP/cryovault-fdb"
+          etcd_binary=$(bash .github/scripts/test-etcd.sh)
+          LD_LIBRARY_PATH="$dir" python -u -m tests.poc_safety.stop_mirror_probe "$dir" "$etcd_binary"

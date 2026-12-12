@@ -26,9 +26,5 @@ jobs:
         run: go test -race ./...
       - name: Stop Epoch durability in isolated etcd
         run: |
-          archive=etcd-v3.6.17-linux-amd64.tar.gz
-          dir=$(mktemp -d "$RUNNER_TEMP/cryovault-etcd.XXXXXXXX")
-          curl -fLsS --retry 2 "https://github.com/etcd-io/etcd/releases/download/v3.6.17/$archive" -o "$dir/$archive"
-          (cd "$dir" && printf '%s  %s\n' '5c6365e03d0c81f605458f3f9a115f6daaebca08d1fb42d3ab0f1a38fd30909c' "$archive" | sha256sum -c -)
-          tar -xzf "$dir/$archive" -C "$dir"
-          CRYOVAULT_TEST_ETCD="$dir/etcd-v3.6.17-linux-amd64/etcd" go test -race -count=1 ./internal/safety -run TestEtcd
+          etcd_binary=$(bash .github/scripts/test-etcd.sh)
+          CRYOVAULT_TEST_ETCD="$etcd_binary" go test -race -count=1 ./internal/safety -run TestEtcd

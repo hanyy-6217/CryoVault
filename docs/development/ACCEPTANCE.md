@@ -69,5 +69,6 @@
 ### 2026-12-12 增量证据
 
 - **AT‑040～042 子场景。** etcd 3.6.17 的丢应答、Stop Epoch 重启与 CAS 竞争在开发机和 node94 各通过三轮。磁带和在线服务未参与。复现命令为 `CRYOVAULT_TEST_ETCD=/path/to/etcd go test -race -count=3 ./internal/safety -run TestEtcd`。
+- **AT‑041～043 镜像与确认子场景。** node94 独立 FDB 与 etcd 实测 FDB 进程暂停、旧镜像写入冲突、旧会话拒绝、证明不齐时维持停止中，以及全部模拟确认后才提交 HALTED。复现命令为 `python3.11 -u -m tests.poc_safety.stop_mirror_probe /path/to/fdb /path/to/etcd`，按 POC‑4 方式加载 FDB Python 与原生库。Worker 和设备证据仍待集成验收。
 - **AT‑004 子场景。** PostgreSQL 17.12 原生与 Patroni 4.1.5 / etcd 3.6.17 严格同步试验通过。实际备库停止时客户端等待，恢复后稳定 ID 重试在主备均只产生一个凭证及事件。Patroni 试验验证多个 HA 周期持续等待。复现见 [控制面探针](../../tests/poc_control/README.md)。
 - **AT‑014 子场景。** node94 上的 AWS SDK 签名 GET/HEAD 测试覆盖 ETag 与日期条件、两组条件优先级、Range 与 304/412 先后、冷态拒读、召回后内容和到期。使用真实 FDB 和模拟介质，复现命令为 `python3.11 -u -m tests.poc_s3.acceptance /path/to/fdb --bytes 8388608`。

@@ -15,4 +15,4 @@
 | safety.Check | 先读镜像，再读权威状态。不可达、epoch 不一致和期限过期返回不同拒绝结果。 |
 | safety.CompleteHalt | 校验 roster 与确认身份。真实 ACK 持久化、命令排空和物理隔离由接入层执行。 |
 
-测试覆盖真实 etcd 丢应答、重启、并发 Stop CAS 与旧镜像拒绝。FDB 镜像接入、Worker 持久 ACK、设备隔离与恢复授权按 [验收台账](../development/ACCEPTANCE.md) 继续。[etcd v3 HTTP 接口](https://etcd.io/docs/v3.6/dev-guide/api_grpc_gateway/)
+测试覆盖真实 etcd 丢应答、重启、并发 Stop CAS 和真实 FDB 的镜像、冲突及停机拒绝。隔离探针以模拟 Worker 证据验证持久 ACK 和全 roster 确认。生产 FDB 镜像与 Worker 接线、设备隔离和恢复授权按 [验收台账](../development/ACCEPTANCE.md) 继续。[etcd v3 HTTP 接口](https://etcd.io/docs/v3.6/dev-guide/api_grpc_gateway/)
