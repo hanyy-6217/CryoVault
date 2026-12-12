@@ -1,0 +1,44 @@
+{
+  "case": "CR4-001 / P4-03",
+  "source_commit": "fe8b47064eb332bccb5643bb3174b2397bb297b7",
+  "probe_sha256": "3e6457c207f5cc721bda9e7a9ee8045b70a56f55b9fc592395b0f2cc31551998",
+  "environment": "disposable native FoundationDB 7.4.8 loopback clusters with simulated media",
+  "observations": {
+    "late_original": "original commit version exceeded pinned read version, prepared retry conflicted with 1020, fresh read found exactly one publication event",
+    "outage_errors": {
+      "commit": 1031,
+      "independent_reconciliation": 1031
+    },
+    "batch_limit": 5,
+    "samples_per_batch": 160
+  },
+  "runs": [
+    {
+      "host": "development",
+      "exit_code": 0,
+      "native_1021_first_batch": {
+        "committed": 26,
+        "pending": 4
+      }
+    },
+    {
+      "host": "node94",
+      "start_utc": "2026-12-12T18:25:08Z",
+      "exit_code": 0,
+      "native_1021_first_batch": {
+        "committed": 18,
+        "pending": 9
+      },
+      "log": "/home/.cv-p4-publish.sBURm5vM/native.log",
+      "log_sha256": "ef5690f457d9dd3bb40bfaf045b1f79f1aff357dcf77bd44d074a6bf4f52f9e6"
+    }
+  ],
+  "regression": [
+    "P4-02",
+    "P4-04",
+    "P4-05, 20 per ordering",
+    "P4-09",
+    "P4-12",
+    "10 seeded concurrent trials"
+  ]
+}
