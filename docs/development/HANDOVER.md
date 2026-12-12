@@ -63,3 +63,7 @@ node94 的 `/var/tmp/cv-restore-process-recovery.i5PRQdo3` 保存进程退出与
 ## 裁剪后恢复替代目标
 
 node94 的 `/var/tmp/cv-post-trim-rebuild.loiClbCy` 保存 `checkpoint-rebuild.log` 和 `watermark.log`。原生备份的临时目录随探针退出清理。支撑当前证据的事件流从耐久下界 18 恢复，新代次确认后推进至 25。复跑须在新的隔离集群使用相同 FDB 7.4.8 服务端和客户端工具，原生快照版本是运行值，核对键域摘要及裁剪断言。[源提交和日志摘要](evidence/node94-dr-rebuild-after-trim-2b1578d-20261213.json)
+
+## 版本列表及权限复验
+
+node94 的 `/var/tmp/cv-tenant-versions.NlJl9FHw` 保存 `tenant.log` 和 `versions.log`。在新的隔离 FDB 复跑 `tests.poc_s3.tenant_probe` 与 `tests.poc_versions.s3_version_probe`，先核对两个同名对象的桶隔离、版本枚举权限及审计，再核对 1,044 条记录的两页边界。回环用时作为选定语料的对照观测。[运行证据](evidence/node94-tenant-version-list-b0417a8-20261213.json)
