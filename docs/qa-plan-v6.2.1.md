@@ -20,6 +20,14 @@
 
 当前门禁均等待联合评审。节点、实测次数、故障错误码及未覆盖项见 [验收台账](development/ACCEPTANCE.md)。评审记录需关联基线提交、适用检查及遗留项。实际介质和全损测试按批准的故障窗口执行。
 
+以下为提交后补齐的关键证据。实际集成仍按上表的对应项验收。
+
+| 联审项 | 可直接复核的代码与证据 | 现有证据的覆盖范围 |
+| --- | --- | --- |
+| CR4‑001 发布与清理 | [同一读点核对结果未知](development/evidence/node94-p4-publish-single-read-fe8b470-20261213.json) · [多 Chunk 事务预算](development/evidence/node94-p4-chunk-budget-20261213.jsonl) · [多卷分页回收](development/evidence/node94-p4-multivolume-gc-20261213.jsonl) · [多卷排空竞争](development/evidence/node94-p4-multivolume-guard-20261213.jsonl) | 原生 FDB 和模拟介质涵盖获胜提交、迟到原事务、旧 Attempt、卷占用及 GC。在真实 HAL 集成中复验设备 epoch、取消、队列排空和封存回执。 |
+| CR4‑002 版本保护与缓存迁出 | [同名条件覆盖与原生冲突](development/evidence/node94-s3-conditional-version-9f5c572-20261213.json) · [LIVE 迁出的引用与保护条件](development/evidence/node94-live-staging-eviction-20261213.json) · [本地后端中断重启](development/evidence/node94-live-eviction-recovery-20261213.json) | 签名历史读取、共享引用、置换后查证和重启对账均在隔离模型复验。生产共享 Staging、物理回收和统一引用接口仍待集成。 |
+| CR4‑003 事件、确认与恢复 | [原生重放结果未知](development/evidence/node94-native-replay-sampling-9812f13-20261213.json) · [目标代次更换后的重建](development/evidence/node94-p4-dr-target-rebuild-20261213.json) · [双侧确认与裁剪](development/evidence/node94-p4-dr-target-unknown-20261213.json) · [隔离恢复点测量](development/evidence/fdb-replay-rpo-node94-20261212.json) | 已验证覆盖连续水位、缺失页、禁止已删除对象复活及落后目标的隔离重放。实际异地持久化、旧站点隔离、介质读回及 ADR‑009 生产 RPO/RTO 仍待验收。 |
+
 ## 资源与设备试验
 
 | 试验 | 场景与判据 | 当前依赖 |
