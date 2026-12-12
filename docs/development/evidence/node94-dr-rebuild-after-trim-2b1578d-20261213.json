@@ -1,0 +1,64 @@
+{
+  "acceptance": [
+    "CR4-003",
+    "P4-14",
+    "AT-026",
+    "AT-051"
+  ],
+  "environment": "node94, three isolated FoundationDB 7.4.8 SSD-backed loopback clusters and native backup/restore",
+  "source_commit": "2b1578d2d034cf30e6f2b9ad7afdcd82163833a3",
+  "source_sha256": {
+    "tests/poc_recovery/target_checkpoint_rebuild_probe.py": "3829e98cb08d9ac1c7f18ca67348884e31ca80cadd75fa10567f6f797c244300",
+    "tests/poc_recovery/remote_ack_probe.py": "8a10eda2538df7aed7fd445a6f8fbac08c64cf21be7833776785dee83acf259a",
+    "tests/poc_recovery/target_rebuild_probe.py": "b019a1f0f7fb9374aebfbcd66f32b11bb6c1e06d0b429835fad1d369e1af972a"
+  },
+  "run_directory": "/var/tmp/cv-post-trim-rebuild.loiClbCy",
+  "started_at_utc": "2026-12-12T21:42:10Z",
+  "finished_at_utc": "2026-12-12T21:43:20Z",
+  "commands": [
+    "python3.11 -u -m tests.poc_recovery.target_checkpoint_rebuild_probe \"$release\" \"$client_root\"",
+    "python3.11 -u -m tests.poc_recovery.fdb_watermark_probe \"$release\""
+  ],
+  "exit_codes": [
+    0,
+    0
+  ],
+  "log_sha256": {
+    "checkpoint-rebuild.log": "a27f4f4756fce7c78f88fd2d06dad7ad190e9018a75d71115159e31ba132999a",
+    "watermark.log": "d2cba37da854d6d290d76b114fc7c90800f982490f381023b85450cccd6c8531"
+  },
+  "target_rebuild": {
+    "case": "p4-14-native-restored-cutoff",
+    "checkpoint_sha256": "86e42213b9f896b3a351eac379ede32f6bcd13ce813670dc71a5a925c4decd78",
+    "isolated_fdb_instances": 3,
+    "later_boundary_retained": 30,
+    "missing_applied_marker_and_page_rejected": true,
+    "native_backup_read_version": 23877390,
+    "old_receipt_rejected": true,
+    "partial_next_range_rejected": true,
+    "restored_tombstone_retained": true,
+    "restored_user_keys": 18,
+    "source_cutoff_after_confirmation_and_guards": 25,
+    "source_cutoff_before_rebuild": 18,
+    "stale_target_rejected": true,
+    "supported_checkpoint_and_consumers_required": true
+  },
+  "native_unknown_reconciliation": {
+    "target_confirmation": {
+      "attempts": 120,
+      "committed": 19,
+      "uncommitted": 3
+    },
+    "source_receipt": {
+      "attempts": 120,
+      "committed": 15,
+      "uncommitted": 4
+    }
+  },
+  "baseline": {
+    "source_commit": "484cf1e94f96216f1c7417348a2e0751e409fc48",
+    "run_directory": "/var/tmp/cv-rebuild-after-trim-baseline.tuRpoI5a",
+    "log_sha256": "7eeec9d72b9fdc8ffd9735caf69a80028db132054cc46e3a65804d069cf9af87",
+    "outcome": "Complete next-range content could not confirm from restored cutoff 18; old history was still required."
+  }
+}
