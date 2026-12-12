@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"path/filepath"
 
 	"cryovault/format/manifest"
 )
@@ -19,7 +18,7 @@ func extractManifestObjectVolumes(evidence io.Reader, args []string) ([]byte, er
 		directories = append(directories, path)
 		return nil
 	})
-	flags.Func("volume-evidence", "independent page sequence evidence file (repeat for each volume)", func(path string) error {
+	flags.Func("volume-evidence", "independent page sequence evidence file (repeat for each sequence)", func(path string) error {
 		evidenceFiles = append(evidenceFiles, path)
 		return nil
 	})
@@ -27,7 +26,7 @@ func extractManifestObjectVolumes(evidence io.Reader, args []string) ([]byte, er
 		return nil, err
 	}
 	if flags.NArg() != 0 || len(directories) != len(evidenceFiles) || len(directories) < 2 || len(directories) > manifest.MaxObjectSources {
-		return nil, fmt.Errorf("object extraction requires 2 to %d paired volume directories and evidence files", manifest.MaxObjectSources)
+		return nil, fmt.Errorf("object extraction requires 2 to %d paired sequence directories and evidence files", manifest.MaxObjectSources)
 	}
 	object, chunks, err := readSpanningObjectEvidence(evidence)
 	if err != nil {
@@ -46,15 +45,11 @@ func extractManifestObjectVolumes(evidence io.Reader, args []string) ([]byte, er
 		if err := errors.Join(readErr, evidenceFile.Close()); err != nil {
 			return nil, fmt.Errorf("read volume evidence %q: %w", evidenceFiles[index], err)
 		}
-		pages, err := openManifestDirectory(filepath.Join(root, "pages"))
+		pages, segments, err := openManifestSpool(root)
 		if err != nil {
 			return nil, err
 		}
 		defer pages.Close()
-		segments, err := openManifestDirectory(filepath.Join(root, "segments"))
-		if err != nil {
-			return nil, err
-		}
 		defer segments.Close()
 		sources = append(sources, manifest.ObjectSource{
 			Sequence: sequence,

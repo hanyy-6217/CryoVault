@@ -77,7 +77,8 @@ type chunkRoute struct {
 // ExtractSpanningObject verifies every supplied Manifest sequence and reassembles
 // a candidate object from exactly the listed locations. The caller supplies
 // independent page and object evidence. This does not establish that a physical
-// drive holds the claimed medium or authorize publication of the object.
+// drive holds the claimed medium and conveys no publication authority. Sources
+// may share a volume generation when their Bundle or Attempt differs.
 func ExtractSpanningObject(sources []ObjectSource, object ObjectExpectation, locations []ObjectChunkLocation) ([]byte, error) {
 	if len(object.ChunkOrdinals) != 0 || len(sources) < 2 || len(sources) > MaxObjectSources {
 		return nil, errors.New("invalid cross-volume object sources or chunk evidence")
@@ -86,15 +87,18 @@ func ExtractSpanningObject(sources []ObjectSource, object ObjectExpectation, loc
 		return nil, err
 	}
 	bySource := make(map[ObjectSourceID]int, len(sources))
-	byVolume := make(map[string]bool, len(sources))
+	generationByVolume := make(map[string]uint32, len(sources))
 	for index, source := range sources {
 		sequence := source.Sequence
-		if byVolume[sequence.VolumeUUID] {
-			return nil, fmt.Errorf("duplicate claimed source volume %q", sequence.VolumeUUID)
+		if generation, found := generationByVolume[sequence.VolumeUUID]; found && generation != sequence.VolumeGeneration {
+			return nil, fmt.Errorf("conflicting generations for source volume %q", sequence.VolumeUUID)
 		}
-		byVolume[sequence.VolumeUUID] = true
+		generationByVolume[sequence.VolumeUUID] = sequence.VolumeGeneration
 		id := ObjectSourceID{BundleID: sequence.BundleID, AttemptID: sequence.AttemptID,
 			VolumeUUID: sequence.VolumeUUID, VolumeGeneration: sequence.VolumeGeneration}
+		if _, found := bySource[id]; found {
+			return nil, fmt.Errorf("duplicate source sequence for Bundle %q, Attempt %q, volume %q", id.BundleID, id.AttemptID, id.VolumeUUID)
+		}
 		bySource[id] = index
 	}
 	routes := make([]chunkRoute, len(locations))

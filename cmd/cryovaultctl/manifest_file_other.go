@@ -28,6 +28,10 @@ func openManifestDirectory(string) (*os.File, error) {
 	return nil, errManifestOpen
 }
 
+func openManifestSpool(string) (*os.File, *os.File, error) {
+	return nil, nil, errManifestOpen
+}
+
 func openManifestSegment(*os.File, string) (manifest.Segment, int64, error) {
 	return nil, 0, errManifestOpen
 }

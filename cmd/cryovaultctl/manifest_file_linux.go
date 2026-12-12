@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"syscall"
 
@@ -39,11 +40,32 @@ func openVolumePage(directory *os.File, path string) (io.ReadCloser, error) {
 }
 
 func openManifestDirectory(path string) (*os.File, error) {
-	fd, err := unix.Open(path, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	return openManifestDirectoryAt(unix.AT_FDCWD, path)
+}
+
+func openManifestDirectoryAt(parent int, path string) (*os.File, error) {
+	fd, err := unix.Openat(parent, path, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("locate manifest directory %q: %w", path, err)
 	}
 	return os.NewFile(uintptr(fd), path), nil
+}
+
+func openManifestSpool(path string) (pages, segments *os.File, err error) {
+	root, err := openManifestDirectory(filepath.Clean(path))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer root.Close()
+	pages, err = openManifestDirectoryAt(int(root.Fd()), "pages")
+	if err != nil {
+		return nil, nil, fmt.Errorf("spool %q: %w", path, err)
+	}
+	segments, err = openManifestDirectoryAt(int(root.Fd()), "segments")
+	if err != nil {
+		return nil, nil, fmt.Errorf("spool %q: %w", path, errors.Join(err, pages.Close()))
+	}
+	return pages, segments, nil
 }
 
 func openManifestSegment(directory *os.File, id string) (manifest.Segment, int64, error) {
