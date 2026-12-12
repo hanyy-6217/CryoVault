@@ -1,0 +1,60 @@
+{
+  "acceptance": [
+    "CR4-003",
+    "P4-14",
+    "AT-026",
+    "AT-051"
+  ],
+  "environment": "node94, three isolated FoundationDB 7.4.8 loopback clusters for the target rebuild scenario",
+  "source_commit": "65b0b40c5304a84bb1f483f6bfa29cf63e5e257b",
+  "source_sha256": {
+    "tests/poc_recovery/target_rebuild_probe.py": "aec62835e9c7d0725f63c7a611f7fda10bab43137499412953e13bdd01dfa33e",
+    "tests/poc_recovery/remote_ack_probe.py": "d732bf7895495bd1e0b240f8d3c717709c42ac9aeed5fb7cdae1dd40540fbb91",
+    "tests/poc_recovery/fdb_watermark_probe.py": "ea101e04cfe052f9b7d29d8b71db75cace8df488518bc1081301db731d14a379"
+  },
+  "run_directory": "/var/tmp/cv-target-rebuild-freeze.ZtNjwZQC",
+  "started_at_utc": "2026-12-12T21:32:40Z",
+  "finished_at_utc": "2026-12-12T21:33:03Z",
+  "command": "python3.11 -u -m tests.poc_recovery.fdb_watermark_probe /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb",
+  "exit_code": 0,
+  "log_sha256": "d5ca94b81eb54233b6ed7ae4e646ad8b519e5b9290b84208af4783a53deba648",
+  "target_rebuild": {
+    "activation_required_matching_frozen_transition": true,
+    "admission_below_trim_rejected": true,
+    "case": "p4-14-target-rebuild",
+    "checkpoint": 10,
+    "durable_cutoff": 18,
+    "freeze_committed_before_rebuild": true,
+    "freeze_retained_after_controller_reopen": true,
+    "isolated_fdb_instances": 3,
+    "new_scope_receipt_accepted": true,
+    "next_source_boundary_retained": 25,
+    "old_deliveries_rejected": 2,
+    "partial_target_confirmation_blocked": true,
+    "source_content_intact_until_new_receipt": true,
+    "source_events_trimmed": 2,
+    "source_pages_trimmed": 3,
+    "stale_confirmation_conflict": 1020,
+    "stale_trim_conflict": 1020,
+    "trim_winner_rejected_late_freeze": 1020,
+    "verified_new_receipt_blocked_before_activation": true
+  },
+  "native_unknown_reconciliation": {
+    "target_confirmation": {
+      "attempts": 120,
+      "committed": 13,
+      "uncommitted": 3
+    },
+    "source_receipt": {
+      "attempts": 120,
+      "committed": 18,
+      "uncommitted": 3
+    }
+  },
+  "baseline": {
+    "source_commit": "a4b8a325b61ba736f3f88b20198c8c11ef7ffc09",
+    "run_directory": "/var/tmp/cv-target-rebuild-freeze-baseline.YkMaYPAP",
+    "log_sha256": "d08e8414544ba9c242609ad67178767aaa240b5a28383c293f0eccf743e588ee",
+    "outcome": "Old receipt still prepared source trim when the replacement had started with incomplete pages."
+  }
+}
