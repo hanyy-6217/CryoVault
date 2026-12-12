@@ -60,12 +60,15 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_role_probe /path/to
 
 ## 故障域整组中断
 
-探针将每组八个 FDB 进程绑定到同一个逻辑机器及逻辑区，三组 Coordinator 位于不同的逻辑区。停止目标组全部进程后才开始计量新请求。TCP 端口可达、FDB 客户端仲裁状态、真实读写确认和数据核对分别记录。试验结束用原目录重启整组，回读全部已确认记录。超过 5 秒或客户端终态失败时退出非零。
+探针将每组八个 FDB 进程绑定到同一个逻辑机器及逻辑区，三组 Coordinator 位于不同的逻辑区。停止目标组全部进程后才开始计量新请求。TCP 端口可达、FDB 客户端仲裁状态、真实读写确认和数据核对分别记录。试验结束用原目录重启整组，回读全部已确认记录。另计整个缺席期内确认的故障后请求数及最大确认空档，包括注入后第一条确认之前和停止采样前的空档。空档超过 5 秒、无新确认或客户端终态失败时退出非零。
 
 ```sh
 LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to/fdb --zones 3
 LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to/fdb --zones 4
+LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to/fdb --zones 4 --target 3
 ```
+
+`--target` 从 0 起计。四区配置的第 3 区无 Coordinator，用以覆盖仅数据和事务角色所在区的整组中断。
 
 | 环境与拓扑 | 整组缺席期间 | 原目录重入后 |
 | --- | --- | --- |
@@ -73,6 +76,19 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_zone_probe /path/to
 | 开发机单物理主机，四逻辑区、32 进程、`triple ssd` | 基线可用性容忍 1 区。停止整组后，新请求 2.502 秒确认，确认间隔 2.768 秒，未出现终态失败。 | 重入后 25.048 秒通过健康与读写检查，584 条确认记录全数一致，其中两条经透明重试。 |
 
 根据 7.4.8 的单数据中心副本要求，`triple` 运行需要三个可用机器，须至少四个物理故障域才能在整机失效后继续处理事务。四逻辑区结果供拓扑评审使用，实际设备、网络和数据重平衡仍须实测。[FoundationDB 7.4.8 配置说明](https://github.com/apple/foundationdb/blob/7.4.8/documentation/sphinx/source/configuration.rst#L326-L363)
+
+### node94 四逻辑区逐区复验
+
+每轮新建单主机四区、32 进程的 SSD 集群。各区失效均观测到恢复后的新写读确认及零终态失败。5 秒判据按每区分别计，不能以平均值代替。所有确认记录均在重入后复核。
+
+| 停止逻辑区 | 首次新读写确认 / 最大确认空档 | 确认前后间隔 | 原目录重入恢复基线 | 完整复核记录 | 判据 |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 0 | 4.530 s | 4.721 s | 25.822 s | 453 | 通过该子场景 |
+| 1 | 9.355 s | 9.575 s | 31.254 s | 298 | 超过 5 s |
+| 2 | 5.050 s | 5.119 s | 3.270 s | 499 | 超过 5 s |
+| 3 | 5.256 s | 5.456 s | 34.364 s | 377 | 超过 5 s |
+
+第 3 区不承载 Coordinator，缺席窗内采样仍见三个 Coordinator 和仲裁。其余三轮采样有两个 Coordinator 和仲裁。开发机两次对第 3 区分别测得 5.553 和 5.498 秒首次确认。第二轮在注入前观察到目标区承担 Data Distributor、TLog、Ratekeeper、Resolver 和两个 Storage，重入后 404 条已确认记录一致。四逻辑区证据未达到任一故障域均在 5 秒内确认的门槛，生产候选拓扑须继续调校并做物理故障域复验。[node94 原始输出](../../docs/development/evidence/node94-fdb-four-zone-20261212.txt)
 
 ## CR4-005 · SSD 分配与静置校准
 

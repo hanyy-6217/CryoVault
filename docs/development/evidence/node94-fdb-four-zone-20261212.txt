@@ -1,0 +1,38 @@
+CryoVault POC-3 | node94 | 2026-12-12 | four logical zones on one host | FDB 7.4.8
+
+Executed probe sha256=1737b2efeedfdc3138ae6f06efa30c298b56c1f683a65b4f023bd39725dc7616. Current probe additionally reports observed roles before injection.
+
+zone=0 exit=0 sha256=549e5dd7cd72d2009af82b75e7f7f1c46c2616f28e4363ee8715089aab455f60
+
+Database created
+baseline_zones=4 processes=32 engine=triple_ssd fault_tolerance={'max_zone_failures_without_losing_availability': 1, 'max_zone_failures_without_losing_data': 1}
+zone=0 stopped_processes=8 injection_s=0.284 coordinator_tcp_ports=2 fdb_quorum_status=yes new_request_first_ack_s=4.530 post_fault_confirmed=412 longest_confirmation_gap_s=4.530 ack_gap_s=4.721 terminal_failures=[]
+verified_acknowledged_records=453 transparently_retried=4 max_attempts=4
+zone=0 absent_s=16.572 post_restart_ready_s=25.822 data_after_restart=healthy
+
+zone=1 exit=1 sha256=758a3238d50a32df7f1fc4f62dd49ddd8d0c5cdea61ca81bc7bdc3d97814c840
+
+Database created
+baseline_zones=4 processes=32 engine=triple_ssd fault_tolerance={'max_zone_failures_without_losing_availability': 1, 'max_zone_failures_without_losing_data': 1}
+zone=1 stopped_processes=8 injection_s=0.316 coordinator_tcp_ports=2 fdb_quorum_status=yes new_request_first_ack_s=9.355 post_fault_confirmed=256 longest_confirmation_gap_s=9.355 ack_gap_s=9.575 terminal_failures=[]
+verified_acknowledged_records=298 transparently_retried=2 max_attempts=7
+zone=1 absent_s=15.605 post_restart_ready_s=31.254 data_after_restart=healthy
+4-zone process layout exceeded the read/write target with a full logical zone absent
+
+zone=2 exit=1 sha256=289a3377e6142d495c2579acc7fc78037c6399d09e3115991f04c96f92bfcb3e
+
+Database created
+baseline_zones=4 processes=32 engine=triple_ssd fault_tolerance={'max_zone_failures_without_losing_availability': 1, 'max_zone_failures_without_losing_data': 1}
+zone=2 stopped_processes=8 injection_s=0.444 coordinator_tcp_ports=2 fdb_quorum_status=yes new_request_first_ack_s=5.050 post_fault_confirmed=447 longest_confirmation_gap_s=5.050 ack_gap_s=5.119 terminal_failures=[]
+verified_acknowledged_records=499 transparently_retried=2 max_attempts=4
+zone=2 absent_s=15.608 post_restart_ready_s=3.270 data_after_restart=healthy
+4-zone process layout exceeded the read/write target with a full logical zone absent
+
+zone=3 exit=1 sha256=bc9e770c5118ccad0a50d18f4794fe12fa73f0dcf8604b35cf2ce361fbc417d9
+
+Database created
+baseline_zones=4 processes=32 engine=triple_ssd fault_tolerance={'max_zone_failures_without_losing_availability': 1, 'max_zone_failures_without_losing_data': 1}
+zone=3 stopped_processes=8 injection_s=0.415 coordinator_tcp_ports=3 fdb_quorum_status=yes new_request_first_ack_s=5.256 post_fault_confirmed=333 longest_confirmation_gap_s=5.256 ack_gap_s=5.456 terminal_failures=[]
+verified_acknowledged_records=377 transparently_retried=2 max_attempts=4
+zone=3 absent_s=14.101 post_restart_ready_s=34.364 data_after_restart=healthy
+4-zone process layout exceeded the read/write target with a full logical zone absent
