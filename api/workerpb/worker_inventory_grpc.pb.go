@@ -19,8 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	TapeWorker_Discover_FullMethodName = "/cryovault.worker.v1.TapeWorker/Discover"
-	TapeWorker_Health_FullMethodName   = "/cryovault.worker.v1.TapeWorker/Health"
+	TapeWorker_Discover_FullMethodName        = "/cryovault.worker.v1.TapeWorker/Discover"
+	TapeWorker_Health_FullMethodName          = "/cryovault.worker.v1.TapeWorker/Health"
+	TapeWorker_SimulateCommand_FullMethodName = "/cryovault.worker.v1.TapeWorker/SimulateCommand"
+	TapeWorker_Drain_FullMethodName           = "/cryovault.worker.v1.TapeWorker/Drain"
 )
 
 // TapeWorkerClient is the client API for TapeWorker service.
@@ -29,6 +31,8 @@ const (
 type TapeWorkerClient interface {
 	Discover(ctx context.Context, in *DiscoverRequest, opts ...grpc.CallOption) (*DiscoverResponse, error)
 	Health(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
+	SimulateCommand(ctx context.Context, in *SimulateCommandRequest, opts ...grpc.CallOption) (*SimulateCommandResponse, error)
+	Drain(ctx context.Context, in *DrainRequest, opts ...grpc.CallOption) (*DrainResponse, error)
 }
 
 type tapeWorkerClient struct {
@@ -59,12 +63,34 @@ func (c *tapeWorkerClient) Health(ctx context.Context, in *HealthRequest, opts .
 	return out, nil
 }
 
+func (c *tapeWorkerClient) SimulateCommand(ctx context.Context, in *SimulateCommandRequest, opts ...grpc.CallOption) (*SimulateCommandResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SimulateCommandResponse)
+	err := c.cc.Invoke(ctx, TapeWorker_SimulateCommand_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *tapeWorkerClient) Drain(ctx context.Context, in *DrainRequest, opts ...grpc.CallOption) (*DrainResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DrainResponse)
+	err := c.cc.Invoke(ctx, TapeWorker_Drain_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // TapeWorkerServer is the server API for TapeWorker service.
 // All implementations must embed UnimplementedTapeWorkerServer
 // for forward compatibility.
 type TapeWorkerServer interface {
 	Discover(context.Context, *DiscoverRequest) (*DiscoverResponse, error)
 	Health(context.Context, *HealthRequest) (*HealthResponse, error)
+	SimulateCommand(context.Context, *SimulateCommandRequest) (*SimulateCommandResponse, error)
+	Drain(context.Context, *DrainRequest) (*DrainResponse, error)
 	mustEmbedUnimplementedTapeWorkerServer()
 }
 
@@ -80,6 +106,12 @@ func (UnimplementedTapeWorkerServer) Discover(context.Context, *DiscoverRequest)
 }
 func (UnimplementedTapeWorkerServer) Health(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Health not implemented")
+}
+func (UnimplementedTapeWorkerServer) SimulateCommand(context.Context, *SimulateCommandRequest) (*SimulateCommandResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SimulateCommand not implemented")
+}
+func (UnimplementedTapeWorkerServer) Drain(context.Context, *DrainRequest) (*DrainResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Drain not implemented")
 }
 func (UnimplementedTapeWorkerServer) mustEmbedUnimplementedTapeWorkerServer() {}
 func (UnimplementedTapeWorkerServer) testEmbeddedByValue()                    {}
@@ -138,6 +170,42 @@ func _TapeWorker_Health_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TapeWorker_SimulateCommand_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SimulateCommandRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TapeWorkerServer).SimulateCommand(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TapeWorker_SimulateCommand_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TapeWorkerServer).SimulateCommand(ctx, req.(*SimulateCommandRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TapeWorker_Drain_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DrainRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TapeWorkerServer).Drain(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TapeWorker_Drain_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TapeWorkerServer).Drain(ctx, req.(*DrainRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // TapeWorker_ServiceDesc is the grpc.ServiceDesc for TapeWorker service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -153,14 +221,24 @@ var TapeWorker_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "Health",
 			Handler:    _TapeWorker_Health_Handler,
 		},
+		{
+			MethodName: "SimulateCommand",
+			Handler:    _TapeWorker_SimulateCommand_Handler,
+		},
+		{
+			MethodName: "Drain",
+			Handler:    _TapeWorker_Drain_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "worker_inventory.proto",
 }
 
 const (
-	ChangerWorker_Discover_FullMethodName = "/cryovault.worker.v1.ChangerWorker/Discover"
-	ChangerWorker_Health_FullMethodName   = "/cryovault.worker.v1.ChangerWorker/Health"
+	ChangerWorker_Discover_FullMethodName        = "/cryovault.worker.v1.ChangerWorker/Discover"
+	ChangerWorker_Health_FullMethodName          = "/cryovault.worker.v1.ChangerWorker/Health"
+	ChangerWorker_SimulateCommand_FullMethodName = "/cryovault.worker.v1.ChangerWorker/SimulateCommand"
+	ChangerWorker_Drain_FullMethodName           = "/cryovault.worker.v1.ChangerWorker/Drain"
 )
 
 // ChangerWorkerClient is the client API for ChangerWorker service.
@@ -169,6 +247,8 @@ const (
 type ChangerWorkerClient interface {
 	Discover(ctx context.Context, in *DiscoverRequest, opts ...grpc.CallOption) (*DiscoverResponse, error)
 	Health(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
+	SimulateCommand(ctx context.Context, in *SimulateCommandRequest, opts ...grpc.CallOption) (*SimulateCommandResponse, error)
+	Drain(ctx context.Context, in *DrainRequest, opts ...grpc.CallOption) (*DrainResponse, error)
 }
 
 type changerWorkerClient struct {
@@ -199,12 +279,34 @@ func (c *changerWorkerClient) Health(ctx context.Context, in *HealthRequest, opt
 	return out, nil
 }
 
+func (c *changerWorkerClient) SimulateCommand(ctx context.Context, in *SimulateCommandRequest, opts ...grpc.CallOption) (*SimulateCommandResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SimulateCommandResponse)
+	err := c.cc.Invoke(ctx, ChangerWorker_SimulateCommand_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *changerWorkerClient) Drain(ctx context.Context, in *DrainRequest, opts ...grpc.CallOption) (*DrainResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DrainResponse)
+	err := c.cc.Invoke(ctx, ChangerWorker_Drain_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ChangerWorkerServer is the server API for ChangerWorker service.
 // All implementations must embed UnimplementedChangerWorkerServer
 // for forward compatibility.
 type ChangerWorkerServer interface {
 	Discover(context.Context, *DiscoverRequest) (*DiscoverResponse, error)
 	Health(context.Context, *HealthRequest) (*HealthResponse, error)
+	SimulateCommand(context.Context, *SimulateCommandRequest) (*SimulateCommandResponse, error)
+	Drain(context.Context, *DrainRequest) (*DrainResponse, error)
 	mustEmbedUnimplementedChangerWorkerServer()
 }
 
@@ -220,6 +322,12 @@ func (UnimplementedChangerWorkerServer) Discover(context.Context, *DiscoverReque
 }
 func (UnimplementedChangerWorkerServer) Health(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Health not implemented")
+}
+func (UnimplementedChangerWorkerServer) SimulateCommand(context.Context, *SimulateCommandRequest) (*SimulateCommandResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SimulateCommand not implemented")
+}
+func (UnimplementedChangerWorkerServer) Drain(context.Context, *DrainRequest) (*DrainResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Drain not implemented")
 }
 func (UnimplementedChangerWorkerServer) mustEmbedUnimplementedChangerWorkerServer() {}
 func (UnimplementedChangerWorkerServer) testEmbeddedByValue()                       {}
@@ -278,6 +386,42 @@ func _ChangerWorker_Health_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ChangerWorker_SimulateCommand_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SimulateCommandRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ChangerWorkerServer).SimulateCommand(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ChangerWorker_SimulateCommand_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ChangerWorkerServer).SimulateCommand(ctx, req.(*SimulateCommandRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ChangerWorker_Drain_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DrainRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ChangerWorkerServer).Drain(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ChangerWorker_Drain_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ChangerWorkerServer).Drain(ctx, req.(*DrainRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ChangerWorker_ServiceDesc is the grpc.ServiceDesc for ChangerWorker service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -292,6 +436,14 @@ var ChangerWorker_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Health",
 			Handler:    _ChangerWorker_Health_Handler,
+		},
+		{
+			MethodName: "SimulateCommand",
+			Handler:    _ChangerWorker_SimulateCommand_Handler,
+		},
+		{
+			MethodName: "Drain",
+			Handler:    _ChangerWorker_Drain_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

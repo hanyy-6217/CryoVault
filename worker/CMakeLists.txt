@@ -35,11 +35,11 @@ add_library(worker_inventory STATIC agent/inventory.cc)
 target_compile_features(worker_inventory PUBLIC cxx_std_17)
 target_link_libraries(worker_inventory PUBLIC worker_proto)
 
-add_executable(cryo-tape-worker agent/server.cc)
+add_executable(cryo-tape-worker agent/server.cc agent/command_gate.cc)
 target_compile_definitions(cryo-tape-worker PRIVATE CRYO_TAPE_WORKER)
 target_link_libraries(cryo-tape-worker PRIVATE worker_inventory)
 
-add_executable(cryo-changer-worker agent/server.cc)
+add_executable(cryo-changer-worker agent/server.cc agent/command_gate.cc)
 target_link_libraries(cryo-changer-worker PRIVATE worker_inventory)
 
 include(CTest)
@@ -56,4 +56,15 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:worker-inventory-client> ${CRYOVAULT_GO_CTL}
     )
     set_tests_properties(worker_process_isolation PROPERTIES TIMEOUT 20)
+
+    add_executable(worker-command-client tests/command_client.cc)
+    target_compile_features(worker-command-client PRIVATE cxx_std_17)
+    target_link_libraries(worker-command-client PRIVATE worker_proto)
+    add_test(
+        NAME worker_command_gate
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/worker_command_gate.py"
+                $<TARGET_FILE:cryo-tape-worker> $<TARGET_FILE:cryo-changer-worker>
+                $<TARGET_FILE:worker-command-client>
+    )
+    set_tests_properties(worker_command_gate PROPERTIES TIMEOUT 35)
 endif()

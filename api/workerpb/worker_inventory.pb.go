@@ -270,16 +270,133 @@ func (*HealthRequest) Descriptor() ([]byte, []int) {
 	return file_worker_inventory_proto_rawDescGZIP(), []int{3}
 }
 
-type HealthResponse struct {
+type WorkerIdentity struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	DeviceKind    DeviceKind             `protobuf:"varint,1,opt,name=device_kind,json=deviceKind,proto3,enum=cryovault.worker.v1.DeviceKind" json:"device_kind,omitempty"`
+	Node          string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
+	Worker        string                 `protobuf:"bytes,2,opt,name=worker,proto3" json:"worker,omitempty"`
+	Session       string                 `protobuf:"bytes,3,opt,name=session,proto3" json:"session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
+func (x *WorkerIdentity) Reset() {
+	*x = WorkerIdentity{}
+	mi := &file_worker_inventory_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkerIdentity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkerIdentity) ProtoMessage() {}
+
+func (x *WorkerIdentity) ProtoReflect() protoreflect.Message {
+	mi := &file_worker_inventory_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkerIdentity.ProtoReflect.Descriptor instead.
+func (*WorkerIdentity) Descriptor() ([]byte, []int) {
+	return file_worker_inventory_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *WorkerIdentity) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *WorkerIdentity) GetWorker() string {
+	if x != nil {
+		return x.Worker
+	}
+	return ""
+}
+
+func (x *WorkerIdentity) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+type CommandFence struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Incarnation   string                 `protobuf:"bytes,1,opt,name=incarnation,proto3" json:"incarnation,omitempty"`
+	Epoch         uint64                 `protobuf:"varint,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommandFence) Reset() {
+	*x = CommandFence{}
+	mi := &file_worker_inventory_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommandFence) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommandFence) ProtoMessage() {}
+
+func (x *CommandFence) ProtoReflect() protoreflect.Message {
+	mi := &file_worker_inventory_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommandFence.ProtoReflect.Descriptor instead.
+func (*CommandFence) Descriptor() ([]byte, []int) {
+	return file_worker_inventory_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CommandFence) GetIncarnation() string {
+	if x != nil {
+		return x.Incarnation
+	}
+	return ""
+}
+
+func (x *CommandFence) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+type HealthResponse struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	DeviceKind       DeviceKind             `protobuf:"varint,1,opt,name=device_kind,json=deviceKind,proto3,enum=cryovault.worker.v1.DeviceKind" json:"device_kind,omitempty"`
+	Identity         *WorkerIdentity        `protobuf:"bytes,2,opt,name=identity,proto3" json:"identity,omitempty"`
+	Fence            *CommandFence          `protobuf:"bytes,3,opt,name=fence,proto3" json:"fence,omitempty"`
+	SimulatorEnabled bool                   `protobuf:"varint,4,opt,name=simulator_enabled,json=simulatorEnabled,proto3" json:"simulator_enabled,omitempty"`
+	InFlight         uint32                 `protobuf:"varint,5,opt,name=in_flight,json=inFlight,proto3" json:"in_flight,omitempty"`
+	EntranceClosed   bool                   `protobuf:"varint,6,opt,name=entrance_closed,json=entranceClosed,proto3" json:"entrance_closed,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
 func (x *HealthResponse) Reset() {
 	*x = HealthResponse{}
-	mi := &file_worker_inventory_proto_msgTypes[4]
+	mi := &file_worker_inventory_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -291,7 +408,7 @@ func (x *HealthResponse) String() string {
 func (*HealthResponse) ProtoMessage() {}
 
 func (x *HealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_worker_inventory_proto_msgTypes[4]
+	mi := &file_worker_inventory_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -304,7 +421,7 @@ func (x *HealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthResponse.ProtoReflect.Descriptor instead.
 func (*HealthResponse) Descriptor() ([]byte, []int) {
-	return file_worker_inventory_proto_rawDescGZIP(), []int{4}
+	return file_worker_inventory_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *HealthResponse) GetDeviceKind() DeviceKind {
@@ -312,6 +429,258 @@ func (x *HealthResponse) GetDeviceKind() DeviceKind {
 		return x.DeviceKind
 	}
 	return DeviceKind_DEVICE_KIND_UNSPECIFIED
+}
+
+func (x *HealthResponse) GetIdentity() *WorkerIdentity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
+}
+
+func (x *HealthResponse) GetFence() *CommandFence {
+	if x != nil {
+		return x.Fence
+	}
+	return nil
+}
+
+func (x *HealthResponse) GetSimulatorEnabled() bool {
+	if x != nil {
+		return x.SimulatorEnabled
+	}
+	return false
+}
+
+func (x *HealthResponse) GetInFlight() uint32 {
+	if x != nil {
+		return x.InFlight
+	}
+	return 0
+}
+
+func (x *HealthResponse) GetEntranceClosed() bool {
+	if x != nil {
+		return x.EntranceClosed
+	}
+	return false
+}
+
+// The simulator delays completion locally and does not perform device I/O.
+type SimulateCommandRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Identity      *WorkerIdentity        `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
+	Fence         *CommandFence          `protobuf:"bytes,2,opt,name=fence,proto3" json:"fence,omitempty"`
+	OperationId   string                 `protobuf:"bytes,3,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	DurationMs    uint32                 `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SimulateCommandRequest) Reset() {
+	*x = SimulateCommandRequest{}
+	mi := &file_worker_inventory_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SimulateCommandRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SimulateCommandRequest) ProtoMessage() {}
+
+func (x *SimulateCommandRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_worker_inventory_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SimulateCommandRequest.ProtoReflect.Descriptor instead.
+func (*SimulateCommandRequest) Descriptor() ([]byte, []int) {
+	return file_worker_inventory_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SimulateCommandRequest) GetIdentity() *WorkerIdentity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
+}
+
+func (x *SimulateCommandRequest) GetFence() *CommandFence {
+	if x != nil {
+		return x.Fence
+	}
+	return nil
+}
+
+func (x *SimulateCommandRequest) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *SimulateCommandRequest) GetDurationMs() uint32 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+type SimulateCommandResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SimulateCommandResponse) Reset() {
+	*x = SimulateCommandResponse{}
+	mi := &file_worker_inventory_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SimulateCommandResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SimulateCommandResponse) ProtoMessage() {}
+
+func (x *SimulateCommandResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_worker_inventory_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SimulateCommandResponse.ProtoReflect.Descriptor instead.
+func (*SimulateCommandResponse) Descriptor() ([]byte, []int) {
+	return file_worker_inventory_proto_rawDescGZIP(), []int{8}
+}
+
+type DrainRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Identity      *WorkerIdentity        `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
+	Fence         *CommandFence          `protobuf:"bytes,2,opt,name=fence,proto3" json:"fence,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DrainRequest) Reset() {
+	*x = DrainRequest{}
+	mi := &file_worker_inventory_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DrainRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DrainRequest) ProtoMessage() {}
+
+func (x *DrainRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_worker_inventory_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DrainRequest.ProtoReflect.Descriptor instead.
+func (*DrainRequest) Descriptor() ([]byte, []int) {
+	return file_worker_inventory_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *DrainRequest) GetIdentity() *WorkerIdentity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
+}
+
+func (x *DrainRequest) GetFence() *CommandFence {
+	if x != nil {
+		return x.Fence
+	}
+	return nil
+}
+
+type DrainResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Identity      *WorkerIdentity        `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
+	Fence         *CommandFence          `protobuf:"bytes,2,opt,name=fence,proto3" json:"fence,omitempty"`
+	QueueDrained  bool                   `protobuf:"varint,3,opt,name=queue_drained,json=queueDrained,proto3" json:"queue_drained,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DrainResponse) Reset() {
+	*x = DrainResponse{}
+	mi := &file_worker_inventory_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DrainResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DrainResponse) ProtoMessage() {}
+
+func (x *DrainResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_worker_inventory_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DrainResponse.ProtoReflect.Descriptor instead.
+func (*DrainResponse) Descriptor() ([]byte, []int) {
+	return file_worker_inventory_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DrainResponse) GetIdentity() *WorkerIdentity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
+}
+
+func (x *DrainResponse) GetFence() *CommandFence {
+	if x != nil {
+		return x.Fence
+	}
+	return nil
+}
+
+func (x *DrainResponse) GetQueueDrained() bool {
+	if x != nil {
+		return x.QueueDrained
+	}
+	return false
 }
 
 var File_worker_inventory_proto protoreflect.FileDescriptor
@@ -331,22 +700,52 @@ const file_worker_inventory_proto_rawDesc = "" +
 	"\x04wwid\x18\x06 \x01(\tR\x04wwid\"I\n" +
 	"\x10DiscoverResponse\x125\n" +
 	"\x05paths\x18\x01 \x03(\v2\x1f.cryovault.worker.v1.DevicePathR\x05paths\"\x0f\n" +
-	"\rHealthRequest\"R\n" +
+	"\rHealthRequest\"V\n" +
+	"\x0eWorkerIdentity\x12\x12\n" +
+	"\x04node\x18\x01 \x01(\tR\x04node\x12\x16\n" +
+	"\x06worker\x18\x02 \x01(\tR\x06worker\x12\x18\n" +
+	"\asession\x18\x03 \x01(\tR\asession\"F\n" +
+	"\fCommandFence\x12 \n" +
+	"\vincarnation\x18\x01 \x01(\tR\vincarnation\x12\x14\n" +
+	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\xbf\x02\n" +
 	"\x0eHealthResponse\x12@\n" +
 	"\vdevice_kind\x18\x01 \x01(\x0e2\x1f.cryovault.worker.v1.DeviceKindR\n" +
-	"deviceKind*X\n" +
+	"deviceKind\x12?\n" +
+	"\bidentity\x18\x02 \x01(\v2#.cryovault.worker.v1.WorkerIdentityR\bidentity\x127\n" +
+	"\x05fence\x18\x03 \x01(\v2!.cryovault.worker.v1.CommandFenceR\x05fence\x12+\n" +
+	"\x11simulator_enabled\x18\x04 \x01(\bR\x10simulatorEnabled\x12\x1b\n" +
+	"\tin_flight\x18\x05 \x01(\rR\binFlight\x12'\n" +
+	"\x0fentrance_closed\x18\x06 \x01(\bR\x0eentranceClosed\"\xd6\x01\n" +
+	"\x16SimulateCommandRequest\x12?\n" +
+	"\bidentity\x18\x01 \x01(\v2#.cryovault.worker.v1.WorkerIdentityR\bidentity\x127\n" +
+	"\x05fence\x18\x02 \x01(\v2!.cryovault.worker.v1.CommandFenceR\x05fence\x12!\n" +
+	"\foperation_id\x18\x03 \x01(\tR\voperationId\x12\x1f\n" +
+	"\vduration_ms\x18\x04 \x01(\rR\n" +
+	"durationMs\"\x19\n" +
+	"\x17SimulateCommandResponse\"\x88\x01\n" +
+	"\fDrainRequest\x12?\n" +
+	"\bidentity\x18\x01 \x01(\v2#.cryovault.worker.v1.WorkerIdentityR\bidentity\x127\n" +
+	"\x05fence\x18\x02 \x01(\v2!.cryovault.worker.v1.CommandFenceR\x05fence\"\xae\x01\n" +
+	"\rDrainResponse\x12?\n" +
+	"\bidentity\x18\x01 \x01(\v2#.cryovault.worker.v1.WorkerIdentityR\bidentity\x127\n" +
+	"\x05fence\x18\x02 \x01(\v2!.cryovault.worker.v1.CommandFenceR\x05fence\x12#\n" +
+	"\rqueue_drained\x18\x03 \x01(\bR\fqueueDrained*X\n" +
 	"\n" +
 	"DeviceKind\x12\x1b\n" +
 	"\x17DEVICE_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10DEVICE_KIND_TAPE\x10\x01\x12\x17\n" +
-	"\x13DEVICE_KIND_CHANGER\x10\x022\xb8\x01\n" +
+	"\x13DEVICE_KIND_CHANGER\x10\x022\xf6\x02\n" +
 	"\n" +
 	"TapeWorker\x12W\n" +
 	"\bDiscover\x12$.cryovault.worker.v1.DiscoverRequest\x1a%.cryovault.worker.v1.DiscoverResponse\x12Q\n" +
-	"\x06Health\x12\".cryovault.worker.v1.HealthRequest\x1a#.cryovault.worker.v1.HealthResponse2\xbb\x01\n" +
+	"\x06Health\x12\".cryovault.worker.v1.HealthRequest\x1a#.cryovault.worker.v1.HealthResponse\x12l\n" +
+	"\x0fSimulateCommand\x12+.cryovault.worker.v1.SimulateCommandRequest\x1a,.cryovault.worker.v1.SimulateCommandResponse\x12N\n" +
+	"\x05Drain\x12!.cryovault.worker.v1.DrainRequest\x1a\".cryovault.worker.v1.DrainResponse2\xf9\x02\n" +
 	"\rChangerWorker\x12W\n" +
 	"\bDiscover\x12$.cryovault.worker.v1.DiscoverRequest\x1a%.cryovault.worker.v1.DiscoverResponse\x12Q\n" +
-	"\x06Health\x12\".cryovault.worker.v1.HealthRequest\x1a#.cryovault.worker.v1.HealthResponseB\x18Z\x16cryovault/api/workerpbb\x06proto3"
+	"\x06Health\x12\".cryovault.worker.v1.HealthRequest\x1a#.cryovault.worker.v1.HealthResponse\x12l\n" +
+	"\x0fSimulateCommand\x12+.cryovault.worker.v1.SimulateCommandRequest\x1a,.cryovault.worker.v1.SimulateCommandResponse\x12N\n" +
+	"\x05Drain\x12!.cryovault.worker.v1.DrainRequest\x1a\".cryovault.worker.v1.DrainResponseB\x18Z\x16cryovault/api/workerpbb\x06proto3"
 
 var (
 	file_worker_inventory_proto_rawDescOnce sync.Once
@@ -361,31 +760,53 @@ func file_worker_inventory_proto_rawDescGZIP() []byte {
 }
 
 var file_worker_inventory_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_worker_inventory_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_worker_inventory_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_worker_inventory_proto_goTypes = []any{
-	(DeviceKind)(0),          // 0: cryovault.worker.v1.DeviceKind
-	(*DiscoverRequest)(nil),  // 1: cryovault.worker.v1.DiscoverRequest
-	(*DevicePath)(nil),       // 2: cryovault.worker.v1.DevicePath
-	(*DiscoverResponse)(nil), // 3: cryovault.worker.v1.DiscoverResponse
-	(*HealthRequest)(nil),    // 4: cryovault.worker.v1.HealthRequest
-	(*HealthResponse)(nil),   // 5: cryovault.worker.v1.HealthResponse
+	(DeviceKind)(0),                 // 0: cryovault.worker.v1.DeviceKind
+	(*DiscoverRequest)(nil),         // 1: cryovault.worker.v1.DiscoverRequest
+	(*DevicePath)(nil),              // 2: cryovault.worker.v1.DevicePath
+	(*DiscoverResponse)(nil),        // 3: cryovault.worker.v1.DiscoverResponse
+	(*HealthRequest)(nil),           // 4: cryovault.worker.v1.HealthRequest
+	(*WorkerIdentity)(nil),          // 5: cryovault.worker.v1.WorkerIdentity
+	(*CommandFence)(nil),            // 6: cryovault.worker.v1.CommandFence
+	(*HealthResponse)(nil),          // 7: cryovault.worker.v1.HealthResponse
+	(*SimulateCommandRequest)(nil),  // 8: cryovault.worker.v1.SimulateCommandRequest
+	(*SimulateCommandResponse)(nil), // 9: cryovault.worker.v1.SimulateCommandResponse
+	(*DrainRequest)(nil),            // 10: cryovault.worker.v1.DrainRequest
+	(*DrainResponse)(nil),           // 11: cryovault.worker.v1.DrainResponse
 }
 var file_worker_inventory_proto_depIdxs = []int32{
-	2, // 0: cryovault.worker.v1.DiscoverResponse.paths:type_name -> cryovault.worker.v1.DevicePath
-	0, // 1: cryovault.worker.v1.HealthResponse.device_kind:type_name -> cryovault.worker.v1.DeviceKind
-	1, // 2: cryovault.worker.v1.TapeWorker.Discover:input_type -> cryovault.worker.v1.DiscoverRequest
-	4, // 3: cryovault.worker.v1.TapeWorker.Health:input_type -> cryovault.worker.v1.HealthRequest
-	1, // 4: cryovault.worker.v1.ChangerWorker.Discover:input_type -> cryovault.worker.v1.DiscoverRequest
-	4, // 5: cryovault.worker.v1.ChangerWorker.Health:input_type -> cryovault.worker.v1.HealthRequest
-	3, // 6: cryovault.worker.v1.TapeWorker.Discover:output_type -> cryovault.worker.v1.DiscoverResponse
-	5, // 7: cryovault.worker.v1.TapeWorker.Health:output_type -> cryovault.worker.v1.HealthResponse
-	3, // 8: cryovault.worker.v1.ChangerWorker.Discover:output_type -> cryovault.worker.v1.DiscoverResponse
-	5, // 9: cryovault.worker.v1.ChangerWorker.Health:output_type -> cryovault.worker.v1.HealthResponse
-	6, // [6:10] is the sub-list for method output_type
-	2, // [2:6] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	2,  // 0: cryovault.worker.v1.DiscoverResponse.paths:type_name -> cryovault.worker.v1.DevicePath
+	0,  // 1: cryovault.worker.v1.HealthResponse.device_kind:type_name -> cryovault.worker.v1.DeviceKind
+	5,  // 2: cryovault.worker.v1.HealthResponse.identity:type_name -> cryovault.worker.v1.WorkerIdentity
+	6,  // 3: cryovault.worker.v1.HealthResponse.fence:type_name -> cryovault.worker.v1.CommandFence
+	5,  // 4: cryovault.worker.v1.SimulateCommandRequest.identity:type_name -> cryovault.worker.v1.WorkerIdentity
+	6,  // 5: cryovault.worker.v1.SimulateCommandRequest.fence:type_name -> cryovault.worker.v1.CommandFence
+	5,  // 6: cryovault.worker.v1.DrainRequest.identity:type_name -> cryovault.worker.v1.WorkerIdentity
+	6,  // 7: cryovault.worker.v1.DrainRequest.fence:type_name -> cryovault.worker.v1.CommandFence
+	5,  // 8: cryovault.worker.v1.DrainResponse.identity:type_name -> cryovault.worker.v1.WorkerIdentity
+	6,  // 9: cryovault.worker.v1.DrainResponse.fence:type_name -> cryovault.worker.v1.CommandFence
+	1,  // 10: cryovault.worker.v1.TapeWorker.Discover:input_type -> cryovault.worker.v1.DiscoverRequest
+	4,  // 11: cryovault.worker.v1.TapeWorker.Health:input_type -> cryovault.worker.v1.HealthRequest
+	8,  // 12: cryovault.worker.v1.TapeWorker.SimulateCommand:input_type -> cryovault.worker.v1.SimulateCommandRequest
+	10, // 13: cryovault.worker.v1.TapeWorker.Drain:input_type -> cryovault.worker.v1.DrainRequest
+	1,  // 14: cryovault.worker.v1.ChangerWorker.Discover:input_type -> cryovault.worker.v1.DiscoverRequest
+	4,  // 15: cryovault.worker.v1.ChangerWorker.Health:input_type -> cryovault.worker.v1.HealthRequest
+	8,  // 16: cryovault.worker.v1.ChangerWorker.SimulateCommand:input_type -> cryovault.worker.v1.SimulateCommandRequest
+	10, // 17: cryovault.worker.v1.ChangerWorker.Drain:input_type -> cryovault.worker.v1.DrainRequest
+	3,  // 18: cryovault.worker.v1.TapeWorker.Discover:output_type -> cryovault.worker.v1.DiscoverResponse
+	7,  // 19: cryovault.worker.v1.TapeWorker.Health:output_type -> cryovault.worker.v1.HealthResponse
+	9,  // 20: cryovault.worker.v1.TapeWorker.SimulateCommand:output_type -> cryovault.worker.v1.SimulateCommandResponse
+	11, // 21: cryovault.worker.v1.TapeWorker.Drain:output_type -> cryovault.worker.v1.DrainResponse
+	3,  // 22: cryovault.worker.v1.ChangerWorker.Discover:output_type -> cryovault.worker.v1.DiscoverResponse
+	7,  // 23: cryovault.worker.v1.ChangerWorker.Health:output_type -> cryovault.worker.v1.HealthResponse
+	9,  // 24: cryovault.worker.v1.ChangerWorker.SimulateCommand:output_type -> cryovault.worker.v1.SimulateCommandResponse
+	11, // 25: cryovault.worker.v1.ChangerWorker.Drain:output_type -> cryovault.worker.v1.DrainResponse
+	18, // [18:26] is the sub-list for method output_type
+	10, // [10:18] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_worker_inventory_proto_init() }
@@ -399,7 +820,7 @@ func file_worker_inventory_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_worker_inventory_proto_rawDesc), len(file_worker_inventory_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   5,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

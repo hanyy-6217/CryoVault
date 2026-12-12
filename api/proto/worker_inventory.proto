@@ -27,16 +27,57 @@ message DiscoverResponse {
 
 message HealthRequest {}
 
+message WorkerIdentity {
+  string node = 1;
+  string worker = 2;
+  string session = 3;
+}
+
+message CommandFence {
+  string incarnation = 1;
+  uint64 epoch = 2;
+}
+
 message HealthResponse {
   DeviceKind device_kind = 1;
+  WorkerIdentity identity = 2;
+  CommandFence fence = 3;
+  bool simulator_enabled = 4;
+  uint32 in_flight = 5;
+  bool entrance_closed = 6;
+}
+
+// The simulator delays completion locally and does not perform device I/O.
+message SimulateCommandRequest {
+  WorkerIdentity identity = 1;
+  CommandFence fence = 2;
+  string operation_id = 3;
+  uint32 duration_ms = 4;
+}
+
+message SimulateCommandResponse {}
+
+message DrainRequest {
+  WorkerIdentity identity = 1;
+  CommandFence fence = 2;
+}
+
+message DrainResponse {
+  WorkerIdentity identity = 1;
+  CommandFence fence = 2;
+  bool queue_drained = 3;
 }
 
 service TapeWorker {
   rpc Discover(DiscoverRequest) returns (DiscoverResponse);
   rpc Health(HealthRequest) returns (HealthResponse);
+  rpc SimulateCommand(SimulateCommandRequest) returns (SimulateCommandResponse);
+  rpc Drain(DrainRequest) returns (DrainResponse);
 }
 
 service ChangerWorker {
   rpc Discover(DiscoverRequest) returns (DiscoverResponse);
   rpc Health(HealthRequest) returns (HealthResponse);
+  rpc SimulateCommand(SimulateCommandRequest) returns (SimulateCommandResponse);
+  rpc Drain(DrainRequest) returns (DrainResponse);
 }
