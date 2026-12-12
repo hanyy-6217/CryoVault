@@ -28,8 +28,9 @@ type RecoveryRequest struct {
 // RecoveryApproval is an authenticated principal's approval of the exact
 // request. The caller verifies the principal and approval before calling.
 type RecoveryApproval struct {
-	Approver string
-	Request  RecoveryRequest
+	Approver        string
+	Request         RecoveryRequest
+	SignerKeySHA256 string `json:",omitempty"`
 }
 
 type RecoveryPermit struct {
@@ -73,11 +74,14 @@ func (s *EtcdStops) validRecovery(req RecoveryRequest) bool {
 }
 
 func recoveryApprovals(req RecoveryRequest, approvals [2]RecoveryApproval) ([2]RecoveryApproval, error) {
-	if approvals[0].Approver == approvals[1].Approver {
+	signed := approvals[0].SignerKeySHA256 != "" || approvals[1].SignerKeySHA256 != ""
+	if approvals[0].Approver == approvals[1].Approver ||
+		(signed && approvals[0].SignerKeySHA256 == approvals[1].SignerKeySHA256) {
 		return [2]RecoveryApproval{}, ErrDenied
 	}
 	for _, approval := range approvals {
-		if !etcdIdentity.MatchString(approval.Approver) || approval.Request != req {
+		if !etcdIdentity.MatchString(approval.Approver) || approval.Request != req ||
+			(signed && !isSHA256(approval.SignerKeySHA256)) {
 			return [2]RecoveryApproval{}, ErrDenied
 		}
 	}
@@ -204,6 +208,14 @@ func recoveryWindow(ctx context.Context, req RecoveryRequest) (context.Context, 
 // existing permit is historical evidence, never an instruction to reopen.
 func (s *EtcdStops) AuthorizeRecovery(ctx context.Context, req RecoveryRequest, approvals [2]RecoveryApproval,
 	mirror Reader) (RecoveryPermit, error) {
+	if approvals[0].SignerKeySHA256 != "" || approvals[1].SignerKeySHA256 != "" {
+		return RecoveryPermit{}, ErrDenied
+	}
+	return s.authorizeVerifiedRecovery(ctx, req, approvals, mirror)
+}
+
+func (s *EtcdStops) authorizeVerifiedRecovery(ctx context.Context, req RecoveryRequest, approvals [2]RecoveryApproval,
+	mirror Reader) (RecoveryPermit, error) {
 	if mirror == nil || !s.validRecovery(req) {
 		return RecoveryPermit{}, ErrDenied
 	}
@@ -260,6 +272,11 @@ func (s *EtcdStops) authorizeRecovery(ctx context.Context, view recoveryView, pe
 // recovery result and advancing to RUNNING in a new epoch. A transport error
 // may leave the result unknown; retry the same request or use ReadRecovery.
 func (s *EtcdStops) ApplyRecovery(ctx context.Context, req RecoveryRequest, mirror Reader) (RecoveryResult, error) {
+	return s.applyVerifiedRecovery(ctx, req, [2]RecoveryApproval{}, mirror)
+}
+
+func (s *EtcdStops) applyVerifiedRecovery(ctx context.Context, req RecoveryRequest, proofs [2]RecoveryApproval,
+	mirror Reader) (RecoveryResult, error) {
 	if mirror == nil || !s.validRecovery(req) {
 		return RecoveryResult{}, ErrDenied
 	}
@@ -274,6 +291,12 @@ func (s *EtcdStops) ApplyRecovery(ctx context.Context, req RecoveryRequest, mirr
 		}
 		if view.record.Permit.Request != req {
 			return RecoveryResult{}, ErrConflict
+		}
+		stored := view.record.Permit.Approvals
+		if stored[0].SignerKeySHA256 != "" || proofs != ([2]RecoveryApproval{}) {
+			if stored != proofs {
+				return RecoveryResult{}, ErrDenied
+			}
 		}
 		if view.result == wanted {
 			return wanted, nil

@@ -4,6 +4,7 @@ package workerclient_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"net/http"
 	"os"
@@ -323,18 +324,31 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, cluster
 		DeviceSHA256: strings.Repeat("1", 64), UnknownOperationsSHA256: strings.Repeat("2", 64),
 		Reason: "simulated worker tests completed", ExpiresAt: time.Now().Add(2 * time.Minute).Unix(),
 	}
-	same := safety.RecoveryApproval{Approver: "reviewer-a", Request: request}
-	if _, err := control.AuthorizeRecovery(ctx, request, [2]safety.RecoveryApproval{same, same}, mirror); err == nil {
+	grants := make([]safety.RecoverySigner, 0, 2)
+	var votes [2]safety.SignedRecoveryVote
+	for i, principal := range []string{"reviewer-a", "reviewer-b"} {
+		public, private, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grants = append(grants, safety.RecoverySigner{Principal: principal, Scope: cluster, Key: public})
+		votes[i] = safety.SignedRecoveryVote{Principal: principal,
+			Signature: ed25519.Sign(private, safety.RecoveryVotePayload(request, principal))}
+	}
+	authorizer, err := safety.NewRecoveryAuthorizer(grants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.AuthorizeSignedRecovery(ctx, request, authorizer, [2]safety.SignedRecoveryVote{votes[0], votes[0]}, mirror); err == nil {
 		t.Fatal("one principal issued a dual approval")
 	}
-	other := safety.RecoveryApproval{Approver: "reviewer-b", Request: request}
-	if _, err := control.AuthorizeRecovery(ctx, request, [2]safety.RecoveryApproval{same, other}, mirror); err != nil {
+	if _, err := control.AuthorizeSignedRecovery(ctx, request, authorizer, votes, mirror); err != nil {
 		t.Fatalf("authorize simulated recovery: %v", err)
 	}
 	if _, err := mirror.ReconcileRecovery(ctx, control, request.ID); err == nil {
 		t.Fatal("a pending permit was sufficient to recover the FDB mirror")
 	}
-	result, err := control.ApplyRecovery(ctx, request, mirror)
+	result, err := control.ApplySignedRecovery(ctx, request, authorizer, votes, mirror)
 	if err != nil || result.State.Mode != safety.Running || result.State.Fence.Epoch != halted.Fence.Epoch+1 {
 		t.Fatalf("commit authorized recovery: %+v, %v", result, err)
 	}
