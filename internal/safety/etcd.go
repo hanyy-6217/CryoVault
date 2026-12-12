@@ -39,8 +39,10 @@ func NewEtcdStops(endpoint, cluster string, client *http.Client) (*EtcdStops, er
 	if u.Scheme == "http" && !net.ParseIP(u.Hostname()).IsLoopback() {
 		return nil, fmt.Errorf("plaintext etcd gateway is restricted to a loopback test address")
 	}
+	transport := *client
+	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &EtcdStops{endpoint: strings.TrimSuffix(u.String(), "/"),
-		prefix: "/cryovault/safety/" + cluster + "/", client: client}, nil
+		prefix: "/cryovault/safety/" + cluster + "/", client: &transport}, nil
 }
 
 type gatewayRange struct {
@@ -77,9 +79,10 @@ type gatewayKV struct {
 }
 
 type gatewayRead struct {
-	Range struct {
+	Range *struct {
 		KVs []gatewayKV `json:"kvs"`
 	} `json:"response_range"`
+	Put *struct{} `json:"response_put"`
 }
 
 type gatewayResponse struct {
@@ -107,8 +110,13 @@ func (s *EtcdStops) txn(ctx context.Context, in gatewayTxn) (gatewayResponse, er
 	if response.StatusCode != http.StatusOK {
 		return gatewayResponse{}, fmt.Errorf("%w: etcd transaction returned HTTP %d", ErrUnavailable, response.StatusCode)
 	}
+	const maxResponse = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
+	if err != nil || len(body) > maxResponse {
+		return gatewayResponse{}, fmt.Errorf("%w: exceeded etcd response bounds or body read failed", ErrUnavailable)
+	}
 	var out gatewayResponse
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&out); err != nil {
+	if err := json.Unmarshal(body, &out); err != nil {
 		return gatewayResponse{}, fmt.Errorf("%w: invalid etcd response: %w", ErrUnavailable, err)
 	}
 	return out, nil
@@ -128,6 +136,9 @@ func (s *EtcdStops) view(ctx context.Context, keys ...string) ([]gatewayKV, erro
 	}
 	kvs := make([]gatewayKV, len(keys))
 	for i, result := range reply.Responses {
+		if result.Range == nil || result.Put != nil {
+			return nil, fmt.Errorf("%w: missing etcd range response", ErrUnavailable)
+		}
 		if len(result.Range.KVs) == 0 {
 			continue
 		}
@@ -146,10 +157,17 @@ func (s *EtcdStops) view(ctx context.Context, keys ...string) ([]gatewayKV, erro
 }
 
 func stateFromKV(kv gatewayKV) (State, error) {
-	var state State
-	if kv.Mod == "" || json.Unmarshal(kv.Value, &state) != nil || state.Fence.Incarnation == "" {
+	var wire struct {
+		Fence struct {
+			Incarnation string
+			Epoch       *uint64
+		}
+		Mode Mode
+	}
+	if kv.Mod == "" || json.Unmarshal(kv.Value, &wire) != nil || wire.Fence.Incarnation == "" || wire.Fence.Epoch == nil {
 		return State{}, fmt.Errorf("%w: safety state was not initialized or is invalid", ErrUnavailable)
 	}
+	state := State{Fence: Fence{Incarnation: wire.Fence.Incarnation, Epoch: *wire.Fence.Epoch}, Mode: wire.Mode}
 	switch state.Mode {
 	case Running, DrainScheduling, HaltImmediate, Halted, Maintenance, RecoveryReadonly:
 		return state, nil
@@ -191,6 +209,10 @@ func (s *EtcdStops) ApplyStop(ctx context.Context, cmd StopCommand) (StopResult,
 			if err != nil || planned != prior || prior.Command.ID != cmd.ID {
 				return StopResult{}, fmt.Errorf("%w: inconsistent stop receipt", ErrUnavailable)
 			}
+			if prior.State.Fence.Incarnation != current.Fence.Incarnation ||
+				prior.State.Fence.Epoch > current.Fence.Epoch {
+				return StopResult{}, ErrConflict
+			}
 			return PlanStop(current, cmd, &prior)
 		}
 		result, err := PlanStop(current, cmd, nil)
@@ -213,6 +235,10 @@ func (s *EtcdStops) ApplyStop(ctx context.Context, cmd StopCommand) (StopResult,
 			return StopResult{}, err
 		}
 		if reply.Succeeded {
+			if len(reply.Responses) != 2 || reply.Responses[0].Put == nil || reply.Responses[1].Put == nil ||
+				reply.Responses[0].Range != nil || reply.Responses[1].Range != nil {
+				return StopResult{}, fmt.Errorf("%w: incomplete etcd stop CAS response", ErrUnavailable)
+			}
 			return result, nil
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,6 +39,60 @@ func TestEtcdStopsRejectsPlaintextOutsideLoopback(t *testing.T) {
 	}
 	if _, err := NewEtcdStops("https://etcd.test:2379", "test", http.DefaultClient); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestEtcdRejectsRedirectAndIncompleteResponse(t *testing.T) {
+	redirected := make(chan struct{}, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		redirected <- struct{}{}
+	}))
+	defer target.Close()
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer redirect.Close()
+	client, err := NewEtcdStops(redirect.URL, "test", http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.ReadSafety(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("redirect was accepted: %v", err)
+	}
+	select {
+	case <-redirected:
+		t.Fatal("sent an etcd request through an HTTP redirect")
+	default:
+	}
+	for _, payload := range []string{
+		"{\"succeeded\":true,\"responses\":[{}]}",
+		"{\"succeeded\":true,\"responses\":[{\"response_range\":{}}]} {}",
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(payload))
+		}))
+		client, err := NewEtcdStops(server.URL, "test", http.DefaultClient)
+		if err != nil {
+			server.Close()
+			t.Fatal(err)
+		}
+		_, err = client.view(context.Background(), "state")
+		server.Close()
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("accepted incomplete or trailing etcd response: %v", err)
+		}
+	}
+}
+
+func TestEtcdStateRequiresExplicitEpoch(t *testing.T) {
+	missing := gatewayKV{Mod: "1", Value: []byte(`{"Fence":{"Incarnation":"inc-a"},"Mode":"RUNNING"}`)}
+	if _, err := stateFromKV(missing); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("missing stop epoch was accepted: %v", err)
+	}
+	seed := State{Fence: Fence{Incarnation: "inc-a"}, Mode: Running}
+	wire, _ := json.Marshal(seed)
+	if got, err := stateFromKV(gatewayKV{Mod: "1", Value: wire}); err != nil || got != seed {
+		t.Fatalf("explicit bootstrap epoch: %+v, %v", got, err)
 	}
 }
 
@@ -196,5 +251,17 @@ func TestEtcdStopRecovery(t *testing.T) {
 	}
 	if successes != 1 {
 		t.Fatalf("wanted exactly one successful CAS, got %d", successes)
+	}
+	if historical, err := store.ApplyStop(ctx, request); err != nil || historical != saved {
+		t.Fatalf("historical receipt within current incarnation: %+v, %v", historical, err)
+	}
+	other, _ := json.Marshal(State{Fence: Fence{Incarnation: "inc-b", Epoch: 8}, Mode: RecoveryReadonly})
+	if reply, err := store.txn(ctx, gatewayTxn{Success: []gatewayOperation{
+		{Put: &gatewayPut{Key: []byte(store.prefix + "state"), Value: other}},
+	}}); err != nil || !reply.Succeeded {
+		t.Fatalf("fixture restored a new incarnation: %+v, %v", reply, err)
+	}
+	if _, err := store.ApplyStop(ctx, request); !errors.Is(err, ErrConflict) {
+		t.Fatalf("accepted obsolete receipt from a prior incarnation: %v", err)
 	}
 }
