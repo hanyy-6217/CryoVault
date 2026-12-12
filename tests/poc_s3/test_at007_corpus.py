@@ -1,0 +1,87 @@
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tests.poc_s3.at007_corpus import BLOCK_BYTES, Corpus, DEFAULT_SEED, OBJECT_BYTES, TOTAL_BYTES
+
+
+MODULE = [sys.executable, "-m", "tests.poc_s3.at007_corpus"]
+OPTIONS = ["--total-bytes", "201", "--object-bytes", "80"]
+READER = """
+from pathlib import Path
+import sys
+path = Path(sys.argv[1]) / sys.argv[3]
+body = path.read_bytes()
+mode = sys.argv[2]
+if path.name == '000000000002.bin':
+    if mode == 'short':
+        body = body[:-1]
+    elif mode == 'long':
+        body += b'x'
+    elif mode == 'different':
+        body = bytes([body[0] ^ 1]) + body[1:]
+sys.stdout.buffer.write(body)
+if mode == 'failure' and path.name == '000000000002.bin':
+    sys.exit(7)
+"""
+
+
+class CorpusTest(unittest.TestCase):
+    def test_default_decimal_terabyte_and_larger_object_blocks(self):
+        corpus = Corpus(TOTAL_BYTES, OBJECT_BYTES, DEFAULT_SEED)
+        self.assertEqual((corpus.count - 1) * OBJECT_BYTES + corpus.length(corpus.count - 1), 10**12)
+        self.assertLess(corpus.length(0), 32 << 20)
+        self.assertNotEqual(corpus.key(255).split('/')[-2], corpus.key(256).split('/')[-2])
+        large = Corpus(1 << 30, 1 << 30, DEFAULT_SEED)
+        blocks = large.payload(0)
+        first, second = next(blocks), next(blocks)
+        self.assertEqual((len(first), len(second)), (BLOCK_BYTES, BLOCK_BYTES))
+        self.assertNotEqual(first, second)
+
+    def test_small_cli_round_trip_rejects_partial_readback(self):
+        plan = subprocess.run([*MODULE, "plan", *OPTIONS], capture_output=True, check=True)
+        records = [json.loads(line) for line in plan.stdout.splitlines()]
+        self.assertEqual([(record["ordinal"], record["length"]) for record in records], [(0, 80), (1, 80), (2, 41)])
+        corpus_id = "b97af4e1c8e8c243340cb221dd3d9f88cf0a394c079fb66009fb8d398632ab85"
+        self.assertEqual(records[0]['object_id'], f"at007/v1/{corpus_id}/0000000000/000000000000.bin")
+        with tempfile.TemporaryDirectory() as directory:
+            for record in records:
+                path = Path(directory, record["object_id"])
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("wb") as destination:
+                    subprocess.run([*MODULE, "emit", *OPTIONS, str(record["ordinal"])], stdout=destination, check=True)
+                self.assertEqual(path.stat().st_size, record["length"])
+            first = Path(directory, records[0]["object_id"]).read_bytes()
+            self.assertEqual(hashlib.sha256(first).hexdigest(),
+                             "dcada32c22493938f92cda9516af6bc80f055eb1854d9c9df5407426ce8d5789")
+            complete = self.run_verifier(directory, "complete")
+            self.assertEqual(complete.returncode, 0, complete.stderr)
+            summary = json.loads(complete.stdout)
+            self.assertEqual(summary["corpus_id"], corpus_id)
+            self.assertEqual(summary["verified_bytes"], 201)
+            self.assertEqual(summary["verified_objects"], 3)
+            self.assertEqual(summary["status"], "synthetic_corpus_bytes_verified")
+            self.assertEqual(self.run_verifier(directory, "complete").stdout, complete.stdout)
+            for mode, diagnostic in [("short", b"received 40"), ("long", b"exceeds expected 41"),
+                                     ("different", b"SHA-256 mismatch"), ("failure", b"exited 7")]:
+                with self.subTest(mode=mode):
+                    result = self.run_verifier(directory, mode)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, b"")
+                    self.assertIn(diagnostic, result.stderr)
+            Path(directory, records[-1]["object_id"]).unlink()
+            missing = self.run_verifier(directory, "complete")
+            self.assertEqual(missing.returncode, 1)
+            self.assertEqual(missing.stdout, b"")
+
+    def run_verifier(self, directory, mode):
+        return subprocess.run([*MODULE, "verify", *OPTIONS, "--", sys.executable, "-c", READER,
+                               directory, mode], capture_output=True, timeout=10)
+
+
+if __name__ == "__main__":
+    unittest.main()
