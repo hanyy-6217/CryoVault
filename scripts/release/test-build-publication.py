@@ -58,7 +58,9 @@ class BuildPublicationTests(unittest.TestCase):
             def compile_fixture(_source, _build, bundle, *_metadata):
                 fixture(bundle)
 
-            with patch.object(DIST, "compile_snapshot", side_effect=compile_fixture), \
+            with patch.object(DIST, "output", side_effect=["a" * 40, "12345"]), \
+                    patch.object(DIST.subprocess, "run"), \
+                    patch.object(DIST, "compile_snapshot", side_effect=compile_fixture), \
                     patch.object(DIST, "rename_new", side_effect=observe) as called, \
                     patch.object(DIST, "sync_path", side_effect=sync_and_record):
                 DIST.build_bundle(built, "HEAD", None)
