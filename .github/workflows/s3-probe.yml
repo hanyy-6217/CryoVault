@@ -107,7 +107,11 @@ jobs:
       - name: Bounded replica data plane
         run: python -m unittest -v tests.poc_dataplane.test_stream
       - name: Validate AT-007 synthetic corpus planning and readback
-        run: python -m unittest -v tests.poc_s3.test_at007_corpus
+        run: |
+          dir="$RUNNER_TEMP/cryovault-fdb"
+          export LD_LIBRARY_PATH="$dir"
+          python -m unittest -v tests.poc_s3.test_at007_corpus
+          python -u -m tests.poc_s3.at007_s3_smoke "$dir"
       - name: Short mixed-load endurance and resume check
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"

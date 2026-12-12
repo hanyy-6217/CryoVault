@@ -15,3 +15,11 @@ python3 -m tests.poc_s3.at007_corpus verify -- /path/to/read-recalled-object
 ```sh
 python3 -m unittest tests.poc_s3.test_at007_corpus
 ```
+
+
+使用真实隔离 FDB 和目录模拟介质运行小样签名 S3 回归。探针先上传并归档三个对象，移除 Staging 文件并重启网关，核对冷读拒绝，召回后将收到的字节交给独立语料校验。环境依赖与 [S3 主探针](README.md) 一致。
+
+```sh
+export LD_LIBRARY_PATH=/path/to/fdb
+python3.11 -u -m tests.poc_s3.at007_s3_smoke /path/to/fdb
+```
