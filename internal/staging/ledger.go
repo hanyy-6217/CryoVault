@@ -254,6 +254,10 @@ func (b *Budget) restore() error {
 	if err != nil {
 		return err
 	}
+	return b.restoreSnapshot(snapshot)
+}
+
+func (b *Budget) restoreSnapshot(snapshot budgetSnapshot) error {
 	if snapshot.Version != ledgerVersion || snapshot.Reservations == nil || !reflect.DeepEqual(snapshot.Config, b.config) {
 		return errors.New("ledger version or configured limits differ")
 	}

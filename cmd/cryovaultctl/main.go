@@ -19,6 +19,7 @@ const usage = `Usage:
   cryovaultctl inventory [--tape-socket PATH --changer-socket PATH]
   cryovaultctl device compare < binding.json
   cryovaultctl topology reconcile < topology.json
+  cryovaultctl staging status --directory DIR [--format json|prometheus]
   cryovaultctl manifest verify PAGE... < evidence.json
   cryovaultctl manifest verify-extents --segment-dir DIR [--max-bytes N] PAGE... < evidence.json
   cryovaultctl manifest extract-extent --segment-dir DIR --ordinal N PAGE... < evidence.json
@@ -41,6 +42,11 @@ func main() {
 		result, err = reconcileTopology(os.Stdin)
 	case len(args) == 2 && args[0] == "device" && args[1] == "compare":
 		result, err = compareDevice(os.Stdin, resource.DiscoverInventory)
+	case len(args) >= 2 && args[0] == "staging" && args[1] == "status":
+		result, err = stagingStatus(args[2:])
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
 	case len(args) >= 3 && args[0] == "manifest" && args[1] == "verify":
 		result, err = verifyManifest(os.Stdin, args[2:])
 	case len(args) >= 2 && args[0] == "manifest" && args[1] == "verify-extents":

@@ -2,6 +2,16 @@
 
 For the isolated single-owner path, initialize one Budget for the directory and reserve space for a stable operation ID before reading the payload. A tenant limit counts both live byte charges and active reservations. Upload, recall, and replica reservations can borrow headroom above each class's guaranteed allocation, up to the class's hard limit. Borrowing respects the remaining guarantees of other classes. Ordinary admission caps at the high watermark and resumes after usage falls to the low watermark. A separate recovery principal can continue within its recovery reserve.
 
+## Read-only budget observation
+
+```sh
+cryovaultctl staging status --directory "$staging_dir"
+cryovaultctl staging status --directory "$staging_dir" --format prometheus
+go test -race ./cmd/cryovaultctl -run TestStagingStatus
+```
+
+The CLI validates one visible ledger snapshot and reports configured capacity, watermarks, latched throttling and aggregate charges, guarantees, ceilings and borrowed bytes for the four fixed classes. Charges include active reservations and staged receipts. They represent the local logical budget. Filesystem space, unaccounted files and shared storage health require separate observations. The reader can run alongside the owner. It takes no ownership lock, does not sync the directory and returns a nonzero exit with no report if the ledger is missing, invalid or replaced while being read. The result is for monitoring only. Use the authoritative paths for admission, recovery and GC decisions.
+
 A caller with an expected SHA-256 and length can call StageVerified. The tentative file stays within the reservation, including when input is oversized. A failure retains the byte charge and binds a retry to the original receipt. A successful local file sync converts the reservation to a charge for the actual bytes and releases its concurrent slot. Replaying that receipt rechecks the stored file without reading the input stream or allocating a second candidate. If the file is missing or corrupt, the retry reports an error and keeps its capacity charge. Cancel handles reservations that have never started writing. Once a write has started, ConfirmReleased requires the caller's independent evidence that capacity can be released. Deletion of published data belongs to the ownership layer.
 
 Each Staging write keeps file creation, publication, candidate cleanup and directory sync on one open directory. A first write that reuses an existing digest file verifies its contents, syncs the retained inode, and checks that the digest name still refers to it after the directory sync. Receipt replay and directory inspection verify the existing file without syncing it. If the configured path resolves to a different directory during the write, the call reports an error. When replacement is detected after publication, the already published file is retained for reconciliation.
