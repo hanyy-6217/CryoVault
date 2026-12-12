@@ -16,7 +16,7 @@ import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import (
-    ACTIVE, COMMITTED, PENDING, SEALED, Probe, commit, expect_conflict, local_cluster,
+    ACTIVE, COMMITTED, CONFLICT, PENDING, SEALED, Probe, commit, expect_conflict, local_cluster,
 )
 
 PREPARING = b"PREPARING"
@@ -24,6 +24,7 @@ TIMED_OUT = 1031
 TOO_LARGE = 2101
 UNKNOWN = 1021
 NATIVE_FAULT_CASES = 160
+MAX_NATIVE_BATCHES = 5
 PLAN = ((b"version", 0, 100, 0, 4096, b"hash"),
         (b"version", 1, 100, 4096, 4096, b"hash2"))
 
@@ -83,7 +84,7 @@ def inject_outage(db, server):
           f"{TIMED_OUT}; first recovered read={outcome!r}, one winner and event", flush=True)
 
 
-def native_fault_client(cluster_file):
+def native_fault_client(cluster_file, first):
     if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
         raise ValueError("expected a disposable, loopback-only POC cluster")
     fdb.api_version(740)
@@ -92,7 +93,7 @@ def native_fault_client(cluster_file):
     fdb.options.set_client_buggify_enable()
     db = fdb.open(cluster_file)
     outcomes = {}
-    for index in range(NATIVE_FAULT_CASES):
+    for index in range(first, first + NATIVE_FAULT_CASES):
         probe = Probe(db, f"native-unknown-{index}")
         try:
             commit(probe.prepared_publish(b"A", 1))
@@ -101,32 +102,65 @@ def native_fault_client(cluster_file):
     print(json.dumps(outcomes))
 
 
+def publication_observation(probe, tr):
+    state, attempt, epoch = tuples.unpack(tr[probe.key("archive")].value)
+    assert (attempt, epoch) == (b"A", 1)
+    bundle = tr[probe.key("bnd", attempt)].value
+    events = tuples.range(probe.prefix + ("event",))
+    values = [row.value for row in tr.get_range(events.start, events.stop)]
+    assert tr[probe.key("vol_ref", 0, attempt)].value == b"media-01"
+    assert (state, bundle, values) in ((PENDING, SEALED, []), (COMMITTED, COMMITTED, [b"A"]))
+    return "committed" if state == COMMITTED else "pending"
+
+
+def finish_replay(probe, retry):
+    if retry != b"A":
+        assert retry is not None
+        try:
+            commit(retry)
+        except fdb.FDBError as error:
+            assert error.code == CONFLICT
+    assert publication_observation(probe, probe.transaction()) == "committed"
+
+
+def late_original(db):
+    probe = Probe(db, "native-unknown-late-original")
+    probe.begin_attempt()
+    original = probe.prepared_publish(b"A", 1)
+    pinned = probe.transaction()
+    read_version = pinned.get_read_version().wait()
+    retry = probe.prepared_publish(b"A", 1)
+    commit(original)
+    assert original.get_committed_version() > read_version
+    assert publication_observation(probe, pinned) == "pending"
+    expect_conflict(retry)
+    assert publication_observation(probe, probe.transaction()) == "committed"
+    print("P4-03: late original committed after the pinned read and fenced the prepared retry; one event", flush=True)
+
+
 def exercise_native_unknown(db, server):
-    for index in range(NATIVE_FAULT_CASES):
-        Probe(db, f"native-unknown-{index}").begin_attempt()
     cluster_file = server.args[server.args.index("-C") + 1]
-    result = subprocess.check_output(
-        [sys.executable, "-m", "tests.poc4.fault_probe", "--native-fault-client", cluster_file],
-        text=True, timeout=90,
-    )
-    outcomes = json.loads(result)
     observed = {"committed": 0, "pending": 0}
-    for index, code in outcomes.items():
-        if code != UNKNOWN:
-            continue
-        probe = Probe(db, f"native-unknown-{index}")
-        reconcile = probe.prepared_publish(b"A", 1)
-        if reconcile == b"A":
-            observed["committed"] += 1
-        else:
-            assert not probe.events()
-            assert db[probe.key("vol_ref", 0, b"A")] == b"media-01"
-            observed["pending"] += 1
-            commit(reconcile)
-        assert probe.prepared_publish(b"A", 1) == b"A"
-        assert [event.value for event in probe.events()] == [b"A"]
-    assert all(observed.values()), (observed, outcomes)
-    print(f"P4-03: native FDB {UNKNOWN}: {observed}; all reconciled to exactly one winner and event", flush=True)
+    for batch in range(MAX_NATIVE_BATCHES):
+        first = batch * NATIVE_FAULT_CASES
+        for index in range(first, first + NATIVE_FAULT_CASES):
+            Probe(db, f"native-unknown-{index}").begin_attempt()
+        result = subprocess.check_output(
+            [sys.executable, "-m", "tests.poc4.fault_probe", "--native-fault-client", str(first), cluster_file],
+            text=True, timeout=90,
+        )
+        for index, code in json.loads(result).items():
+            if code != UNKNOWN:
+                continue
+            probe = Probe(db, f"native-unknown-{index}")
+            outcome = publication_observation(probe, probe.transaction())
+            observed[outcome] += 1
+            if outcome == "pending":
+                finish_replay(probe, probe.prepared_publish(b"A", 1))
+        print(f"P4-03: native FDB {UNKNOWN} after batch {batch + 1}: {observed}", flush=True)
+        if all(observed.values()):
+            break
+    assert all(observed.values()), f"native publication coverage incomplete after {MAX_NATIVE_BATCHES} batches: {observed}"
 
 
 def batch_keys(probe, attempt, number, row):
@@ -368,16 +402,17 @@ def seeded_races(db):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
-    parser.add_argument("--native-fault-client", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--native-fault-client", type=int, metavar="FIRST", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not __debug__:
         parser.error("the probe requires enabled assertions")
-    if args.native_fault_client:
-        native_fault_client(str(args.release_dir))
+    if args.native_fault_client is not None:
+        native_fault_client(str(args.release_dir), args.native_fault_client)
         return
     fdb.api_version(740)
     with local_cluster(args.release_dir.resolve(), with_process=True) as (db, server):
         inject_outage(db, server)
+        late_original(db)
         exercise_native_unknown(db, server)
         exercise_batches_and_receipts(db)
         exercise_overwrite(db)
