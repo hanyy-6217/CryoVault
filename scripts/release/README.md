@@ -1,0 +1,43 @@
+# CV-002 · 只读 Worker 开发安装
+
+安装包包含 `cryovaultctl`、`cryo-tape-worker` 和 `cryo-changer-worker`。版本目录以 SHA-256 清单标识，记录源提交、目标架构、工具链和各二进制摘要。工具只使用当前用户的开发目录，验证使用合成 sysfs 和短路径私有 Unix socket。
+
+## 构建
+
+使用 Linux、Python 3.9+、Git、tar、仓库要求的 Go 以及 [Worker 构建依赖](../../worker/README.md)。C++ 构建使用 GNU 兼容工具链、CMake 与 pkg-config。相同提交、架构、工具链和依赖版本用于复现。同一 Linux ABI 下运行预检和安装，目标机需要自身的 gRPC、Protobuf 及其他链接库。
+
+```sh
+work=$(mktemp -d)
+release_tool=./scripts/release/worker-dist.py
+python3 "$release_tool" build "$work/bundle-a" --ref HEAD
+```
+
+已有目标兼容工具链镜像时，可在构建命令上加 `--image "$local_builder_image"`。该路径使用本地 Podman 镜像 ID，在禁网容器中只读挂载 Go 工具链和模块缓存。先确保需要的依赖已进入 Go 模块缓存。构建从指定 Git 提交的归档开始，使用固定提交时间和路径归一化，再执行 CTest、Go 到 C++ Worker 的 RPC 冒烟测试，以及进程停止和缺失角色检查。校验和用于字节完整性，安装包的来源和传输渠道须可信。
+
+## 预检、分批安装和回滚
+
+```sh
+root="$work/installed"
+python3 "$release_tool" preflight "$work/bundle-a"
+python3 "$release_tool" init "$root"
+release_a=$(python3 "$release_tool" stage "$root" "$work/bundle-a")
+python3 "$release_tool" activate "$root" "$release_a"
+```
+
+`init` 创建新的当前用户私有安装根。每次 `stage` 在根下先校验复制后的整个包并冒烟，成功后登记不可变版本。已登记的同一版本可重复检查。`activate` 校验目标内容和运行兼容性，再原子切换本地 `current` 指针。指针供后续手动启动选择所需版本，已有进程的生命周期由操作者独立管理。部署路径使用显式版本目录，便于检查或保留上个版本。
+
+准备另一个提交的安装包后，可分批切换和回滚。
+
+```sh
+release_b=$(python3 "$release_tool" stage "$root" "$work/bundle-b")
+previous=$(python3 "$release_tool" activate "$root" "$release_b")
+python3 "$release_tool" activate "$root" "${previous#releases/}"
+```
+
+任何校验或运行预检失败都保持现有选择。以两个不同提交的已构建包运行以下验收。测试使用专用临时安装根，覆盖校验和拒绝、路径保护、重复安装、原子切换和回滚。
+
+```sh
+python3 scripts/release/test-worker-dist.py "$work/bundle-a" "$work/bundle-b"
+```
+
+本工具覆盖只读开发安装、核验和回滚。生产交付、系统服务升级、数据库迁移和 HA 依照相应验收门禁。
