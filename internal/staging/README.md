@@ -6,7 +6,13 @@ A caller with an expected SHA-256 and length can call StageVerified. The tentati
 
 Each Staging write keeps file creation, publication, candidate cleanup and directory sync on one open directory. If the configured path resolves to a different directory during the write, the call reports an error. When replacement is detected after publication, the already published file is retained for reconciliation.
 
-The local ledger starts with the capacity available to its owner. Preexisting files, disk accounting, restart recovery and fencing across processes need a durable authority before deployment. Shared Staging, multipart response mapping and physical GC remain at their respective review gates.
+## Local restart-safe budget
+
+Use `CreateDurableBudget` once on a dedicated empty Linux directory. Subsequent owners use `OpenDurableBudget` with the same configuration. Use `Close` to release the process lock when no write is active. All writes to that directory must go through its active durable budget. Reserve capacity for the ledger files and filesystem overhead outside the configured payload budget.
+
+The ledger syncs the reservation before admission, the receipt and in-progress marker before input is read, and the settled charge after file and directory sync. It preserves tenant slots, watermark hysteresis and closed operation IDs across restarts. Reopening an interrupted or failed write preserves its full charge and receipt; `StageVerified` cannot consume input for that ID. `ConfirmReleased` requires independent caller evidence that releasing the charge is safe, including any candidate or published bytes left by the write. A ledger write failure rejects further budget mutations until the owner reopens and validates the persisted state. A missing ledger cannot be reopened or reinitialized in a previously claimed directory.
+
+The in-memory `NewBudget` remains available for isolated callers. The local ledger rewrites a synced snapshot on each mutation and retains closed IDs, so its sizing and compaction require separate work. Cross-host ownership, power-loss acceptance, shared Staging, multipart response mapping and physical GC remain at their review gates.
 
 ```sh
 go test -race ./internal/staging
@@ -15,3 +21,6 @@ go test -race ./internal/staging
 This test covers the local admission cases of AT-013, AT-015 and AT-054. Multipart, shared backend durability, S3 backpressure mapping and hardware portions use the full acceptance plan.
 
 For the local process-failure subcase of AT-011, run `go test -race -count=10 ./internal/staging -run '^TestStageProcessRestart$'`. The test kills one process after file and directory sync, and another while input is incomplete. It then verifies the durable receipt and checks that tentative bytes remain separate from published content. Shared-storage and host power-loss tests require their own evidence.
+
+
+Run the local durable owner acceptance with `go test -race -count=20 ./internal/staging -run '^TestDurableBudget'`. It covers SIGKILL during an actual partial write, second-owner exclusion, preservation of the settled receipt and full interrupted charge, and failure after publishing data before settling the ledger.

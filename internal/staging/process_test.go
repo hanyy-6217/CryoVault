@@ -70,8 +70,13 @@ func TestStageProcessHelper(t *testing.T) {
 
 func startStageProcess(t *testing.T, dir string) (*exec.Cmd, io.WriteCloser, *bufio.Reader) {
 	t.Helper()
+	return startStagingHelper(t, dir, "TestStageProcessHelper")
+}
+
+func startStagingHelper(t *testing.T, dir, testName string) (*exec.Cmd, io.WriteCloser, *bufio.Reader) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestStageProcessHelper$")
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+testName+"$")
 	cmd.Env = append(os.Environ(), "CRYOVAULT_STAGE_TEST_DIRECTORY="+dir)
 	input, err := cmd.StdinPipe()
 	if err != nil {

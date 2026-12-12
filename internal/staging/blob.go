@@ -51,9 +51,12 @@ func store(dir string, source io.Reader, expected *Blob) (Blob, error) {
 		return Blob{}, err
 	}
 	defer directory.Close()
+	return storeAt(dir, directory, source, expected)
+}
 
+func storeAt(dir string, directory *os.File, source io.Reader, expected *Blob) (Blob, error) {
 	dirFD := int(directory.Fd())
-	temp, err := createCandidate(dirFD)
+	temp, err := createTemporary(dirFD, ".incoming-")
 	if err != nil {
 		return Blob{}, err
 	}
@@ -114,11 +117,11 @@ func store(dir string, source io.Reader, expected *Blob) (Blob, error) {
 
 // Keep all namespace operations and the final sync on the same directory,
 // including cleanup if the configured path is replaced while reading input.
-func createCandidate(dirFD int) (*os.File, error) {
+func createTemporary(dirFD int, prefix string) (*os.File, error) {
 	for range 10 {
 		var token [16]byte
 		rand.Read(token[:])
-		name := ".incoming-" + hex.EncodeToString(token[:])
+		name := prefix + hex.EncodeToString(token[:])
 		fd, err := unix.Openat(dirFD, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0o600)
 		switch {
 		case err == nil:
@@ -151,6 +154,10 @@ func verifyExisting(dir string, expected Blob) error {
 		return err
 	}
 	defer directory.Close()
+	return verifyExistingInDirectory(dir, directory, expected)
+}
+
+func verifyExistingInDirectory(dir string, directory *os.File, expected Blob) error {
 	if err := verifyExistingAt(int(directory.Fd()), expected); err != nil {
 		return err
 	}

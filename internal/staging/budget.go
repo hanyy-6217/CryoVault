@@ -8,13 +8,15 @@ import (
 )
 
 var (
-	ErrQuota               = errors.New("staging quota exceeded")
-	ErrBackpressure        = errors.New("staging high-water backpressure")
-	ErrReservationConflict = errors.New("staging reservation identity conflict")
-	ErrReservationBusy     = errors.New("staging reservation is writing")
-	ErrReservationClosed   = errors.New("staging reservation is closed")
-	ErrNoReservation       = errors.New("staging reservation does not exist")
-	ErrReleaseEvidence     = errors.New("staging reservation requires release evidence")
+	ErrQuota                = errors.New("staging quota exceeded")
+	ErrBackpressure         = errors.New("staging high-water backpressure")
+	ErrReservationConflict  = errors.New("staging reservation identity conflict")
+	ErrReservationBusy      = errors.New("staging reservation is writing")
+	ErrReservationClosed    = errors.New("staging reservation is closed")
+	ErrNoReservation        = errors.New("staging reservation does not exist")
+	ErrReleaseEvidence      = errors.New("staging reservation requires release evidence")
+	ErrReservationUncertain = errors.New("staging write requires reconciliation")
+	ErrBudgetClosed         = errors.New("staging budget is closed")
 )
 
 type Class uint8
@@ -68,12 +70,13 @@ type tenantUsage struct {
 }
 
 type reservation struct {
-	request Request
-	receipt Blob
-	started bool
-	writing bool
-	staged  bool
-	closed  bool
+	request   Request
+	receipt   Blob
+	started   bool
+	writing   bool
+	staged    bool
+	closed    bool
+	uncertain bool
 }
 
 // Budget accounts for writes managed by a single local owner. Its configured
@@ -90,6 +93,9 @@ type Budget struct {
 	classBytes   [Recovery]int64
 	tenants      map[string]tenantUsage
 	reservations map[string]*reservation
+	ledger       *budgetLedger
+	ledgerErr    error
+	closed       bool
 }
 
 func NewBudget(dir string, cfg BudgetConfig) (*Budget, error) {
@@ -135,6 +141,9 @@ func (b *Budget) Reserve(req Request) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if err := b.checkOwner(); err != nil {
+		return err
+	}
 	if prior, exists := b.reservations[req.ID]; exists {
 		switch {
 		case prior.request != req:
@@ -168,7 +177,7 @@ func (b *Budget) Reserve(req Request) error {
 	used.active++
 	b.tenants[req.Tenant] = used
 	b.reservations[req.ID] = &reservation{request: req}
-	return nil
+	return b.persist()
 }
 
 func (b *Budget) reserveOrdinary(req Request) error {
@@ -208,6 +217,10 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 		return Blob{}, ErrBlobMismatch
 	}
 	b.mu.Lock()
+	if err := b.checkOwner(); err != nil {
+		b.mu.Unlock()
+		return Blob{}, err
+	}
 	entry, err := b.lookup(id)
 	if err != nil {
 		b.mu.Unlock()
@@ -225,6 +238,10 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 		b.mu.Unlock()
 		return Blob{}, ErrReservationBusy
 	}
+	if entry.uncertain {
+		b.mu.Unlock()
+		return Blob{}, ErrReservationUncertain
+	}
 	replay := entry.staged
 	if source == nil && !replay {
 		b.mu.Unlock()
@@ -232,28 +249,52 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 	}
 	entry.receipt = expected
 	entry.started, entry.writing = true, true
+	if !replay {
+		if err := b.persist(); err != nil {
+			entry.writing = false
+			b.mu.Unlock()
+			return Blob{}, err
+		}
+	}
 	b.mu.Unlock()
 
 	var blob Blob
 	if replay {
-		err = verifyExisting(b.dir, expected)
+		if b.ledger == nil {
+			err = verifyExisting(b.dir, expected)
+		} else {
+			err = verifyExistingInDirectory(b.dir, b.ledger.dir, expected)
+		}
 		if err != nil {
 			err = fmt.Errorf("%w: verify staged receipt: %w", ErrBlobMismatch, err)
 		} else {
 			blob = expected
 		}
-	} else {
+	} else if b.ledger == nil {
 		blob, err = StoreVerified(b.dir, source, expected)
+	} else {
+		blob, err = storeAt(b.dir, b.ledger.dir, source, &expected)
 	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	entry.writing = false
+	if ownerErr := b.checkOwner(); ownerErr != nil {
+		return Blob{}, errors.Join(err, ownerErr)
+	}
 	if err == nil && !replay {
 		// Keep the actual bytes charged until the ownership layer confirms
 		// release. Physical deduplication can make this conservative.
 		entry.staged = true
 		b.uncharge(entry, entry.request.Bytes-blob.Size, true)
+	}
+	if !replay {
+		// A failed durable write can have published bytes or left a candidate.
+		// Reconciliation must establish that another write is safe.
+		entry.uncertain = err != nil && b.ledger != nil
+		if persistErr := b.persist(); persistErr != nil {
+			return Blob{}, errors.Join(err, persistErr)
+		}
 	}
 	return blob, err
 }
@@ -284,6 +325,9 @@ func (b *Budget) ConfirmReleased(id string) error {
 func (b *Budget) close(id string, confirmed bool) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if err := b.checkOwner(); err != nil {
+		return err
+	}
 	entry, err := b.lookup(id)
 	switch {
 	case errors.Is(err, ErrReservationClosed):
@@ -301,7 +345,8 @@ func (b *Budget) close(id string, confirmed bool) error {
 	}
 	b.uncharge(entry, bytes, !entry.staged)
 	entry.closed = true
-	return nil
+	entry.uncertain = false
+	return b.persist()
 }
 
 func (b *Budget) uncharge(entry *reservation, bytes int64, active bool) {
