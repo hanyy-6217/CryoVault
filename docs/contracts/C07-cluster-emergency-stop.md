@@ -13,8 +13,8 @@
 | --- | --- |
 | EtcdStops.ApplyStop 与 ReadSafety | 使用线性化 etcd v3 事务，状态缺失或有租约时拒绝。提交结果未知时以同一 ID 重查或重试。 |
 | safety.Check | 先读镜像，再读权威状态。不可达、epoch 不一致和期限过期返回不同拒绝结果。 |
+| EtcdStops.RegisterWorkerSessions 和 ReadRegisteredWorkers | 登记受信的进程会话并保留曾登记的会话。名册和停止状态参与同一次比较更新，较早读取的名单或部分名单不能提交停止。 |
 | EtcdStops.ApplyScopedHalt、AcknowledgeStop 与 FinalizeHalt | 冻结当前停止 roster，按节点、Worker 和会话持久化 ACK，以同一 Stop Epoch 比较更新 HALTED。命令排空和物理隔离证据由实际设备接入层核验。 |
-
 | EtcdStops.AuthorizeRecovery、ApplyRecovery 与 ReadRecovery | 两个独立审批记录绑定相同请求、停止命令、适用范围、设备与未知操作摘要及有效期。核对原 HALTED、镜像、冻结 roster 与完整 ACK 后消费许可，以原 incarnation 的下一 epoch 原子写入 RUNNING 和恢复凭证。上游验证审批主体与原始证据。 |
 | EtcdStops.AuthorizeSignedRecovery 与 ApplySignedRecovery | 两位复核人分别对完整恢复请求签名。按可信配置核对签署人、独立 Ed25519 公钥及集群范围。许可持久记录复核人和公钥指纹。应用时重新验证当前授权及原许可签署证据。 |
 | Mirror.ReconcileRecovery | 只接受当前有效的权威恢复凭证。比较原 HALTED 镜像，在同一个 FDB 事务中写入新 RUNNING 和凭证摘要。返回成功前再次核对权威状态。通用停止同步持续拒绝 RUNNING 输入。 |
@@ -25,4 +25,10 @@
 
 ```sh
 CRYOVAULT_TEST_ETCD=/path/to/etcd go test -race ./internal/safety -run TestEtcdSignedRecovery
+```
+
+登记面只增加当前 incarnation 的会话。进程不响应或有同名新会话时仍保留旧成员。发令路径在首次使用会话前登记该会话，生产登记主体、会话退役和实际物理隔离证据由控制面和 HAL 另行核验。
+
+```sh
+CRYOVAULT_TEST_ETCD=/path/to/etcd go test -race ./internal/safety -run TestEtcdWorkerRegistration
 ```

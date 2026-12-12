@@ -246,6 +246,11 @@ func (s *EtcdStops) applyStop(ctx context.Context, cmd StopCommand, roster []Wor
 	if roster != nil {
 		keys = append(keys, rosterKey)
 	}
+	registeredIndex := len(keys)
+	registryKey := s.workerRegistryKey()
+	if cmd.Target == HaltImmediate {
+		keys = append(keys, registryKey)
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		kvs, err := s.view(ctx, keys...)
 		if err != nil {
@@ -278,6 +283,19 @@ func (s *EtcdStops) applyStop(ctx context.Context, cmd StopCommand, roster []Wor
 		state, _ := json.Marshal(result.State)
 		receipt, _ := json.Marshal(result)
 		comparisons := []gatewayCompare{revisionOf(stateKey, kvs[0]), revisionOf(receiptKey, gatewayKV{})}
+		if cmd.Target == HaltImmediate {
+			registry := kvs[registeredIndex]
+			if registry.Mod != "" {
+				registered, err := readWorkerRegistration(registry, current.Fence.Incarnation)
+				if err != nil {
+					return StopResult{}, err
+				}
+				if !slices.Equal(registered.Sessions, roster) {
+					return StopResult{}, ErrDenied
+				}
+			}
+			comparisons = append(comparisons, revisionOf(registryKey, registry))
+		}
 		puts := []gatewayPut{{Key: []byte(stateKey), Value: state}, {Key: []byte(receiptKey), Value: receipt}}
 		if roster != nil {
 			if kvs[2].Mod != "" {

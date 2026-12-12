@@ -176,6 +176,18 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	if err != nil || len(roster) != 2 {
 		t.Fatalf("incomplete scope before stop: %+v, %v", roster, err)
 	}
+	if err := control.RegisterWorkerSessions(ctx, running.Fence, roster); err != nil {
+		t.Fatalf("publish the authenticated Worker sessions: %v", err)
+	}
+	registered, err := control.ReadRegisteredWorkers(ctx)
+	if err != nil || len(registered) != len(roster) {
+		t.Fatalf("read durable Worker sessions: %+v, %v", registered, err)
+	}
+	partial := safety.StopCommand{ID: "partial-roster-refused", Actor: "test-operator",
+		Reason: "simulate omitted session", Fence: running.Fence, Target: safety.HaltImmediate}
+	if _, err := control.ApplyScopedHalt(ctx, partial, roster[:1]); !errors.Is(err, safety.ErrDenied) {
+		t.Fatalf("authority accepted a partial Worker registry: %v", err)
+	}
 	endpoints := snapshot.Endpoints()
 	coordinator := workerclient.Coordinator{Control: control, Mirror: mirror}
 	admitted := safety.Admission{OperationID: "test-in-flight", Action: safety.Write,
