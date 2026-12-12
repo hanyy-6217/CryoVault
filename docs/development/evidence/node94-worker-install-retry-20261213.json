@@ -1,0 +1,19 @@
+{
+  "node": "node94",
+  "run_directory": "/var/tmp/cv-install-sync.pe5Rvpfl",
+  "scope": "private development install with real Worker bundles and process termination",
+  "exit_code": 0,
+  "stdout": "Worker development stage, checksum refusal, verified status, stale rollback refusal, pre/post-rename interruption and durable retry passed",
+  "source_sha256": {
+    "scripts/release/worker-dist.py": "0fea36918648d9d013a37c33d00fcbb60a866c99dac45b4a3654649d4871e7e1",
+    "scripts/release/test-worker-dist.py": "f7755aee607293fd4d14bbe03f250c19e28244d3279a4cada1ef579220042aab"
+  },
+  "manifest_sha256": {
+    "bundle_a": "c71aae4b3c1da1574ed8cc3267b3671e9285008a97f097e5f4ab15d6825c3369",
+    "bundle_b": "397ec843c7f0fc263a587e3c297a744f50d53fd455fab5f148d91eed866782d8"
+  },
+  "checks": {
+    "kill_after_stage_rename_before_fsync": "retry fsynced releases directory and retained original directory inode",
+    "kill_after_activation_rename_before_fsync": "retry fsynced install root and retained original symlink inode"
+  }
+}

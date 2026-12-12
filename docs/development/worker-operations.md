@@ -17,7 +17,7 @@
 1. 在带有目标 Linux ABI 的可信环境验证包清单和依赖，使用独立目录完成两个 Worker 的私有 socket 冒烟。预检失败时保留详细错误，并检查目标机架构、动态库及包摘要。
 2. 将已核验的包登记到私有安装根。记录本次操作者、授权变更 ID、选中版本、目标版本、结果及 UTC 时间。切换和回滚均使用已核对的 `--expect-current`，读取 `status` 确认实际选择。
 3. 选择变更仅影响之后按该版本启动的进程。运行进程由各自维护边界处理。只读开发验证通过两个私有 socket 的设备盘点确认角色和身份。操作及诊断命令见[开发安装](../../scripts/release/README.md#预检分批安装和回滚)和[Worker](../../worker/README.md)。
-4. 结果未知时先核对 `status`，再对照运行进程和 socket。选中包异常时保留其清单、当前指针及独立证据，并使用已预检的回滚版本。数据库迁移恢复与软件版本切换分别验收，见 [v1.1 §12.4](../../CryoVault-Core-Engine-Implementation-Acceptance-v1.1.html#section-49)。
+4. 结果未知时先核对 `status`，再对照运行进程和 socket。已看到目标版本时按开发安装手册以当前目标为期望值重试，完成目录同步。选中包异常时保留其清单、当前指针及独立证据，并使用已预检的回滚版本。数据库迁移恢复与软件版本切换分别验收，见 [v1.1 §12.4](../../CryoVault-Core-Engine-Implementation-Acceptance-v1.1.html#section-49)。
 
 ## 只读故障取证
 

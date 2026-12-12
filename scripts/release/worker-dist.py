@@ -275,6 +275,8 @@ def stage(root, bundle):
         destination = releases / release_id
         if os.path.lexists(destination):
             require(load_manifest(destination) == release_id, "existing release contents disagree with its ID")
+            # A prior stage may have died after the rename and before this sync.
+            sync_path(releases)
             return release_id
         with tempfile.TemporaryDirectory(prefix=".stage-", dir=releases) as name:
             candidate = Path(name) / "bundle"
@@ -325,6 +327,8 @@ def activate(root, release_id, expect_current=None):
         destination = releases / release_id
         require(load_manifest(destination) == release_id, "requested release contents disagree with its ID")
         if selected == release_id:
+            # The selected link may have been published by an interrupted activation.
+            sync_path(root)
             return previous
         smoke(destination)
         temporary = root / (".current-" + secrets.token_hex(8))

@@ -26,7 +26,32 @@ import runpy
 import sys
 
 tool, root, release, step, *expectation = sys.argv[1:]
-if step in ('wait-lock', 'wait-status'):
+is_stage = step.startswith('stage-')
+sync_required = step in ('stage-resync', 'activate-resync')
+synced = False
+if sync_required:
+    sync_dir = Path(root) / 'releases' if is_stage else Path(root)
+    sync = os.fsync
+
+    def observe_sync(fd):
+        global synced
+        sync(fd)
+        if os.path.samestat(os.fstat(fd), sync_dir.stat()):
+            synced = True
+
+    os.fsync = observe_sync
+elif step == 'stage-after-rename':
+    rename = os.rename
+
+    def pause_stage(source, destination):
+        rename(source, destination)
+        if Path(destination).parent == Path(root) / 'releases':
+            print(step, flush=True)
+            if not sys.stdin.read(1):
+                raise RuntimeError('stage barrier released without test coordination')
+
+    os.rename = pause_stage
+elif step in ('wait-lock', 'wait-status'):
     lock = fcntl.flock
     expected_lock = fcntl.LOCK_SH if step == 'wait-status' else fcntl.LOCK_EX
     def check_exclusion(fd, flags):
@@ -55,9 +80,13 @@ else:
 
 if step == 'wait-status':
     sys.argv = [tool, 'status', root]
+elif is_stage:
+    sys.argv = [tool, 'stage', root, release]
 else:
     sys.argv = [tool, 'activate', root, release, *expectation]
 runpy.run_path(tool, run_name='__main__')
+if sync_required and not synced:
+    raise RuntimeError(f'retry skipped directory fsync: {sync_dir}')
 """
 
 
@@ -120,6 +149,39 @@ def exercise_interrupted_switch(root, release_a, release_b, step):
         assert pending[0].is_symlink(), "expected private orphan from the killed pre-rename publisher"
 
 
+def expect_synced_retry(root, target, step, expected, *, expect=None):
+    with operator(root, str(target), step, expect=expect) as retry:
+        result, diagnostic = retry.communicate(timeout=20)
+        assert retry.returncode == 0 and result.strip() == expected, diagnostic
+
+
+def exercise_interrupted_stage(root, bundle, release):
+    with operator(root, str(bundle), "stage-after-rename") as interrupted:
+        expect_barrier(interrupted, "stage-after-rename")
+        staged = root / "releases" / release
+        assert run("preflight", staged) == release
+        before = staged.stat()
+        interrupted.kill()
+        interrupted.communicate(timeout=10)
+        assert interrupted.returncode == -signal.SIGKILL
+    expect_synced_retry(root, bundle, "stage-resync", release)
+    assert os.path.samestat(before, staged.stat())
+
+
+def exercise_interrupted_activation_retry(root, release_a, release_b):
+    with operator(root, release_b, "after-replace", expect=release_a) as interrupted:
+        expect_barrier(interrupted, "after-replace")
+        interrupted.kill()
+        interrupted.communicate(timeout=10)
+        assert interrupted.returncode == -signal.SIGKILL
+    assert json.loads(run("status", root)) == {"selected_release_id": release_b}
+    before = (root / "current").lstat()
+    expect_synced_retry(root, release_b, "activate-resync", f"releases/{release_b}", expect=release_b)
+    assert os.path.samestat(before, (root / "current").lstat())
+    verify_current(root, release_b)
+    assert run("activate", root, release_a, "--expect-current", release_b) == f"releases/{release_b}"
+
+
 def exercise_stale_activation(root, release_a, release_b):
     # The second operator observes A, then waits while the first selects B.
     # Its rollback is rejected after the lock becomes available.
@@ -164,8 +226,8 @@ def exercise(bundle_a, bundle_b):
         assert "created by worker-dist.py init" in run("stage", unowned, bundle_a, fail=True)
         assert not list(unowned.iterdir())
 
-        for bundle, expected in ((bundle_a, release_a), (bundle_b, release_b), (bundle_a, release_a)):
-            assert run("stage", root, bundle) == expected
+        exercise_interrupted_stage(root, bundle_a, release_a)
+        assert run("stage", root, bundle_b) == release_b
         assert not current.exists() and not current.is_symlink()
 
         current.write_text("preexisting file\n")
@@ -192,6 +254,7 @@ def exercise(bundle_a, bundle_b):
         assert run("activate", root, release_a) == f"releases/{release_b}"
         exercise_interrupted_switch(root, release_a, release_b, "after-replace")
         exercise_stale_activation(root, release_a, release_b)
+        exercise_interrupted_activation_retry(root, release_a, release_b)
 
         with (root / "releases" / release_b / "bin" / "cryo-tape-worker").open("ab") as binary:
             binary.write(b"tampering")
@@ -204,7 +267,7 @@ def exercise(bundle_a, bundle_b):
         current.symlink_to(f"releases/{'0' * 64}")
         assert "expected a bundle directory" in run("status", root, fail=True)
 
-    print("Worker development stage, checksum refusal, verified status, stale rollback refusal and pre/post-rename interruption passed")
+    print("Worker development stage, checksum refusal, verified status, stale rollback refusal, pre/post-rename interruption and durable retry passed")
 
 
 def main():
