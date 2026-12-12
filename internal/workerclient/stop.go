@@ -51,9 +51,15 @@ func (c Coordinator) Halt(ctx context.Context, command safety.StopCommand, roste
 		return safety.State{}, err
 	}
 	last := accepted.State
-	current, err := c.Control.ReadSafety(ctx)
+	deadline, _ := ctx.Deadline()
+	check, finishCheck := context.WithTimeout(ctx, min(time.Until(deadline)/4, time.Second))
+	current, err := c.Control.ReadSafety(check)
+	finishCheck()
 	if err != nil {
-		return last, err
+		// The stop is already durable. Close reachable entrances even if
+		// etcd fails after acceptance. Persisting an ACK still requires the
+		// authority to revalidate the exact stop and worker scope.
+		return last, errors.Join(err, c.drain(ctx, command.ID, last.Fence, roster, workers))
 	}
 	if current.Fence != last.Fence || (current.Mode != safety.HaltImmediate && current.Mode != safety.Halted) {
 		return last, safety.ErrConflict

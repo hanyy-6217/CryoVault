@@ -15,4 +15,4 @@
 | safety.Check | 先读镜像，再读权威状态。不可达、epoch 不一致和期限过期返回不同拒绝结果。 |
 | EtcdStops.ApplyScopedHalt、AcknowledgeStop 与 FinalizeHalt | 冻结当前停止 roster，按节点、Worker 和会话持久化 ACK，以同一 Stop Epoch 比较更新 HALTED。命令排空和物理隔离证据由实际设备接入层核验。 |
 
-原生 [Go FDB 镜像](../../internal/safety/fdbmirror/README.md) 只允许更严格的停止状态，禁止用旧 epoch、旧 incarnation 或 RUNNING 观察放宽准入。测试覆盖真实 etcd 丢应答、重启、并发 Stop CAS 和真实 FDB 的镜像、冲突及停机拒绝。隔离联调以模拟 Worker 证据验证持久 ACK 和全 roster 确认。实际 Worker 接线、设备隔离和恢复授权按 [验收台账](../development/ACCEPTANCE.md) 继续。[etcd v3 HTTP 接口](https://etcd.io/docs/v3.6/dev-guide/api_grpc_gateway/)
+原生 [Go FDB 镜像](../../internal/safety/fdbmirror/README.md) 只允许更严格的停止状态，禁止用旧 epoch、旧 incarnation 或 RUNNING 观察放宽准入。[Go Worker 协调器](../../internal/workerclient/README.md) 并行请求本地入口关闭及排空，确认只从当前会话接收。真实 C++ 进程以模拟命令复验超时、重复停止、旧会话与在途完成。物理命令、设备隔离与恢复授权按 [验收台账](../development/ACCEPTANCE.md) 继续。[etcd v3 HTTP 接口](https://etcd.io/docs/v3.6/dev-guide/api_grpc_gateway/)

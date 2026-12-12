@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"cryovault/internal/safety"
 )
@@ -59,5 +60,43 @@ func TestDrainNeverPromotesUnverifiedEvidence(t *testing.T) {
 				t.Fatalf("got persisted=%+v err=%v, expected err=%v", store.ack, err, scenario.want)
 			}
 		})
+	}
+}
+
+type unavailableAfterAccept struct {
+	ControlStore
+	accepted safety.State
+}
+
+func (s unavailableAfterAccept) ApplyScopedHalt(_ context.Context, command safety.StopCommand, _ []safety.WorkerIdentity) (safety.StopResult, error) {
+	return safety.StopResult{Command: command, State: s.accepted}, nil
+}
+
+func (s unavailableAfterAccept) ReadSafety(ctx context.Context) (safety.State, error) {
+	<-ctx.Done()
+	return safety.State{}, safety.ErrUnavailable
+}
+
+func (s unavailableAfterAccept) AcknowledgeStop(context.Context, string, safety.Confirmation) error {
+	return safety.ErrUnavailable
+}
+
+type unusedMirror struct{ StopMirror }
+
+func TestAcceptedStopClosesEntranceIfAuthorityThenBecomesUnavailable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	state := safety.State{Fence: safety.Fence{Incarnation: "inc-a", Epoch: 5}, Mode: safety.HaltImmediate}
+	worker := safety.WorkerIdentity{Node: "node-a", Worker: "tape", Session: "session-a"}
+	coordinator := Coordinator{Control: unavailableAfterAccept{accepted: state}, Mirror: unusedMirror{}}
+	drained := false
+	endpoint := drainFunc(func(ctx context.Context, fence safety.Fence) (safety.Confirmation, error) {
+		drained = ctx.Err() == nil && fence == state.Fence
+		return safety.Confirmation{Worker: worker, Fence: fence, QueueDrained: true}, nil
+	})
+	result, err := coordinator.Halt(ctx, safety.StopCommand{ID: "known-halt"}, []safety.WorkerIdentity{worker},
+		map[safety.WorkerIdentity]DrainEndpoint{worker: endpoint})
+	if !drained || result != state || !errors.Is(err, safety.ErrUnavailable) {
+		t.Fatalf("got drained=%v state=%+v err=%v; want bounded drain without finalizing", drained, result, err)
 	}
 }

@@ -22,6 +22,12 @@ import (
 	"github.com/apple/foundationdb/bindings/go/src/fdb/tuple"
 )
 
+type afterAcceptReadFailure struct{ ControlStore }
+
+func (afterAcceptReadFailure) ReadSafety(context.Context) (safety.State, error) {
+	return safety.State{}, safety.ErrUnavailable
+}
+
 func startSimulation(t *testing.T, ctx context.Context, executable string,
 	kind workerpb.DeviceKind, node, worker string) *SimulationSession {
 	t.Helper()
@@ -153,9 +159,12 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	halt := safety.StopCommand{ID: "queue-halt", Actor: "test-operator", Reason: "simulated worker stop",
 		Fence: running.Fence, Target: safety.HaltImmediate}
 	short, stop := context.WithTimeout(ctx, 450*time.Millisecond)
-	initial, err := coordinator.Halt(short, halt, roster, endpoints)
+	// Drop the coordinator's read after etcd has accepted the scoped stop.
+	// Real worker endpoints still close and a durable ACK still uses etcd CAS.
+	lostRead := Coordinator{Control: afterAcceptReadFailure{ControlStore: control}, Mirror: mirror}
+	initial, err := lostRead.Halt(short, halt, roster, endpoints)
 	stop()
-	if err == nil || initial.Mode != safety.HaltImmediate {
+	if !errors.Is(err, safety.ErrUnavailable) || initial.Mode != safety.HaltImmediate {
 		t.Fatalf("reported success before worker queue drained: %+v, %v", initial, err)
 	}
 	current, err := control.ReadSafety(ctx)
