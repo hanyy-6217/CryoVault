@@ -152,6 +152,16 @@ def exercise(release, backup_cli, restore_cli, agent_binary, work):
               "source retained its post-checkpoint overwrite, deletion and insertion", flush=True)
 
 
+def backup_tools(release, client_root):
+    client = client_root / "usr"
+    backup_cli, restore_cli = client / "bin/fdbbackup", client / "bin/fdbrestore"
+    agent_binary = client / "lib/foundationdb/backup_agent/backup_agent"
+    for binary in (release / "fdbserver.x86_64", release / "fdbcli.x86_64", backup_cli, restore_cli, agent_binary):
+        if f"(v{VERSION})" not in run_cli(binary, "--version"):
+            raise ValueError(f"{binary.name} must be from FoundationDB {VERSION}")
+    return backup_cli, restore_cli, agent_binary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path, help="directory with verified fdbserver.x86_64 and fdbcli.x86_64")
@@ -159,12 +169,11 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("the probe requires enabled assertions")
-    release, client = args.release.resolve(), args.client_root.resolve() / "usr"
-    backup_cli, restore_cli = client / "bin/fdbbackup", client / "bin/fdbrestore"
-    agent_binary = client / "lib/foundationdb/backup_agent/backup_agent"
-    for binary in (release / "fdbserver.x86_64", release / "fdbcli.x86_64", backup_cli, restore_cli, agent_binary):
-        if f"(v{VERSION})" not in run_cli(binary, "--version"):
-            parser.error(f"{binary.name} must be from FoundationDB {VERSION}")
+    release = args.release.resolve()
+    try:
+        backup_cli, restore_cli, agent_binary = backup_tools(release, args.client_root.resolve())
+    except ValueError as error:
+        parser.error(str(error))
     fdb.api_version(740)
     with tempfile.TemporaryDirectory(prefix="cryo-fdb-backup-") as work:
         exercise(release, backup_cli, restore_cli, agent_binary, Path(work))
