@@ -1,0 +1,45 @@
+{
+  "acceptance": [
+    "CR4-003",
+    "AT-047",
+    "AT-053"
+  ],
+  "environment": "node94, FoundationDB 7.4.8 native backup and restore in separate loopback clusters, directory-backed simulated media and Worker",
+  "source_commit": "6b6cefc70645075ae5fe5eb06d1437aeee471e4e",
+  "source_sha256": {
+    "tests/poc_recovery/backup_replay_probe.py": "6cbeb016f8d4c810dcac8d2446d75fc6bef4ba010e48f08bc7edd97aa4c6becd",
+    "tests/poc_recovery/reconciliation_report.py": "c9ebcc2d2646d1d460ef34cdd03afcdf3513949a584889100df6411957dc2f07",
+    "tests/poc_recovery/format_permit_probe.py": "a44ee2d218f414d57d3161f52724fbaa4aee179648f11a7f32ae4ead117ac979"
+  },
+  "run_directory": "/var/tmp/cv-reclaim-evidence-revision.zKtqb2sy",
+  "started_at_utc": "2026-12-12T21:24:01Z",
+  "finished_at_utc": "2026-12-12T21:24:45Z",
+  "command": "python3.11 -u -m tests.poc_recovery.backup_replay_probe /var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb /var/tmp/cryovault-fdb-native-backup.ZN3y5C16",
+  "exit_code": 0,
+  "log_sha256": "96b5713c005abe8ed49b1d2a69ff62ffc507f9ee6054e53bc6274e7f4be15ebb",
+  "checkpoint": {
+    "restored_user_keys": 15,
+    "read_version": 23799999
+  },
+  "watermarks": {
+    "missing_page": {
+      "logical": 13,
+      "readable_bytes": 13
+    },
+    "complete_prefix": {
+      "logical": 18,
+      "readable_bytes": 16
+    }
+  },
+  "permit_checks": [
+    "AT-047/053 recovery evidence revision: identical retry retained its revision; missing or malformed revision and incoherent watermarks denied; byte-identical evidence restoration did not revive the permit; native 1020 rejected stale admission; accepted occupancy retained through evidence changes",
+    "AT-047/053 format permit at restored checkpoint 23799999: missing-page logical/byte 13/13 blocked issue; verified route via b'cold/7' reached 18/16; native 1020 rejected obsolete admission; accepted occupancy survived protection change, timeout and wrong completion until exact simulated Worker acknowledgement"
+  ],
+  "physical_format_executed": false,
+  "baseline": {
+    "commit": "1ab95158b46ffa147e771cc0e7ce072dd20ad5cc",
+    "run_directory": "/var/tmp/cv-reclaim-evidence-baseline.3qzrjttu",
+    "log_sha256": "512a136cc063694d9e5755a0a94b6f0fb47237703771e7a81839dcd8106f6f74",
+    "result": "Confirmed old permit still passed after recovery proof was removed and restored byte-for-byte"
+  }
+}
