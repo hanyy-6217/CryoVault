@@ -11,7 +11,7 @@ import sys
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc4.fdb_probe import Probe, commit, expect_conflict
+from tests.poc4.fdb_probe import CONFLICT, Probe, commit, expect_conflict
 
 CHECKPOINT = 10
 FIRST_END = 18
@@ -127,10 +127,13 @@ class Stream(Probe):
         return previous == end
 
     def target_receipt(self, expected, *, timeout=None):
-        _, _, end, _, _ = tuples.unpack(expected)
         tr = self.transaction()
         if timeout is not None:
             tr.options.set_timeout(timeout)
+        return self.target_receipt_at(tr, expected)
+
+    def target_receipt_at(self, tr, expected):
+        _, _, end, _, _ = tuples.unpack(expected)
         confirmed = tuples.unpack(tr[self.confirmed].value)[0]
         if (confirmed < end or tr[self.key("receipt", end)].value != expected or
                 not self.verified_target_prefix(tr, end)):
@@ -387,7 +390,11 @@ def reconnect_integrity(source_db, target_db, target_server):
                       "trimmed_through": FIRST_END}, sort_keys=True), flush=True)
 
 
-def native_client(source_file, target_file, start):
+def native_case(index, phase):
+    return f"native-{index}" if phase == "source" else f"native-target-{index}"
+
+
+def native_client(source_file, target_file, start, phase="source"):
     for cluster_file in (source_file, target_file):
         if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
             raise ValueError("expected two disposable loopback clusters")
@@ -400,14 +407,18 @@ def native_client(source_file, target_file, start):
     source_db, target_db = fdb.open(source_file), fdb.open(target_file)
     errors = {}
     for index in range(start, start + NATIVE_CASES):
-        case = f"native-{index}"
+        case = native_case(index, phase)
         source, target = Stream(source_db, case), Stream(target_db, case)
         try:
-            receipt = target.target_receipt(target.receipt(FIRST))
-            assert receipt is not None
-            tr = source.accept_source_confirmation(receipt)
+            if phase == "target":
+                tr = target.prepare_target_confirmation(target.receipt(FIRST))
+            else:
+                receipt = target.target_receipt(target.receipt(FIRST))
+                assert receipt is not None
+                tr = source.accept_source_confirmation(receipt)
         except fdb.FDBError:
             continue
+        assert tr is not None, (phase, case)
         try:
             commit(tr)
         except fdb.FDBError as error:
@@ -419,57 +430,102 @@ def cluster_file(server):
     return server.args[server.args.index("-C") + 1]
 
 
-def sample_unknown(source_db, source_server, target_db, target_server, observed, start):
+def confirmation_present(stream, expected, *, target=False):
+    tr = stream.transaction()
+    _, _, end, _, _ = tuples.unpack(expected)
+    marker = tr[stream.key("receipt", end)].value
+    assert marker is None or marker == expected
+    assert tr[stream.confirmed].value == tuples.pack((end if marker else CHECKPOINT,))
+    if target and marker is not None:
+        assert stream.target_receipt_at(tr, expected) == expected
+    return marker is not None
+
+
+def reconcile_confirmation(stream, receipt, present, *, target=False):
+    if not present:
+        prepare = stream.prepare_target_confirmation if target else stream.accept_source_confirmation
+        retry = prepare(receipt)
+        if retry is not None:
+            try:
+                commit(retry)
+            except fdb.FDBError as error:
+                # Only an identical late commit may win this race. The
+                # independent receipt check below must still succeed.
+                assert error.code == CONFLICT
+    assert confirmation_present(stream, receipt, target=target)
+
+
+def sample_unknown(source_db, source_server, target_db, target_server, observed, start, phase):
     for index in range(start, start + NATIVE_CASES):
-        case = f"native-{index}"
+        case = native_case(index, phase)
         source, target = Stream(source_db, case), Stream(target_db, case)
         source.seed()
         target.seed()
         source.source_seed(FIRST, retain_until=85)
         source.source_seed(NEXT, retain_until=110)
         commit(target.store_content(FIRST))
-        commit(target.prepare_target_confirmation(target.receipt(FIRST)))
+        if phase == "target":
+            commit(target.store_content(NEXT))
+            assert target.prepare_target_confirmation(target.receipt(NEXT)) is None
+        else:
+            commit(target.prepare_target_confirmation(target.receipt(FIRST)))
     output = subprocess.check_output(
-        [sys.executable, "-m", __spec__.name, cluster_file(source_server), cluster_file(target_server), str(start)],
+        [sys.executable, "-m", __spec__.name, cluster_file(source_server), cluster_file(target_server), str(start), phase],
         text=True, timeout=120,
     )
     errors = json.loads(output)
     for index in range(start, start + NATIVE_CASES):
-        case = f"native-{index}"
+        case = native_case(index, phase)
         source, target = Stream(source_db, case), Stream(target_db, case)
-        receipt = target.target_receipt(target.receipt(FIRST))
-        assert receipt is not None
-        marker = source.db[source.key("receipt", FIRST_END)]
-        assert marker is None or marker == receipt
-        assert source.db[source.confirmed] == tuples.pack((FIRST_END if marker else CHECKPOINT,))
-        assert_intact(source, FIRST)
-        if errors.get(str(index)) == UNKNOWN:
-            observed["committed" if marker else "uncommitted"] += 1
-        if marker is None:
+        expected = target.receipt(FIRST)
+        if phase == "target":
+            present = confirmation_present(target, expected, target=True)
+            if errors.get(str(index)) == UNKNOWN:
+                observed["committed" if present else "uncommitted"] += 1
+            assert not confirmation_present(source, expected)
             assert source.prepare_trim(FIRST_END, 1) is None
-            commit(source.accept_source_confirmation(receipt))
+            assert_intact(source, FIRST)
+            assert target.db[target.key("receipt", NEXT_END)] is None
+            reconcile_confirmation(target, expected, present, target=True)
+            assert target.prepare_target_confirmation(expected) is None
+
+        receipt = target.target_receipt(target.receipt(FIRST))
+        assert receipt == expected
+        present = confirmation_present(source, receipt)
+        assert_intact(source, FIRST)
+        if phase == "source" and errors.get(str(index)) == UNKNOWN:
+            observed["committed" if present else "uncommitted"] += 1
+        if not present:
+            assert source.prepare_trim(FIRST_END, 1) is None
+        reconcile_confirmation(source, receipt, present)
         assert source.accept_source_confirmation(receipt) is None
         assert source.db[source.key("receipt", FIRST_END)] == receipt
         commit(source.prepare_trim(FIRST_END, 1))
         assert_trimmed(source, target)
+        if phase == "target":
+            assert_intact(target, NEXT)
 
 
 def exercise_unknown(source_db, source_server, target_db, target_server):
-    observed = {"committed": 0, "uncommitted": 0}
-    attempts = 0
-    while attempts < NATIVE_CASES * NATIVE_ROUNDS and not all(observed.values()):
-        sample_unknown(source_db, source_server, target_db, target_server, observed, attempts)
-        attempts += NATIVE_CASES
-    assert all(observed.values()), (attempts, observed)
-    print(f"P4-14 native {UNKNOWN}, {attempts} source-ack attempts: {observed}; "
-          "durable target receipt reconciled, zero early source trims, exact scoped cleanup", flush=True)
+    for phase in ("target", "source"):
+        observed = {"committed": 0, "uncommitted": 0}
+        attempts = 0
+        while attempts < NATIVE_CASES * NATIVE_ROUNDS and not all(observed.values()):
+            sample_unknown(source_db, source_server, target_db, target_server, observed, attempts, phase)
+            attempts += NATIVE_CASES
+        assert all(observed.values()), (phase, attempts, observed)
+        print(f"P4-14 native {UNKNOWN}, {attempts} {phase}-ack attempts: {observed}; "
+              "durable target receipt reconciled, zero early source trims, exact scoped cleanup", flush=True)
 
 
 if __name__ == "__main__":
-    if not __debug__ or len(sys.argv) != 4:
-        raise SystemExit("expected disposable source and target cluster files and fault-client offset")
-    source_file, target_file, offset = sys.argv[1:]
+    if not __debug__ or len(sys.argv) not in (4, 5):
+        raise SystemExit("expected disposable source and target cluster files and fault-client offset and phase")
+    source_file, target_file, offset = sys.argv[1:4]
+    phase = sys.argv[4] if len(sys.argv) == 5 else "source"
     start = int(offset)
     if start not in range(0, NATIVE_CASES * NATIVE_ROUNDS, NATIVE_CASES):
         raise SystemExit("invalid fault-client offset")
-    native_client(source_file, target_file, start)
+    if phase not in ("source", "target"):
+        raise SystemExit("invalid confirmation fault phase")
+    native_client(source_file, target_file, start, phase)

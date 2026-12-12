@@ -1,0 +1,33 @@
+{
+  "fdb_version": "7.4.8",
+  "native_confirmation_samples": [
+    {
+      "attempts": 120,
+      "committed": 17,
+      "native_error": 1021,
+      "phase": "target",
+      "uncommitted": 4
+    },
+    {
+      "attempts": 120,
+      "committed": 16,
+      "native_error": 1021,
+      "phase": "source",
+      "uncommitted": 4
+    }
+  ],
+  "node": "node94",
+  "reconnect_integrity": {
+    "confirmed_while_damaged": 18,
+    "crossing_offer_conflict": 1020,
+    "source_after_repair": 25,
+    "source_while_damaged": 10,
+    "stale_confirmation_conflict": 1020,
+    "target_outage": 1031,
+    "trimmed_through": 18
+  },
+  "source_sha256": {
+    "tests/poc_recovery/remote_ack_probe.py": "293879dd39a9043509783cb27b364924b2aab17378e4e4560cba9b6014546b19"
+  },
+  "topology": "two isolated loopback databases"
+}
