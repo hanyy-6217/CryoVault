@@ -98,10 +98,28 @@ class Target(Stream):
         """Return this fixture's independently observed identity and checkpoint."""
         tr = self.transaction()
         incarnation = receipt_fields(tr[self.key("incarnation")].value)
-        checkpoint = receipt_fields(tr[self.cutoff].value)
-        if not valid_target(incarnation) or len(checkpoint) != 1 or type(checkpoint[0]) is not int:
+        checkpoint = self.checkpoint_at(tr)
+        if not valid_target(incarnation) or checkpoint is None or tr[self.cutoff].value != tuples.pack((checkpoint,)):
             return None
-        return tuples.pack((incarnation, checkpoint[0]))
+        return tuples.pack((incarnation, checkpoint))
+
+    def resume_checkpoint(self, previous, target, checkpoint):
+        """Admit an independently restored and verified applied checkpoint."""
+        if previous is None or not valid_transition(previous, target) or type(checkpoint) is not int:
+            return None
+        tr = self.transaction()
+        incarnation = self.key("incarnation")
+        boundary = tuples.pack((checkpoint,))
+        prior_checkpoint = self.checkpoint_at(tr)
+        if (tr[incarnation].value != tuples.pack(previous) or prior_checkpoint is None
+                or checkpoint < prior_checkpoint or tr[self.confirmed].value != boundary
+                or tr[self.key("checkpoint-applied")].value != boundary
+                or not self.verified_target_prefix(tr, checkpoint)):
+            return None
+        tr[incarnation] = tuples.pack(target)
+        tr[self.checkpoint] = boundary
+        tr[self.cutoff] = boundary
+        return tr
 
     def deliver(self, receipt):
         tr = self.transaction()

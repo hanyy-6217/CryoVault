@@ -12,6 +12,7 @@ import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import CONFLICT, Probe, commit, expect_conflict
+from tests.poc_recovery.reconciliation_report import receipt_fields
 
 CHECKPOINT = 10
 FIRST_END = 18
@@ -30,6 +31,7 @@ class Stream(Probe):
         self.identity = f"stream-{case}"
         self.confirmed = self.key("confirmed")
         self.cutoff = self.key("cutoff")
+        self.checkpoint = self.key("checkpoint")
         self.policy = self.key("retention-policy")
 
     def source_seed(self, export, retain_until):
@@ -44,11 +46,18 @@ class Stream(Probe):
         tr = self.transaction()
         tr[self.confirmed] = tuples.pack((CHECKPOINT,))
         tr[self.cutoff] = tuples.pack((CHECKPOINT,))
+        tr[self.checkpoint] = tuples.pack((CHECKPOINT,))
         tr[self.policy] = tuples.pack((1, 0))
         for name in CONSUMERS:
             tr[self.key("consumer", name)] = tuples.pack((FIRST_END,))
         tr[self.key("supported-checkpoint")] = tuples.pack((FIRST_END,))
         commit(tr)
+
+    def checkpoint_at(self, tr):
+        fields = receipt_fields(tr[self.checkpoint].value)
+        if len(fields) != 1 or type(fields[0]) is not int or fields[0] < CHECKPOINT:
+            return None
+        return fields[0]
 
     def receipt(self, export):
         predecessor, end, events, _ = export
@@ -68,6 +77,9 @@ class Stream(Probe):
                     for sequence, page_id, body in pages)):
             return None
         tr = self.transaction()
+        checkpoint = self.checkpoint_at(tr)
+        if checkpoint is None or predecessor < checkpoint:
+            return None
         confirmed = tuples.unpack(tr[self.confirmed].value)[0]
         if predecessor < confirmed < end:
             return None
@@ -110,8 +122,10 @@ class Stream(Probe):
     def verified_target_prefix(self, tr, end, *, limit=PREFIX_SCAN_LIMIT):
         # This disposable fixture retains a small bounded receipt chain. The
         # production protocol requires a supported checkpoint and retained proof.
-        previous = CHECKPOINT
-        span = tr.get_range(self.key("receipt", CHECKPOINT + 1), self.key("receipt", end + 1),
+        previous = self.checkpoint_at(tr)
+        if previous is None or end < previous:
+            return False
+        span = tr.get_range(self.key("receipt", previous + 1), self.key("receipt", end + 1),
                             limit=limit + 1)
         for index, row in enumerate(span):
             try:
@@ -134,6 +148,9 @@ class Stream(Probe):
 
     def target_receipt_at(self, tr, expected):
         _, _, end, _, _ = tuples.unpack(expected)
+        checkpoint = self.checkpoint_at(tr)
+        if checkpoint is None or end <= checkpoint:
+            return None
         confirmed = tuples.unpack(tr[self.confirmed].value)[0]
         if (confirmed < end or tr[self.key("receipt", end)].value != expected or
                 not self.verified_target_prefix(tr, end)):
