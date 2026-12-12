@@ -1,0 +1,359 @@
+"""Isolated CR4-001 transaction probe. HAL and physical I/O are deliberately absent."""
+
+import argparse
+from contextlib import contextmanager
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import time
+
+import fdb
+import fdb.tuple as tuples
+
+ACTIVE = b"ACTIVE"
+DRAINING = b"DRAINING"
+PENDING = b"PENDING"
+COMMITTED = b"COMMITTED"
+SEALED = b"SEALED"
+ABANDONED = b"ABANDONED"
+REAPING = b"REAPING"
+HELD = b"HELD"
+RUNNING = b"RUNNING"
+CONFLICT = 1020
+VOLUMES = 16
+
+
+@contextmanager
+def local_cluster(release):
+    with tempfile.TemporaryDirectory(prefix="cryovault-fdb-") as run:
+        path = Path(run)
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            address = f"127.0.0.1:{reservation.getsockname()[1]}"
+        config = path / "fdb.cluster"
+        config.write_text(f"cryovault:poc4@{address}\n")
+        for directory in ("data", "logs"):
+            (path / directory).mkdir()
+        server = subprocess.Popen(
+            [
+                str(release / "fdbserver.x86_64"),
+                "-p", address, "-l", address, "-C", str(config),
+                "-d", str(path / "data"), "-L", str(path / "logs"),
+            ],
+            stdout=subprocess.DEVNULL,
+        )
+        try:
+            subprocess.run(
+                [str(release / "fdbcli.x86_64"), "-C", str(config),
+                 "--exec", "configure new single memory"],
+                check=True, timeout=25,
+            )
+            yield fdb.open(str(config))
+        finally:
+            if server.poll() is None:
+                server.terminate()
+                try:
+                    server.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait(timeout=10)
+
+
+class Probe:
+    def __init__(self, db, case, volumes=1):
+        if not 1 <= volumes <= VOLUMES:
+            raise ValueError("volume count outside the probe limit")
+        self.db = db
+        self.prefix = ("cryovault-poc4", case)
+        self.volumes = range(volumes)
+
+    def key(self, *suffix):
+        return tuples.pack(self.prefix + suffix)
+
+    def transaction(self):
+        tr = self.db.create_transaction()
+        tr.options.set_timeout(4000)
+        return tr
+
+    def begin_attempt(self):
+        tr = self.transaction()
+        tr[self.key("archive")] = tuples.pack((PENDING, b"A", 1))
+        tr[self.key("bnd", b"A")] = SEALED
+        for vol in self.volumes:
+            tr[self.key("guard", vol)] = ACTIVE
+            tr[self.key("vol_ref", vol, b"A")] = b"media-01"
+        tr.commit().wait()
+
+    def prewrite(self, members):
+        # Six writes per object; limit each test batch to 300 keys.
+        spaces = ("loc", "chk", "t_idx", "bnd_obj", "placement_ref", "attempt_gc")
+        for start in range(0, members, 50):
+            tr = self.transaction()
+            for member in range(start, min(members, start + 50)):
+                for space in spaces:
+                    tr[self.key(space, b"A", member)] = b"member"
+            tr.commit().wait()
+
+    def prepared_publish(self, attempt, epoch):
+        tr = self.transaction()
+        status, winner, current_epoch = tuples.unpack(tr[self.key("archive")].value)
+        if status == COMMITTED and tr[self.key("bnd", winner)].value == COMMITTED:
+            return winner
+        if (status, winner, current_epoch) != (PENDING, attempt, epoch):
+            return None
+        if tr[self.key("bnd", attempt)].value != SEALED:
+            return None
+        for vol in self.volumes:
+            if tr[self.key("guard", vol)].value != ACTIVE:
+                return None
+            if tr[self.key("vol_ref", vol, attempt)].value != b"media-01":
+                return None
+        tr[self.key("bnd", attempt)] = COMMITTED
+        tr[self.key("archive")] = tuples.pack((COMMITTED, attempt, epoch))
+        event = tuples.pack_with_versionstamp(self.prefix + ("event", tuples.Versionstamp.incomplete(), b"archive"))
+        tr.set_versionstamped_key(event, attempt)
+        return tr
+
+    def locations(self, members):
+        tr = self.transaction()
+        status, winner, _ = tuples.unpack(tr[self.key("archive")].value)
+        if status != COMMITTED or tr[self.key("bnd", winner)].value != COMMITTED:
+            return [None] * len(members)
+        reads = [tr[self.key("loc", winner, member)] for member in members]
+        return [value.value for value in reads]
+
+    def events(self):
+        key_range = tuples.range(self.prefix + ("event",))
+        return list(self.db.get_range(key_range.start, key_range.stop))
+
+    def close_admission(self, vol=0):
+        tr = self.transaction()
+        assert tr[self.key("guard", vol)].value == ACTIVE
+        tr[self.key("guard", vol)] = DRAINING
+        tr.commit().wait()
+
+    def prepared_takeover(self):
+        tr = self.transaction()
+        if tuples.unpack(tr[self.key("archive")].value) != (PENDING, b"A", 1):
+            return None
+        assert tr[self.key("bnd", b"A")].value == SEALED
+        tr[self.key("archive")] = tuples.pack((PENDING, b"B", 2))
+        tr[self.key("bnd", b"A")] = ABANDONED
+        tr[self.key("bnd", b"B")] = SEALED
+        for vol in self.volumes:
+            tr[self.key("vol_ref", vol, b"B")] = b"media-01"
+        return tr
+
+
+def commit(tr):
+    tr.commit().wait()
+
+
+def expect_conflict(tr):
+    try:
+        tr.commit().wait()
+    except fdb.FDBError as err:
+        if err.code == CONFLICT:
+            return
+        raise
+    raise AssertionError("expected conflict but transaction committed")
+
+
+def sizes_and_visibility(db):
+    sizes = {}
+    for volumes in (1, 2, 16):
+        sizes[volumes] = []
+        for count in (1, 1000, 10000, 50000):
+            probe = Probe(db, f"volume-{volumes:04d}-count-{count:05d}", volumes)
+            probe.begin_attempt()
+            probe.prewrite(count)
+            sample = [0, count // 2, count - 1]
+            assert probe.locations(sample) == [None] * len(sample)
+            start = time.monotonic()
+            publish = probe.prepared_publish(b"A", 1)
+            size = publish.get_approximate_size().wait()
+            publish.commit().wait()
+            elapsed = time.monotonic() - start
+            assert elapsed <= 1
+            assert size <= (32 * 1024 if volumes == 1 else 128 * 1024)
+            assert probe.locations(sample) == [b"member"] * len(sample)
+            assert len(probe.events()) == 1
+            sizes[volumes].append(size)
+            print(f"P4-01/09 subset: volumes={volumes} members={count} bytes={size} publish_ms={elapsed * 1000:.1f}", flush=True)
+        assert len(set(sizes[volumes])) == 1, sizes
+    try:
+        Probe(db, "too-many-volumes", VOLUMES + 1)
+    except ValueError:
+        return
+    raise AssertionError("accepted 17 volumes")
+
+
+def exercise_races(db):
+    for run in range(20):
+        lost_reply = Probe(db, f"lost-reply-{run}")
+        lost_reply.begin_attempt()
+        commit(lost_reply.prepared_publish(b"A", 1))
+        # Simulate the application losing an already successful response.
+        assert lost_reply.prepared_publish(b"B", 2) == b"A"
+        assert lost_reply.prepared_takeover() is None
+        assert len(lost_reply.events()) == 1
+
+        retry = Probe(db, f"takeover-first-{run}")
+        retry.begin_attempt()
+        old_publish = retry.prepared_publish(b"A", 1)
+        commit(retry.prepared_takeover())
+        expect_conflict(old_publish)
+        assert retry.prepared_publish(b"A", 1) is None
+        commit(retry.prepared_publish(b"B", 2))
+        assert [event.value for event in retry.events()] == [b"B"]
+
+        publish_first = Probe(db, f"publish-first-{run}")
+        publish_first.begin_attempt()
+        takeover = publish_first.prepared_takeover()
+        commit(publish_first.prepared_publish(b"A", 1))
+        expect_conflict(takeover)
+
+        drain_first = Probe(db, f"drain-first-{run}", 2)
+        drain_first.begin_attempt()
+        publish = drain_first.prepared_publish(b"A", 1)
+        drain_first.close_admission(vol=1)
+        expect_conflict(publish)
+        assert drain_first.prepared_publish(b"A", 1) is None
+        assert not drain_first.events()
+
+        live_reference = Probe(db, f"live-reference-{run}", 2)
+        live_reference.begin_attempt()
+        commit(live_reference.prepared_publish(b"A", 1))
+        live_reference.close_admission(vol=1)
+        assert live_reference.db[live_reference.key("vol_ref", 1, b"A")] == b"media-01"
+        assert len(live_reference.events()) == 1
+
+    print("P4-03/04/06/07 subset: 20 repetitions per ordering passed", flush=True)
+
+
+def claim_gc(probe, owner, epoch):
+    tr = probe.transaction()
+    status, winner, _ = tuples.unpack(tr[probe.key("archive")].value)
+    assert status == COMMITTED and winner == b"B"
+    assert tr[probe.key("bnd", b"A")].value in (ABANDONED, REAPING)
+    previous = tr[probe.key("gc", b"A")].value
+    if previous is not None:
+        assert tuples.unpack(previous)[1] + 1 == epoch
+    tr[probe.key("bnd", b"A")] = REAPING
+    tr[probe.key("gc", b"A")] = tuples.pack((owner, epoch))
+    tr.commit().wait()
+
+
+def prepare_gc_batch(probe, owner, epoch):
+    tr = probe.transaction()
+    status, winner, _ = tuples.unpack(tr[probe.key("archive")].value)
+    if status != COMMITTED or winner != b"B" or tr[probe.key("bnd", b"A")].value != REAPING:
+        return None
+    if tr[probe.key("gc", b"A")].value != tuples.pack((owner, epoch)):
+        return None
+    entry_key = probe.key("directory", b"A", 0)
+    recorded = tr[entry_key].value
+    if recorded is None:
+        return None
+    assert recorded == probe.key("loc", b"A", 0)
+    del tr[recorded]
+    del tr[entry_key]
+    return tr
+
+
+def exercise_gc_handoff(db):
+    for run in range(20):
+        probe = Probe(db, f"gc-handoff-{run}")
+        probe.begin_attempt()
+        commit(probe.prepared_takeover())
+        tr = probe.transaction()
+        for attempt in (b"A", b"B"):
+            tr[probe.key("loc", attempt, 0)] = attempt
+            tr[probe.key("directory", attempt, 0)] = probe.key("loc", attempt, 0)
+        tr.commit().wait()
+        commit(probe.prepared_publish(b"B", 2))
+        claim_gc(probe, b"old", 1)
+        old_batch = prepare_gc_batch(probe, b"old", 1)
+        claim_gc(probe, b"new", 2)
+        expect_conflict(old_batch)
+        assert prepare_gc_batch(probe, b"old", 1) is None
+        commit(prepare_gc_batch(probe, b"new", 2))
+        assert prepare_gc_batch(probe, b"new", 2) is None
+        assert probe.db[probe.key("loc", b"A", 0)] is None
+        assert probe.locations([0]) == [b"B"]
+    print("P4-06 subset: 20 GC handoffs preserved the winning location", flush=True)
+
+
+def prepared_read_start(probe):
+    tr = probe.transaction()
+    if tr[probe.key("guard", 0)].value != ACTIVE or tr[probe.key("read-pin", 0)].value != HELD:
+        return None
+    tr[probe.key("read-pin", 0)] = RUNNING
+    return tr
+
+
+def exercise_read_drain(db):
+    for run in range(20):
+        for read_first in (False, True):
+            probe = Probe(db, f"read-drain-{read_first}-{run}")
+            probe.begin_attempt()
+            commit(probe.prepared_publish(b"A", 1))
+            tr = probe.transaction()
+            assert tr[probe.key("guard", 0)].value == ACTIVE
+            tr[probe.key("read-pin", 0)] = HELD
+            tr.commit().wait()
+
+            start = prepared_read_start(probe)
+            if read_first:
+                commit(start)
+            probe.close_admission()
+            if not read_first:
+                expect_conflict(start)
+                assert prepared_read_start(probe) is None
+            # Represent Reclaim switching away from this volume without releasing the reader.
+            tr = probe.transaction()
+            del tr[probe.key("vol_ref", 0, b"A")]
+            tr.commit().wait()
+            assert probe.db[probe.key("read-pin", 0)] == (RUNNING if read_first else HELD)
+    print("P4-11 subset: 20 repetitions per HELD-to-RUNNING/close ordering passed", flush=True)
+
+
+def exercise_checkpoint_boundary(db):
+    prefix = ("cryovault-poc4", "checkpoint")
+    early_application = db.create_transaction()
+    later_application = db.create_transaction()
+    early_key = tuples.pack_with_versionstamp(prefix + (tuples.Versionstamp.incomplete(), b"A"))
+    later_key = tuples.pack_with_versionstamp(prefix + (tuples.Versionstamp.incomplete(), b"B"))
+    early_application.set_versionstamped_key(early_key, b"A")
+    later_application.set_versionstamped_key(later_key, b"B")
+    commit(later_application)
+    checkpoint_tr = db.create_transaction()
+    checkpoint = checkpoint_tr.get_read_version().wait()
+    commit(early_application)
+
+    key_range = tuples.range(prefix)
+    events = list(db.get_range(key_range.start, key_range.stop))
+    assert [event.value for event in events] == [b"B", b"A"]
+    versions = [int.from_bytes(tuples.unpack(event.key)[-2].tr_version[:8], "big") for event in events]
+    assert versions[0] <= checkpoint < versions[1]
+    print("P4-13/14 subset: commit-order events respect the snapshot boundary", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("release_dir", type=Path, help="directory containing fdbserver.x86_64 and fdbcli.x86_64")
+    parser.add_argument("--races-only", action="store_true", help="skip the large bundle samples")
+    args = parser.parse_args()
+    fdb.api_version(740)
+    with local_cluster(args.release_dir.resolve()) as db:
+        if not args.races_only:
+            sizes_and_visibility(db)
+        exercise_races(db)
+        exercise_gc_handoff(db)
+        exercise_read_drain(db)
+        exercise_checkpoint_boundary(db)
+
+
+if __name__ == "__main__":
+    main()

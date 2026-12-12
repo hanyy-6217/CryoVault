@@ -6,6 +6,7 @@
 - [v6.2.1 研发计划](docs/development-plan-v6.2.1.md)列出模块依赖、三个 P0 的 LLD 和 PoC 安排，以及正式编码前的停点。
 - [核心引擎实施与验收规范 v1.1](CryoVault-Core-Engine-Implementation-Acceptance-v1.1.html)是待复审的实施规范，包含 P0 编码入口与验收矩阵。
 - [v6.2 架构参考稿](CryoVault-DevSpec-v6.2.html)提供结构与设计背景。若与终审记录冲突，以终审记录为准。
+- [开发验收记录](docs/acceptance-progress.md)记录真机盘点、事务 PoC 的实测范围与未关闭项。
 - [研发与验证规则](CONTRIBUTING.md)说明各阶段的准入与验收证据。
 
 旧 Phase 1 实现已从主工作区移除。[v5.0 设计](CryoVault-DevSpec-v5.0.html)供查阅版本演进。
