@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 )
 
 func recoveryKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
@@ -219,6 +220,25 @@ func TestEtcdRegisteredRecoveryFencesSignerUpdates(t *testing.T) {
 	if err != nil || obsolete.Status != "superseded" || obsolete.CommittedState != nil ||
 		obsolete.PermitSignerRevision == obsolete.CurrentSignerRevision {
 		t.Fatalf("obsolete signer policy inspection: %+v, %v", obsolete, err)
+	}
+	expiring, _ := requestRecovery(store, stop, halted, "expiring-registry")
+	expiring.ExpiresAt = time.Now().Add(3 * time.Second).Unix()
+	if _, err := store.AuthorizeRegisteredRecovery(ctx, expiring, sign(expiring), mirror); err != nil {
+		t.Fatal(err)
+	}
+	expiry := time.NewTimer(time.Until(time.Unix(expiring.ExpiresAt, 0)))
+	defer expiry.Stop()
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-expiry.C:
+	}
+	expired, err := store.InspectRecovery(ctx, expiring.ID)
+	if err != nil || expired.Status != "expired" || expired.CommittedState != nil {
+		t.Fatalf("expired recovery permit inspection: %+v, %v", expired, err)
+	}
+	if _, err := store.ApplyRegisteredRecovery(ctx, expiring, sign(expiring), mirror); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired permit advanced the stopped authority: %v", err)
 	}
 
 	fresh, _ := requestRecovery(store, stop, halted, "current-registry")
