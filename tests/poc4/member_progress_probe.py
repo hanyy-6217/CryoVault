@@ -14,6 +14,7 @@ from tests.poc4.fdb_probe import Probe, commit, expect_conflict
 
 UNKNOWN = 1021
 NATIVE_CASES = 120
+NATIVE_ROUNDS = 3
 FIRST = (b"v1", 1, 4)
 SECOND = (b"v2", 2, 4)
 SUPERSEDED = (b"v3", 1, 4)
@@ -194,7 +195,7 @@ def finish(consumer, event, later):
     assert len(task_rows) == 3
 
 
-def native_client(cluster_file):
+def native_client(cluster_file, start, modes):
     if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
         raise ValueError("expected a disposable loopback cluster")
     fdb.api_version(740)
@@ -203,8 +204,8 @@ def native_client(cluster_file):
     fdb.options.set_client_buggify_enable()
     db = fdb.open(cluster_file)
     errors = {}
-    for mode in MODES:
-        for index in range(NATIVE_CASES):
+    for mode in modes:
+        for index in range(start, start + NATIVE_CASES):
             case = f"native-{mode}-{index}"
             consumer = Consumer(db, case)
             try:
@@ -219,10 +220,10 @@ def native_client(cluster_file):
     print(json.dumps(errors))
 
 
-def exercise_unknown(db, server):
+def sample_unknown(db, cluster_file, evidence, start, modes):
     samples = []
-    for mode in MODES:
-        for index in range(NATIVE_CASES):
+    for mode in modes:
+        for index in range(start, start + NATIVE_CASES):
             case = f"native-{mode}-{index}"
             consumer = Consumer(db, case)
             consumer.seed()
@@ -232,11 +233,9 @@ def exercise_unknown(db, server):
                     commit(consumer.prepare_member(event.key))
             samples.append((mode, case, consumer.tasks(event.key)))
 
-    cluster_file = server.args[server.args.index("-C") + 1]
-    output = subprocess.check_output([sys.executable, "-m", __spec__.name, cluster_file],
+    output = subprocess.check_output([sys.executable, "-m", __spec__.name, cluster_file, str(start), *modes],
                                      text=True, timeout=120)
     errors = json.loads(output)
-    evidence = {mode: {"committed": 0, "uncommitted": 0} for mode in MODES}
     for mode, case, original_tasks in samples:
         # The faulting process has exited. Resolve unknown outcomes from FDB.
         resumed = Consumer(db, case)
@@ -255,12 +254,30 @@ def exercise_unknown(db, server):
             evidence[mode]["committed" if advanced else "uncommitted"] += 1
         finish(resumed, event.key, later.key)
 
-    assert all(all(outcomes.values()) for outcomes in evidence.values()), evidence
-    print(f"P4-13 native {UNKNOWN}, {NATIVE_CASES} attempts per phase: {evidence}; "
+
+def exercise_unknown(db, server):
+    cluster_file = server.args[server.args.index("-C") + 1]
+    evidence = {mode: {"committed": 0, "uncommitted": 0} for mode in MODES}
+    attempts = dict.fromkeys(MODES, 0)
+    for round_number in range(NATIVE_ROUNDS):
+        missing = [mode for mode, outcomes in evidence.items() if not all(outcomes.values())]
+        if not missing:
+            break
+        for mode in missing:
+            attempts[mode] += NATIVE_CASES
+        sample_unknown(db, cluster_file, evidence, round_number * NATIVE_CASES, missing)
+    assert all(all(outcomes.values()) for outcomes in evidence.values()), (attempts, evidence)
+    print(f"P4-13 native {UNKNOWN}, attempts per phase={attempts}: {evidence}; "
           "all resumed with two stable task records and cursor fenced until completion", flush=True)
 
 
 if __name__ == "__main__":
-    if not __debug__ or len(sys.argv) != 2:
+    if not __debug__ or len(sys.argv) not in (4, 5):
         raise SystemExit("expected the lifecycle harness's disposable fault-client invocation")
-    native_client(sys.argv[1])
+    cluster_file, offset, *modes = sys.argv[1:]
+    if any(mode not in MODES for mode in modes) or len(set(modes)) != len(modes):
+        raise SystemExit("invalid fault-client phases")
+    start = int(offset)
+    if start not in range(0, NATIVE_CASES * NATIVE_ROUNDS, NATIVE_CASES):
+        raise SystemExit("invalid fault-client offset")
+    native_client(cluster_file, start, modes)

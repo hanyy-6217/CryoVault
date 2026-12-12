@@ -18,6 +18,7 @@ NEXT_END = 25
 NOW = 100
 UNKNOWN = 1021
 NATIVE_CASES = 120
+NATIVE_ROUNDS = 3
 CONSUMERS = ("replication", "recovery")
 
 
@@ -260,7 +261,7 @@ def deterministic(source_db, target_db):
           "and three pages", flush=True)
 
 
-def native_client(source_file, target_file):
+def native_client(source_file, target_file, start):
     for cluster_file in (source_file, target_file):
         if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
             raise ValueError("expected two disposable loopback clusters")
@@ -272,7 +273,7 @@ def native_client(source_file, target_file):
     fdb.options.set_client_buggify_enable()
     source_db, target_db = fdb.open(source_file), fdb.open(target_file)
     errors = {}
-    for index in range(NATIVE_CASES):
+    for index in range(start, start + NATIVE_CASES):
         case = f"native-{index}"
         source, target = Stream(source_db, case), Stream(target_db, case)
         try:
@@ -291,8 +292,8 @@ def cluster_file(server):
     return server.args[server.args.index("-C") + 1]
 
 
-def exercise_unknown(source_db, source_server, target_db, target_server):
-    for index in range(NATIVE_CASES):
+def sample_unknown(source_db, source_server, target_db, target_server, observed, start):
+    for index in range(start, start + NATIVE_CASES):
         case = f"native-{index}"
         source, target = Stream(source_db, case), Stream(target_db, case)
         source.seed()
@@ -302,12 +303,11 @@ def exercise_unknown(source_db, source_server, target_db, target_server):
         commit(target.store_content(FIRST))
         commit(target.prepare_target_confirmation(target.receipt(FIRST)))
     output = subprocess.check_output(
-        [sys.executable, "-m", __spec__.name, cluster_file(source_server), cluster_file(target_server)],
+        [sys.executable, "-m", __spec__.name, cluster_file(source_server), cluster_file(target_server), str(start)],
         text=True, timeout=120,
     )
     errors = json.loads(output)
-    observed = {"committed": 0, "uncommitted": 0}
-    for index in range(NATIVE_CASES):
+    for index in range(start, start + NATIVE_CASES):
         case = f"native-{index}"
         source, target = Stream(source_db, case), Stream(target_db, case)
         receipt = target.db[target.key("receipt", FIRST_END)]
@@ -324,12 +324,24 @@ def exercise_unknown(source_db, source_server, target_db, target_server):
         assert source.db[source.key("receipt", FIRST_END)] == receipt
         commit(source.prepare_trim(FIRST_END, 1))
         assert_trimmed(source, target)
-    assert all(observed.values()), observed
-    print(f"P4-14 native {UNKNOWN}, {NATIVE_CASES} source-ack attempts: {observed}; "
+
+
+def exercise_unknown(source_db, source_server, target_db, target_server):
+    observed = {"committed": 0, "uncommitted": 0}
+    attempts = 0
+    while attempts < NATIVE_CASES * NATIVE_ROUNDS and not all(observed.values()):
+        sample_unknown(source_db, source_server, target_db, target_server, observed, attempts)
+        attempts += NATIVE_CASES
+    assert all(observed.values()), (attempts, observed)
+    print(f"P4-14 native {UNKNOWN}, {attempts} source-ack attempts: {observed}; "
           "durable target receipt reconciled, zero early source trims, exact scoped cleanup", flush=True)
 
 
 if __name__ == "__main__":
-    if not __debug__ or len(sys.argv) != 3:
-        raise SystemExit("expected disposable source and target cluster files")
-    native_client(*sys.argv[1:])
+    if not __debug__ or len(sys.argv) != 4:
+        raise SystemExit("expected disposable source and target cluster files and fault-client offset")
+    source_file, target_file, offset = sys.argv[1:]
+    start = int(offset)
+    if start not in range(0, NATIVE_CASES * NATIVE_ROUNDS, NATIVE_CASES):
+        raise SystemExit("invalid fault-client offset")
+    native_client(source_file, target_file, start)
