@@ -77,3 +77,26 @@ type failingReader struct{}
 func (failingReader) Read([]byte) (int, error) {
 	return 0, errors.New("input interrupted")
 }
+
+func TestStoreVerifiedDiscardsMismatchedRecallBeforePublishing(t *testing.T) {
+	dir := t.TempDir()
+	expected := staging.Blob{SHA256: abcSHA256, Size: 3}
+	for _, body := range []string{"ab", "abcd", "xyz"} {
+		if _, err := staging.StoreVerified(dir, strings.NewReader(body), expected); !errors.Is(err, staging.ErrBlobMismatch) {
+			t.Fatalf("bad recall %q returned %v", body, err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("invalid recall left staged files: %v, %v", entries, err)
+	}
+
+	got, err := staging.StoreVerified(dir, strings.NewReader("abc"), expected)
+	if err != nil || got != expected {
+		t.Fatalf("good recall returned %+v, %v", got, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, abcSHA256))
+	if err != nil || string(data) != "abc" {
+		t.Fatalf("verified recall staged %q: %v", data, err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 )
@@ -19,9 +20,30 @@ type Blob struct {
 	Size   int64
 }
 
+// ErrBlobMismatch reports that a recalled stream disagrees with its committed receipt.
+var ErrBlobMismatch = errors.New("staging blob does not match its receipt")
+
 // Store writes and syncs bytes in dir before making them available by content ID.
 // An existing file is accepted only if the bytes still match that ID.
 func Store(dir string, source io.Reader) (Blob, error) {
+	return store(dir, source, nil)
+}
+
+// StoreVerified stages a recalled stream only if its size and SHA-256 match the
+// expected receipt. Additional input is detected without copying it in full.
+func StoreVerified(dir string, source io.Reader, expected Blob) (Blob, error) {
+	digest, err := hex.DecodeString(expected.SHA256)
+	if err != nil || len(digest) != sha256.Size || hex.EncodeToString(digest) != expected.SHA256 ||
+		expected.Size < 0 {
+		return Blob{}, fmt.Errorf("%w: invalid expected receipt", ErrBlobMismatch)
+	}
+	if expected.Size < math.MaxInt64 {
+		source = io.LimitReader(source, expected.Size+1)
+	}
+	return store(dir, source, &expected)
+}
+
+func store(dir string, source io.Reader, expected *Blob) (Blob, error) {
 	directory, err := os.Open(dir)
 	if err != nil {
 		return Blob{}, err
@@ -40,6 +62,10 @@ func Store(dir string, source io.Reader) (Blob, error) {
 	if err != nil {
 		return Blob{}, err
 	}
+	blob := Blob{SHA256: hex.EncodeToString(digest.Sum(nil)), Size: size}
+	if expected != nil && blob != *expected {
+		return Blob{}, ErrBlobMismatch
+	}
 	if err := temp.Sync(); err != nil {
 		return Blob{}, err
 	}
@@ -47,7 +73,6 @@ func Store(dir string, source io.Reader) (Blob, error) {
 		return Blob{}, err
 	}
 
-	blob := Blob{SHA256: hex.EncodeToString(digest.Sum(nil)), Size: size}
 	destination := filepath.Join(dir, blob.SHA256)
 	if err := os.Link(temp.Name(), destination); err != nil {
 		if !errors.Is(err, os.ErrExist) {
