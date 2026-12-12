@@ -22,6 +22,7 @@ func safetyStatus(args []string) (any, error) {
 	ca := flags.String("ca", "", "PEM CA bundle for verifying the HTTPS endpoint")
 	cert := flags.String("cert", "", "PEM client certificate")
 	key := flags.String("key", "", "PEM client private key file")
+	tokenFile := flags.String("token-file", "", "private file with an etcd gateway authorization token (HTTPS only)")
 	format := flags.String("format", "json", "output format: json or prometheus")
 	if err := flags.Parse(args); err != nil {
 		return nil, err
@@ -35,6 +36,11 @@ func safetyStatus(args []string) (any, error) {
 	client, err := safetyStatusClient(*endpoint, *ca, *cert, *key)
 	if err != nil {
 		return nil, err
+	}
+	if *tokenFile != "" {
+		if err := addSafetyToken(client, *endpoint, *tokenFile); err != nil {
+			return nil, err
+		}
 	}
 	defer client.CloseIdleConnections()
 	authority, err := safety.NewEtcdStops(*endpoint, *cluster, client)

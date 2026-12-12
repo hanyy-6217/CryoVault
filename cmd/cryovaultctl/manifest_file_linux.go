@@ -15,7 +15,7 @@ import (
 )
 
 func openManifestPage(path string) (io.ReadCloser, error) {
-	file, _, err := openManifestFile(unix.AT_FDCWD, path, "page file", manifest.MaxEncodedPageBytes)
+	file, _, err := openRegularFile(unix.AT_FDCWD, path, "page file", manifest.MaxEncodedPageBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -23,7 +23,7 @@ func openManifestPage(path string) (io.ReadCloser, error) {
 }
 
 func openDetachedEvidenceFile(path string) (io.ReadCloser, error) {
-	file, _, err := openManifestFile(unix.AT_FDCWD, path, "evidence file", maxManifestEvidenceBytes)
+	file, _, err := openRegularFile(unix.AT_FDCWD, path, "evidence file", maxManifestEvidenceBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +31,7 @@ func openDetachedEvidenceFile(path string) (io.ReadCloser, error) {
 }
 
 func openVolumePage(directory *os.File, path string) (io.ReadCloser, error) {
-	file, _, err := openManifestFile(int(directory.Fd()), path, "page file", manifest.MaxEncodedPageBytes)
+	file, _, err := openRegularFile(int(directory.Fd()), path, "page file", manifest.MaxEncodedPageBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func openManifestDirectory(path string) (*os.File, error) {
 }
 
 func openManifestSegment(directory *os.File, id string) (manifest.Segment, int64, error) {
-	file, info, err := openManifestFile(int(directory.Fd()), id, "segment file", 0)
+	file, info, err := openRegularFile(int(directory.Fd()), id, "segment file", 0)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -68,7 +68,7 @@ func (segment *manifestSegment) Close() error {
 	return errors.Join(err, segment.File.Close())
 }
 
-func openManifestFile(directory int, path, kind string, maxSize int64) (*os.File, os.FileInfo, error) {
+func openRegularFile(directory int, path, kind string, maxSize int64) (*os.File, os.FileInfo, error) {
 	// O_PATH pins the selected inode without opening it for I/O. A normal
 	// open before checking the type can hang on a FIFO or open a tape device.
 	fd, err := unix.Openat(directory, path, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)

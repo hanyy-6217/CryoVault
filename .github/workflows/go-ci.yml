@@ -31,3 +31,4 @@ jobs:
           ctl="$RUNNER_TEMP/cryovaultctl"
           go build -o "$ctl" ./cmd/cryovaultctl
           python3 -u -m tests.poc_safety.observe_metrics "$ctl" "$etcd_binary"
+          python3 -u -m tests.poc_safety.observe_rbac "$ctl" "$etcd_binary"

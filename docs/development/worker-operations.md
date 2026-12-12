@@ -56,3 +56,21 @@ python3 -u -m tests.poc_safety.observe_metrics /tmp/cryovaultctl "$etcd_binary"
 ### 跨主机时间取证
 
 跨节点 TLS、凭据有效期及时间型验收记录采样时读 `timedatectl show -p NTPSynchronized`、`chronyc tracking` 与 `chronyc activity`。如果 chronyd 自报本地参考、无来源，记录该状态及相对差值。可将 SSH 返回的目标实时时钟夹在同一次调用前后的本机观测之间，报告时差上下界。单机故障时长使用同一个单调时钟。已有节点提供 NTP 服务时，将同步源配置及其依赖方列入维护窗口评审。
+
+### 只读 etcd 角色
+
+启用 etcd RBAC 后，`safety status --token-file PATH` 使用授权服务签发的短期网关 token。凭据由操作者或受控采集进程放入 Linux 私有常规文件，可使用 `0600`。文件只含 token 和可选行尾。命令仅通过受信 HTTPS 向配置端点的事务入口传输 token。客户端证书选项仍可按网关部署要求使用，角色权限由 etcd 单独校验。不要将 token 放入参数、日志、报告或指标。
+
+```sh
+cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
+  --ca "$etcd_ca" --token-file "$etcd_token_file" --format prometheus
+```
+
+运维账号按职责授予相应安全集群前缀的只读权限。验收样本覆盖一个集群前缀的读取权限、相似集群名称的越权拒绝、对自己集群写入的拒绝及撤销角色后无法读取。诊断凭据不可作控制面写入或审批许可。集成命令需 `openssl` 和隔离 etcd 3.6。
+
+```sh
+go build -o /tmp/cryovaultctl ./cmd/cryovaultctl
+python3 -u -m tests.poc_safety.observe_rbac /tmp/cryovaultctl "$etcd_binary"
+```
+
+[etcd v3.6 网关认证](https://etcd.io/docs/v3.6/dev-guide/api_grpc_gateway/#authentication)
