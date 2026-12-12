@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"sync"
 )
 
@@ -201,7 +202,8 @@ func (b *Budget) reserveOrdinary(req Request) error {
 
 // StageVerified writes the first bound receipt under the reserved budget. A
 // failure retains the charge and binds all retries to the same receipt so an
-// ambiguous failure after file publication never admits an extra blob.
+// ambiguous failure after file publication never admits an extra blob. A
+// completed retry checks the existing blob without consuming the input.
 func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob, error) {
 	if !validReceipt(expected) {
 		return Blob{}, ErrBlobMismatch
@@ -220,15 +222,12 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 		b.mu.Unlock()
 		return Blob{}, ErrQuota
 	}
-	if entry.staged {
-		b.mu.Unlock()
-		return entry.receipt, nil
-	}
 	if entry.writing {
 		b.mu.Unlock()
 		return Blob{}, ErrReservationBusy
 	}
-	if source == nil {
+	replay := entry.staged
+	if source == nil && !replay {
 		b.mu.Unlock()
 		return Blob{}, errors.New("missing staging input")
 	}
@@ -236,12 +235,22 @@ func (b *Budget) StageVerified(id string, source io.Reader, expected Blob) (Blob
 	entry.started, entry.writing = true, true
 	b.mu.Unlock()
 
-	blob, err := StoreVerified(b.dir, source, expected)
+	var blob Blob
+	if replay {
+		err = verifyExisting(filepath.Join(b.dir, expected.SHA256), expected)
+		if err != nil {
+			err = fmt.Errorf("%w: verify staged receipt: %w", ErrBlobMismatch, err)
+		} else {
+			blob = expected
+		}
+	} else {
+		blob, err = StoreVerified(b.dir, source, expected)
+	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	entry.writing = false
-	if err == nil {
+	if err == nil && !replay {
 		// Keep the actual bytes charged until the ownership layer confirms
 		// release. Physical deduplication can make this conservative.
 		entry.staged = true

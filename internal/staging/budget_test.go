@@ -1,6 +1,8 @@
 package staging_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -236,5 +238,65 @@ func TestBudgetRetainsSingleWriterUntilLocalWriteReturns(t *testing.T) {
 	close(source.resume)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBudgetRetryRevalidatesStagedBlobUnderMixedPressure(t *testing.T) {
+	for _, fault := range []string{"missing", "corrupt"} {
+		t.Run(fault, func(t *testing.T) {
+			dir := t.TempDir()
+			budget := mustBudget(t, dir, budgetConfig())
+			data := strings.Repeat("u", 70)
+			digest := sha256.Sum256([]byte(data))
+			receipt := staging.Blob{SHA256: hex.EncodeToString(digest[:]), Size: int64(len(data))}
+			reserve(t, budget, "upload", "producer", staging.Upload, receipt.Size, nil)
+			if _, err := budget.StageVerified("upload", strings.NewReader(data), receipt); err != nil {
+				t.Fatal(err)
+			}
+			reserve(t, budget, "recall", "reader", staging.Recall, 20, nil)
+			reserve(t, budget, "replica", "copy", staging.Replica, 10, nil)
+			reserve(t, budget, "recovery", "operator", staging.Recovery, 20, nil)
+			full := staging.Usage{OrdinaryBytes: 100, RecoveryBytes: 20, Throttled: true}
+			if got := budget.Usage(); got != full {
+				t.Fatalf("wrong starting budget: %+v", got)
+			}
+
+			path := filepath.Join(dir, receipt.SHA256)
+			var err error
+			if fault == "missing" {
+				err = os.Remove(path)
+			} else {
+				err = os.WriteFile(path, []byte(strings.Repeat("x", len(data))), 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			reserve(t, budget, "upload", "producer", staging.Upload, receipt.Size, nil)
+			if report, err := budget.StageVerified("upload", failingReader{}, receipt); report != (staging.Blob{}) || !errors.Is(err, staging.ErrBlobMismatch) {
+				t.Fatalf("retry acknowledged %s staged bytes: %+v (%v)", fault, report, err)
+			}
+			if err := budget.Cancel("upload"); !errors.Is(err, staging.ErrReleaseEvidence) {
+				t.Fatalf("uncertain retry released capacity without evidence: %v", err)
+			}
+			if got := budget.Usage(); got != full {
+				t.Fatalf("retry changed the capacity ledger: %+v", got)
+			}
+			reserve(t, budget, "overflow", "reader", staging.Recall, 1, staging.ErrBackpressure)
+
+			// Replace the fixture with independent durable evidence of the same bytes.
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if _, err := staging.StoreVerified(dir, strings.NewReader(data), receipt); err != nil {
+				t.Fatal(err)
+			}
+			if report, err := budget.StageVerified("upload", failingReader{}, receipt); err != nil || report != receipt {
+				t.Fatalf("valid replay should use staged bytes without reading the stream: %+v (%v)", report, err)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil || len(entries) != 1 || entries[0].Name() != receipt.SHA256 || budget.Usage() != full {
+				t.Fatalf("retry left a second file or charge: %v (%v), %+v", entries, err, budget.Usage())
+			}
+		})
 	}
 }
