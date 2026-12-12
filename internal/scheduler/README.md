@@ -11,3 +11,11 @@ go test -race -count=20 ./internal/scheduler
 ```
 
 Tests cover a two-drive, four-volume model for AT-016, including changer serialization, independent resident recall, fairness, stale observations and reverse-order buffer claims. Multi-node queue ownership, hardware command fencing, durable completion and the final numeric fairness bound depend on the HAL, DB and scheduling review and actual topology.
+
+## TapeAlert and cleaning claims
+
+Managed drives use `AssessTapeAlerts` with the complete codes from the identity-bound TapeAlert Response page. A failed observation is supplied as `nil` and isolates the drive. Once an allocator observes a managed drive, an omitted health value for the same drive also isolates it, including after a snapshot temporarily omits the drive. Deployments must populate managed-drive health before the first dispatch and after allocator restart.
+
+IBM LTO `14h` blocks new data work on the affected drive and allows an emergency cleaning request. `15h` allows data work and makes a normal maintenance request eligible for the existing aging and fairness rules. Other active flags, including `16h`, `17h` and `23h`, isolate the drive from both kinds of dispatch pending independent reconciliation. [IBM LTO TapeAlert flags](https://www.ibm.com/docs/en/ts4300-tape-library?topic=flags-tapealert-supported-by-drive)
+
+A cleaning plan requires explicit authorization at the current inventory revision, a confirmed empty drive, an available changer, and a cartridge with independently verified cleaning type and positive remaining uses. It acquires all three claims together. Data plans cannot load cleaning cartridges or use a normal data switch to unload one. An unresolved operation keeps its active claim. After completion, the next dispatch still needs a fresh observation of the empty drive and all affected resources, plus a decreased count or zero remaining uses on the same cartridge. Zero can record verified exhaustion or quarantine; availability records that its location is established. This is the local allocator contract. The production queue must persist requests, bounded maintenance retries, cartridge usage and operation reconciliation before issuing physical commands.

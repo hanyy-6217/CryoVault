@@ -17,6 +17,7 @@ const (
 	Protection
 	Archive
 	Reclaim
+	Maintenance
 )
 
 type Kind uint8
@@ -39,6 +40,12 @@ type ResourceState struct {
 	Available      bool
 	ResidentVolume string
 	ResidentSince  time.Time
+	TapeHealth     TapeHealth
+
+	// The inventory source must independently verify type and remaining uses.
+	// Zero uses includes exhausted, unknown, and quarantined cartridges.
+	CleaningCartridge     bool
+	CleaningUsesRemaining uint32
 }
 
 type Policy struct {
@@ -62,6 +69,8 @@ type Plan struct {
 	Buffers           []string
 	InventoryRevision uint64
 	Authorized        bool
+	// Cleaning reserves an empty drive, a verified cleaner, and its changer.
+	Cleaning bool
 }
 
 type Request struct {
@@ -73,22 +82,24 @@ type Request struct {
 }
 
 type Claim struct {
-	requestID string
-	planID    string
-	resources []Resource
+	requestID    string
+	planID       string
+	resources    []Resource
+	cleaningUses uint32
 }
 
 func (c *Claim) RequestID() string { return c.requestID }
 func (c *Claim) PlanID() string    { return c.planID }
 
 type Allocator struct {
-	mu        sync.Mutex
-	policy    Policy
-	revision  uint64
-	inventory map[Resource]ResourceState
-	claimed   map[Resource]*Claim
-	active    map[string]*Claim
-	reobserve map[Resource]*Claim
+	mu          sync.Mutex
+	policy      Policy
+	revision    uint64
+	inventory   map[Resource]ResourceState
+	claimed     map[Resource]*Claim
+	active      map[string]*Claim
+	reobserve   map[Resource]*Claim
+	managedTape map[Resource]bool
 }
 
 func New(policy Policy) (*Allocator, error) {
@@ -96,7 +107,8 @@ func New(policy Policy) (*Allocator, error) {
 		return nil, errors.New("scheduler timing limits must be positive")
 	}
 	return &Allocator{policy: policy, claimed: make(map[Resource]*Claim),
-		active: make(map[string]*Claim), reobserve: make(map[Resource]*Claim)}, nil
+		active: make(map[string]*Claim), reobserve: make(map[Resource]*Claim),
+		managedTape: make(map[Resource]bool)}, nil
 }
 
 // UpdateInventory accepts only newer complete snapshots. An unavailable
@@ -120,6 +132,13 @@ func (a *Allocator) UpdateInventory(revision uint64, inventory map[Resource]Reso
 	}
 	a.inventory = make(map[Resource]ResourceState, len(inventory))
 	for resource, state := range inventory {
+		if resource.Kind == Drive {
+			if state.TapeHealth != TapeHealthUnmanaged {
+				a.managedTape[resource] = true
+			} else if a.managedTape[resource] {
+				state.TapeHealth = TapeHealthIsolated
+			}
+		}
 		a.inventory[resource] = state
 	}
 	return true
@@ -129,6 +148,9 @@ func (a *Allocator) UpdateInventory(revision uint64, inventory map[Resource]Reso
 // unavailable or absent drive cannot distinguish empty from unknown residency.
 func observedSwitch(drive Resource, claim *Claim, inventory map[Resource]ResourceState) bool {
 	resident := inventory[drive].ResidentVolume
+	if claim.cleaningUses != 0 && resident != "" {
+		return false
+	}
 	knownOutcome := resident == ""
 	for _, resource := range claim.resources {
 		if resource.Kind == Buffer {
@@ -141,6 +163,12 @@ func observedSwitch(drive Resource, claim *Claim, inventory map[Resource]Resourc
 			continue
 		}
 
+		if claim.cleaningUses != 0 {
+			cartridge := inventory[resource]
+			if !cartridge.CleaningCartridge || cartridge.CleaningUsesRemaining >= claim.cleaningUses {
+				return false
+			}
+		}
 		knownOutcome = knownOutcome || resident == resource.ID
 		located := false
 		for location, state := range inventory {
@@ -172,10 +200,21 @@ func (a *Allocator) assess(now time.Time, request Request, plan Plan) *candidate
 	}
 	drive := Resource{Kind: Drive, ID: plan.Drive}
 	state := a.inventory[drive]
+	volume := a.inventory[Resource{Kind: Volume, ID: plan.Volume}]
+	if plan.Cleaning {
+		if !state.permitsCleaning(request.Priority, volume) || len(plan.Buffers) != 0 {
+			return nil
+		}
+	} else if !state.permitsData() || volume.CleaningCartridge || request.Priority == Maintenance {
+		return nil
+	}
 	resident := state.ResidentVolume == plan.Volume
 	outgoing := ""
 	if !resident {
 		outgoing = state.ResidentVolume
+		if outgoing != "" && a.inventory[Resource{Kind: Volume, ID: outgoing}].CleaningCartridge {
+			return nil
+		}
 	}
 	if plan.OutgoingVolume != outgoing || (!resident && plan.Changer == "") {
 		return nil
@@ -250,7 +289,7 @@ func (a *Allocator) Dispatch(now time.Time, requests []Request) *Claim {
 
 	var best *candidate
 	for _, request := range requests {
-		if request.ID == "" || a.active[request.ID] != nil || request.Priority > Reclaim ||
+		if request.ID == "" || a.active[request.ID] != nil || request.Priority > Maintenance ||
 			request.EnqueuedAt.IsZero() || request.EnqueuedAt.After(now) || request.ReadyAt.After(now) {
 			continue
 		}
@@ -263,7 +302,11 @@ func (a *Allocator) Dispatch(now time.Time, requests []Request) *Claim {
 	if best == nil {
 		return nil
 	}
-	claim := &Claim{requestID: best.request.ID, planID: best.plan.ID, resources: best.resources}
+	claim := &Claim{requestID: best.request.ID, planID: best.plan.ID,
+		resources: best.resources}
+	if best.plan.Cleaning {
+		claim.cleaningUses = a.inventory[Resource{Kind: Volume, ID: best.plan.Volume}].CleaningUsesRemaining
+	}
 	for _, resource := range claim.resources {
 		a.claimed[resource] = claim
 	}
