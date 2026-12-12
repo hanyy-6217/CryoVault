@@ -51,10 +51,10 @@ func store(dir string, source io.Reader, expected *Blob) (Blob, error) {
 		return Blob{}, err
 	}
 	defer directory.Close()
-	return storeAt(dir, directory, source, expected)
+	return storeAt(dir, directory, source, expected, (*os.File).Sync)
 }
 
-func storeAt(dir string, directory *os.File, source io.Reader, expected *Blob) (Blob, error) {
+func storeAt(dir string, directory *os.File, source io.Reader, expected *Blob, syncExisting func(*os.File) error) (Blob, error) {
 	dirFD := int(directory.Fd())
 	temp, err := createTemporary(dirFD, ".incoming-")
 	if err != nil {
@@ -95,12 +95,20 @@ func storeAt(dir string, directory *os.File, source io.Reader, expected *Blob) (
 	if err := checkDirectory(dir, directory); err != nil {
 		return Blob{}, err
 	}
+	var retained *verifiedBlob
 	if err := unix.Linkat(dirFD, temp.Name(), dirFD, blob.SHA256, 0); err != nil {
 		if !errors.Is(err, os.ErrExist) {
 			return Blob{}, fmt.Errorf("publish staging blob %s: %w", blob.SHA256, err)
 		}
-		if err := verifyExistingAt(dirFD, blob); err != nil {
+		retained, err = openVerifiedBlobAt(dirFD, blob)
+		if err != nil {
 			return Blob{}, err
+		}
+		defer retained.file.Close()
+		// The inode we keep may come from a preexisting writer. Syncing the
+		// candidate and directory does not make that inode's data durable.
+		if err := syncExisting(retained.file); err != nil {
+			return Blob{}, fmt.Errorf("sync existing staging blob %s: %w", blob.SHA256, err)
 		}
 	}
 	if err := unix.Unlinkat(dirFD, temp.Name(), 0); err != nil {
@@ -111,6 +119,11 @@ func storeAt(dir string, directory *os.File, source io.Reader, expected *Blob) (
 	}
 	if err := checkDirectory(dir, directory); err != nil {
 		return Blob{}, err
+	}
+	if retained != nil {
+		if err := retained.verifyName(dirFD); err != nil {
+			return Blob{}, err
+		}
 	}
 	return blob, nil
 }
@@ -165,26 +178,59 @@ func verifyExistingInDirectory(dir string, directory *os.File, expected Blob) er
 }
 
 func verifyExistingAt(dirFD int, expected Blob) error {
-	fd, err := unix.Openat(dirFD, expected.SHA256, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return fmt.Errorf("open existing staging blob %s: %w", expected.SHA256, err)
-	}
-	file := os.NewFile(uintptr(fd), expected.SHA256)
-	defer file.Close()
-	entry, err := file.Stat()
+	verified, err := openVerifiedBlobAt(dirFD, expected)
 	if err != nil {
 		return err
 	}
-	if !entry.Mode().IsRegular() || entry.Size() != expected.Size {
-		return fmt.Errorf("invalid existing staging blob %s", expected.SHA256)
+	defer verified.file.Close()
+	return verified.verifyName(dirFD)
+}
+
+type verifiedBlob struct {
+	file *os.File
+	info unix.Stat_t
+}
+
+func openVerifiedBlobAt(dirFD int, expected Blob) (*verifiedBlob, error) {
+	fd, err := unix.Openat(dirFD, expected.SHA256, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open existing staging blob %s: %w", expected.SHA256, err)
+	}
+	file := os.NewFile(uintptr(fd), expected.SHA256)
+	var info unix.Stat_t
+	if err := unix.Fstat(fd, &info); err != nil {
+		file.Close()
+		return nil, err
+	}
+	if info.Mode&unix.S_IFMT != unix.S_IFREG || info.Size != expected.Size {
+		file.Close()
+		return nil, fmt.Errorf("invalid existing staging blob %s", expected.SHA256)
 	}
 	digest := sha256.New()
 	n, err := io.Copy(digest, file)
 	if err != nil {
-		return err
+		file.Close()
+		return nil, err
 	}
 	if n != expected.Size || hex.EncodeToString(digest.Sum(nil)) != expected.SHA256 {
-		return fmt.Errorf("corrupt existing staging blob %s", expected.SHA256)
+		file.Close()
+		return nil, fmt.Errorf("corrupt existing staging blob %s", expected.SHA256)
+	}
+	return &verifiedBlob{file: file, info: info}, nil
+}
+
+// Verify the digest name still refers to the inode that was hashed and,
+// where required, synced. Concurrent successful publishers can remove a
+// temporary hard link to that inode, which changes ctime but preserves data.
+func (v *verifiedBlob) verifyName(dirFD int) error {
+	name := v.file.Name()
+	var current unix.Stat_t
+	if err := unix.Fstatat(dirFD, name, &current, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return fmt.Errorf("check existing staging blob %s: %w", name, err)
+	}
+	if initial := v.info; current.Dev != initial.Dev || current.Ino != initial.Ino ||
+		current.Size != initial.Size || current.Mode != initial.Mode || current.Mtim != initial.Mtim {
+		return fmt.Errorf("existing staging blob %s changed during verification", name)
 	}
 	return nil
 }
