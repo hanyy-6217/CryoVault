@@ -82,6 +82,7 @@ jobs:
           export LD_LIBRARY_PATH="$dir"
           python -u -m tests.poc_s3.acceptance "$dir"
           python -u -m tests.poc_s3.faults "$dir"
+          python -u -m tests.poc_s3.upload_recovery "$dir"
           python -u -m tests.poc_s3.tenant_probe "$dir"
           python -u -m tests.poc_s3.multipart "$dir"
       - name: CR4-001 publication and lifecycle faults
