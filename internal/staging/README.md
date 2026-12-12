@@ -30,3 +30,6 @@ For the post-rename boundary, run `go test -race ./internal/staging -run '^TestD
 
 
 After `OpenDurableBudget`, a quiescent owner can call `InspectDirectory` to list closed, reserved, uncertain and settled operations with their byte charges and any observed published receipt. The report lists payload candidates, snapshot candidates and digest paths without a live reservation. Candidate names carry no operation identity. Matching published bytes leave an uncertain reservation and its charge in place. The inspection reads referenced payloads while holding the local owner mutex, requires a dedicated directory using that owner, and leaves files and ledger state intact.
+
+
+Run `tests/staging/native-enospc.sh` to verify native Linux capacity failures on a 1 MiB tmpfs created in a private user and mount namespace. The payload test exhausts the backing filesystem after reserving 2 MiB of logical budget. Reopening retains the full uncertain reservation, preserves the existing receipt and permits an independent small write after candidate cleanup. The ledger test exhausts the same filesystem to exercise admission persistence. Reopening preserves the prior charge and permits the failed operation ID to be admitted when space is available. The runner requires Linux user namespaces, unshare, mount and Go race support.
