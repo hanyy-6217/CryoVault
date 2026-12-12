@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 )
 
 // RecoverySigner grants a principal the recovery-approval role in one cluster.
@@ -91,7 +92,7 @@ func (s *EtcdStops) AuthorizeSignedRecovery(ctx context.Context, req RecoveryReq
 	if err != nil {
 		return RecoveryPermit{}, err
 	}
-	return s.authorizeVerifiedRecovery(ctx, req, verified, mirror)
+	return s.authorizeVerifiedRecovery(ctx, req, verified, mirror, revisionOf(s.signerRegistryKey(), gatewayKV{}))
 }
 
 // ApplySignedRecovery checks the current grants and requires the exact signer
@@ -105,5 +106,59 @@ func (s *EtcdStops) ApplySignedRecovery(ctx context.Context, req RecoveryRequest
 	if err != nil {
 		return RecoveryResult{}, err
 	}
-	return s.applyVerifiedRecovery(ctx, req, verified, mirror)
+	return s.applyVerifiedRecovery(ctx, req, verified, mirror, revisionOf(s.signerRegistryKey(), gatewayKV{}))
+}
+
+// AuthorizeRegisteredRecovery uses the cluster's durable signer registry.
+// The registry must be written by the identity authority, not the recovery caller.
+func (s *EtcdStops) AuthorizeRegisteredRecovery(ctx context.Context, req RecoveryRequest,
+	votes [2]SignedRecoveryVote, mirror Reader) (RecoveryPermit, error) {
+	proofs, guard, err := s.registeredRecoveryProof(ctx, req, votes)
+	if err != nil {
+		return RecoveryPermit{}, err
+	}
+	return s.authorizeVerifiedRecovery(ctx, req, proofs, mirror, guard)
+}
+
+// ApplyRegisteredRecovery requires the same signer registry revision as the
+// permit and compares it again atomically with the RUNNING transition.
+func (s *EtcdStops) ApplyRegisteredRecovery(ctx context.Context, req RecoveryRequest,
+	votes [2]SignedRecoveryVote, mirror Reader) (RecoveryResult, error) {
+	proofs, guard, err := s.registeredRecoveryProof(ctx, req, votes)
+	if err != nil {
+		return RecoveryResult{}, err
+	}
+	return s.applyVerifiedRecovery(ctx, req, proofs, mirror, guard)
+}
+
+func (s *EtcdStops) registeredRecoveryProof(ctx context.Context, req RecoveryRequest,
+	votes [2]SignedRecoveryVote) ([2]RecoveryApproval, gatewayCompare, error) {
+	var empty [2]RecoveryApproval
+	if !s.validRecovery(req) {
+		return empty, gatewayCompare{}, ErrDenied
+	}
+	key := s.signerRegistryKey()
+	rows, err := s.view(ctx, key)
+	if err != nil {
+		return empty, gatewayCompare{}, err
+	}
+	row := rows[0]
+	if row.Mod == "" {
+		return empty, gatewayCompare{}, ErrDenied
+	}
+	var grants []RecoverySigner
+	if json.Unmarshal(row.Value, &grants) != nil {
+		return empty, gatewayCompare{}, fmt.Errorf("%w: invalid recovery signer registry", ErrUnavailable)
+	}
+	for _, grant := range grants {
+		if grant.Scope != s.cluster {
+			return empty, gatewayCompare{}, ErrDenied
+		}
+	}
+	authorizer, err := NewRecoveryAuthorizer(grants)
+	if err != nil {
+		return empty, gatewayCompare{}, err
+	}
+	proofs, err := authorizer.verify(req, votes)
+	return proofs, revisionOf(key, row), err
 }

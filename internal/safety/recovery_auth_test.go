@@ -1,7 +1,9 @@
 package safety
 
 import (
+	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -132,4 +134,99 @@ func TestEtcdSignedRecoveryPreservesScopeAndAudit(t *testing.T) {
 			t.Fatalf("verified recovery did not converge: %+v, %v", got, err)
 		}
 	}
+}
+
+func TestEtcdRegisteredRecoveryFencesSignerUpdates(t *testing.T) {
+	ctx, address, client, start := isolatedEtcd(t)
+	start()
+	store, err := NewEtcdStops(address, "registered-recovery", client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	halted, stop, acks := prepareRecoveryStop(t, ctx, store)
+	for _, ack := range acks {
+		if err := store.AcknowledgeStop(ctx, stop.ID, ack); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.FinalizeHalt(ctx, stop.ID, halted.Fence); err != nil {
+		t.Fatal(err)
+	}
+	pubA, keyA := recoveryKey(t)
+	pubB, keyB := recoveryKey(t)
+	nextKey, _ := recoveryKey(t)
+	grants := []RecoverySigner{{"operator-a", store.cluster, pubA}, {"operator-b", store.cluster, pubB}}
+	write := func(grants []RecoverySigner) {
+		t.Helper()
+		raw, err := json.Marshal(grants)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, err := store.txn(ctx, gatewayTxn{Success: []gatewayOperation{
+			{Put: &gatewayPut{Key: []byte(store.signerRegistryKey()), Value: raw}},
+		}})
+		if err != nil || !reply.Succeeded {
+			t.Fatalf("write disposable signer registry: %+v, %v", reply, err)
+		}
+	}
+	sign := func(req RecoveryRequest) [2]SignedRecoveryVote {
+		return [2]SignedRecoveryVote{signedVote(req, "operator-a", keyA), signedVote(req, "operator-b", keyB)}
+	}
+	rotateAndRestore := readFunc(func(context.Context) (State, error) {
+		write([]RecoverySigner{grants[0], {"operator-b", store.cluster, nextKey}})
+		write(grants)
+		return halted, nil
+	})
+	mirror := reading(halted)
+	req, legacy := requestRecovery(store, stop, halted, "registry-race")
+	if _, err := store.AuthorizeRegisteredRecovery(ctx, req, sign(req), mirror); !errors.Is(err, ErrDenied) {
+		t.Fatalf("missing registry permitted signed recovery: %v", err)
+	}
+	write(grants)
+	if _, err := store.AuthorizeRegisteredRecovery(ctx, req, sign(req), rotateAndRestore); !errors.Is(err, ErrConflict) {
+		t.Fatalf("signer changes during permit CAS were ignored: %v", err)
+	}
+	view, err := store.readRecoveryView(ctx, req.ID)
+	if err != nil || view.permitKV.Mod != "" {
+		t.Fatalf("failed permit submission wrote a record: %v", err)
+	}
+	if _, err := store.AuthorizeRecovery(ctx, req, legacy, mirror); !errors.Is(err, ErrConflict) {
+		t.Fatalf("unregistered path bypassed a managed signer policy: %v", err)
+	}
+	if _, err := store.AuthorizeRegisteredRecovery(ctx, req, sign(req), mirror); err != nil {
+		t.Fatal(err)
+	}
+	view, err = store.readRecoveryView(ctx, req.ID)
+	if err != nil || view.record.SignerRevision == "" {
+		t.Fatalf("permit omitted its signer revision: %v", err)
+	}
+	if _, err := store.ApplyRegisteredRecovery(ctx, req, sign(req), rotateAndRestore); !errors.Is(err, ErrConflict) {
+		t.Fatalf("signer changes during RUNNING CAS were ignored: %v", err)
+	}
+	if _, err := store.ApplyRegisteredRecovery(ctx, req, sign(req), mirror); !errors.Is(err, ErrConflict) {
+		t.Fatalf("restoring the old keys reactivated a superseded permit: %v", err)
+	}
+	verifyHalted(t, ctx, store, halted)
+	if _, err := store.ReadRecovery(ctx, req.ID); !errors.Is(err, ErrDenied) {
+		t.Fatalf("superseded permit produced an activation receipt: %v", err)
+	}
+
+	fresh, _ := requestRecovery(store, stop, halted, "current-registry")
+	if _, err := store.AuthorizeRegisteredRecovery(ctx, fresh, sign(fresh), mirror); err != nil {
+		t.Fatal(err)
+	}
+	detached, err := NewRecoveryAuthorizer(grants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ApplySignedRecovery(ctx, fresh, detached, sign(fresh), mirror); !errors.Is(err, ErrConflict) {
+		t.Fatalf("detached verifier applied a registry-bound permit: %v", err)
+	}
+	for range 2 {
+		got, err := store.ApplyRegisteredRecovery(ctx, fresh, sign(fresh), mirror)
+		if err != nil || got.State != fresh.runningState() {
+			t.Fatalf("current registry and permit did not converge: %+v, %v", got, err)
+		}
+	}
+	t.Log("etcd fenced signer updates during authorization and application; restored keys could not reuse the old permit")
 }

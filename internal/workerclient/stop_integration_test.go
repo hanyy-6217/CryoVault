@@ -382,7 +382,7 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.Fatal(ctx.Err())
 	}
-	exerciseAuthorizedRecovery(t, ctx, bins, cluster, control, mirror, tape, halt.ID, observedMirror)
+	exerciseAuthorizedRecovery(t, ctx, bins, endpoint, cluster, control, mirror, tape, halt.ID, observedMirror)
 	t.Run("default-drain-scheduling", func(t *testing.T) {
 		exerciseWorkerDrainScheduling(t, db, endpoint, bins)
 	})
@@ -448,7 +448,7 @@ func exerciseJournaledInvocation(t *testing.T, ctx context.Context, bins string,
 	}
 }
 
-func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, cluster string,
+func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoint, cluster string,
 	control *safety.EtcdStops, mirror *fdbmirror.Mirror, oldWorker *simulatorFixture, stopID string, halted safety.State) {
 	t.Helper()
 	// These are reviewed fixture claims about simulated sessions. The test
@@ -469,20 +469,24 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, cluster
 		votes[i] = safety.SignedRecoveryVote{Principal: principal,
 			Signature: ed25519.Sign(private, safety.RecoveryVotePayload(request, principal))}
 	}
-	authorizer, err := safety.NewRecoveryAuthorizer(grants)
+	registry, err := json.Marshal(grants)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := control.AuthorizeSignedRecovery(ctx, request, authorizer, [2]safety.SignedRecoveryVote{votes[0], votes[0]}, mirror); err == nil {
+	var published map[string]any
+	siteGateway(t, ctx, &http.Client{Timeout: time.Second}, endpoint, "/v3/kv/put", map[string][]byte{
+		"key": []byte("/cryovault/safety/" + cluster + "/recovery-signers"), "value": registry,
+	}, &published)
+	if _, err := control.AuthorizeRegisteredRecovery(ctx, request, [2]safety.SignedRecoveryVote{votes[0], votes[0]}, mirror); err == nil {
 		t.Fatal("one principal issued a dual approval")
 	}
-	if _, err := control.AuthorizeSignedRecovery(ctx, request, authorizer, votes, mirror); err != nil {
+	if _, err := control.AuthorizeRegisteredRecovery(ctx, request, votes, mirror); err != nil {
 		t.Fatalf("authorize simulated recovery: %v", err)
 	}
 	if _, err := mirror.ReconcileRecovery(ctx, control, request.ID); err == nil {
 		t.Fatal("a pending permit was sufficient to recover the FDB mirror")
 	}
-	result, err := control.ApplySignedRecovery(ctx, request, authorizer, votes, mirror)
+	result, err := control.ApplyRegisteredRecovery(ctx, request, votes, mirror)
 	if err != nil || result.State.Mode != safety.Running || result.State.Fence.Epoch != halted.Fence.Epoch+1 {
 		t.Fatalf("commit authorized recovery: %+v, %v", result, err)
 	}
@@ -521,4 +525,5 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, cluster
 	if err := newWorker.Invoke(ctx, control, mirror, fresh, 12*time.Millisecond); err != nil {
 		t.Fatalf("replacement command at the synchronized recovery fence: %v", err)
 	}
+	t.Log("registered two-signer recovery advanced authority and FDB mirror; only the registered replacement could dispatch")
 }

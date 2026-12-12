@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -46,6 +47,16 @@ type RecoveryResult struct {
 type recoveryRecord struct {
 	Permit               RecoveryPermit
 	HaltedRevisionSHA256 string
+	SignerRevision       string `json:",omitempty"`
+}
+
+func (s *EtcdStops) signerRegistryKey() string { return s.prefix + "recovery-signers" }
+
+func signerRevision(guard gatewayCompare) string {
+	if guard.Mod == "0" {
+		return ""
+	}
+	return guard.Mod
 }
 
 type recoveryView struct {
@@ -119,6 +130,12 @@ func (s *EtcdStops) readRecoveryView(ctx context.Context, id string) (recoveryVi
 		if permit.Request.ID != id || !s.validRecovery(permit.Request) || approvalErr != nil ||
 			normalized != permit.Approvals || !isSHA256(view.record.HaltedRevisionSHA256) {
 			return recoveryView{}, fmt.Errorf("%w: inconsistent recovery permit", ErrUnavailable)
+		}
+		if view.record.SignerRevision != "" {
+			revision, err := strconv.ParseUint(view.record.SignerRevision, 10, 64)
+			if err != nil || revision == 0 || permit.Approvals[0].SignerKeySHA256 == "" {
+				return recoveryView{}, fmt.Errorf("%w: invalid recovery signer revision", ErrUnavailable)
+			}
 		}
 	}
 	if kvs[2].Mod != "" {
@@ -211,11 +228,11 @@ func (s *EtcdStops) AuthorizeRecovery(ctx context.Context, req RecoveryRequest, 
 	if approvals[0].SignerKeySHA256 != "" || approvals[1].SignerKeySHA256 != "" {
 		return RecoveryPermit{}, ErrDenied
 	}
-	return s.authorizeVerifiedRecovery(ctx, req, approvals, mirror)
+	return s.authorizeVerifiedRecovery(ctx, req, approvals, mirror, revisionOf(s.signerRegistryKey(), gatewayKV{}))
 }
 
 func (s *EtcdStops) authorizeVerifiedRecovery(ctx context.Context, req RecoveryRequest, approvals [2]RecoveryApproval,
-	mirror Reader) (RecoveryPermit, error) {
+	mirror Reader, signerGuard gatewayCompare) (RecoveryPermit, error) {
 	if mirror == nil || !s.validRecovery(req) {
 		return RecoveryPermit{}, ErrDenied
 	}
@@ -230,13 +247,14 @@ func (s *EtcdStops) authorizeVerifiedRecovery(ctx context.Context, req RecoveryR
 			return RecoveryPermit{}, err
 		}
 		if view.permitKV.Mod != "" {
-			if view.record.Permit != permit || (view.result == (RecoveryResult{}) &&
-				view.state != (State{Fence: req.Fence, Mode: Halted})) {
+			if view.record.Permit != permit || view.record.SignerRevision != signerRevision(signerGuard) ||
+				(view.result == (RecoveryResult{}) &&
+					view.state != (State{Fence: req.Fence, Mode: Halted})) {
 				return RecoveryPermit{}, ErrConflict
 			}
 			return permit, nil
 		}
-		created, err := s.authorizeRecovery(ctx, view, permit, mirror)
+		created, err := s.authorizeRecovery(ctx, view, permit, mirror, signerGuard)
 		if err != nil && !errors.Is(err, ErrConflict) {
 			return RecoveryPermit{}, err
 		}
@@ -248,7 +266,7 @@ func (s *EtcdStops) authorizeVerifiedRecovery(ctx context.Context, req RecoveryR
 }
 
 func (s *EtcdStops) authorizeRecovery(ctx context.Context, view recoveryView, permit RecoveryPermit,
-	mirror Reader) (bool, error) {
+	mirror Reader, signerGuard gatewayCompare) (bool, error) {
 	req := permit.Request
 	ctx, cancel, err := recoveryWindow(ctx, req)
 	if err != nil {
@@ -263,8 +281,10 @@ func (s *EtcdStops) authorizeRecovery(ctx context.Context, view recoveryView, pe
 		return false, err
 	}
 	revisions := snapshot.revisions()
-	record, _ := json.Marshal(recoveryRecord{permit, revisionsSHA256(revisions)})
+	record, _ := json.Marshal(recoveryRecord{Permit: permit, HaltedRevisionSHA256: revisionsSHA256(revisions),
+		SignerRevision: signerRevision(signerGuard)})
 	revisions = append(revisions, revisionOf(view.permitKey, gatewayKV{}), revisionOf(view.resultKey, gatewayKV{}))
+	revisions = append(revisions, signerGuard)
 	return s.putCAS(ctx, revisions, gatewayPut{Key: []byte(view.permitKey), Value: record})
 }
 
@@ -272,11 +292,11 @@ func (s *EtcdStops) authorizeRecovery(ctx context.Context, view recoveryView, pe
 // recovery result and advancing to RUNNING in a new epoch. A transport error
 // may leave the result unknown; retry the same request or use ReadRecovery.
 func (s *EtcdStops) ApplyRecovery(ctx context.Context, req RecoveryRequest, mirror Reader) (RecoveryResult, error) {
-	return s.applyVerifiedRecovery(ctx, req, [2]RecoveryApproval{}, mirror)
+	return s.applyVerifiedRecovery(ctx, req, [2]RecoveryApproval{}, mirror, revisionOf(s.signerRegistryKey(), gatewayKV{}))
 }
 
 func (s *EtcdStops) applyVerifiedRecovery(ctx context.Context, req RecoveryRequest, proofs [2]RecoveryApproval,
-	mirror Reader) (RecoveryResult, error) {
+	mirror Reader, signerGuard gatewayCompare) (RecoveryResult, error) {
 	if mirror == nil || !s.validRecovery(req) {
 		return RecoveryResult{}, ErrDenied
 	}
@@ -292,6 +312,9 @@ func (s *EtcdStops) applyVerifiedRecovery(ctx context.Context, req RecoveryReque
 		if view.record.Permit.Request != req {
 			return RecoveryResult{}, ErrConflict
 		}
+		if view.record.SignerRevision != signerRevision(signerGuard) {
+			return RecoveryResult{}, ErrConflict
+		}
 		stored := view.record.Permit.Approvals
 		if stored[0].SignerKeySHA256 != "" || proofs != ([2]RecoveryApproval{}) {
 			if stored != proofs {
@@ -301,7 +324,7 @@ func (s *EtcdStops) applyVerifiedRecovery(ctx context.Context, req RecoveryReque
 		if view.result == wanted {
 			return wanted, nil
 		}
-		applied, err := s.applyRecovery(ctx, view, wanted, mirror)
+		applied, err := s.applyRecovery(ctx, view, wanted, mirror, signerGuard)
 		if err != nil && !errors.Is(err, ErrConflict) {
 			return RecoveryResult{}, err
 		}
@@ -313,7 +336,7 @@ func (s *EtcdStops) applyVerifiedRecovery(ctx context.Context, req RecoveryReque
 }
 
 func (s *EtcdStops) applyRecovery(ctx context.Context, view recoveryView, result RecoveryResult,
-	mirror Reader) (bool, error) {
+	mirror Reader, signerGuard gatewayCompare) (bool, error) {
 	req := result.Request
 	ctx, cancel, err := recoveryWindow(ctx, req)
 	if err != nil {
@@ -332,6 +355,7 @@ func (s *EtcdStops) applyRecovery(ctx context.Context, view recoveryView, result
 		return false, err
 	}
 	revisions = append(revisions, revisionOf(view.permitKey, view.permitKV), revisionOf(view.resultKey, gatewayKV{}))
+	revisions = append(revisions, signerGuard)
 	state, _ := json.Marshal(result.State)
 	receipt, _ := json.Marshal(result)
 	return s.putCAS(ctx, revisions, gatewayPut{Key: []byte(snapshot.keys[0]), Value: state},
