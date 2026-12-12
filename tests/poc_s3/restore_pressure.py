@@ -212,6 +212,16 @@ def run_unknown_admission(flow, data, outcome):
         if blocked:
             assert not flow.restore_started.is_set() and flow.restore_thread is None
             expect_error("InvalidObjectState", lambda: client.get_object(**request))
+            if outcome == "unavailable":
+                # Once authority reads recover, a signed retry takes the
+                # existing task and budget instead of charging a second one.
+                assert restored(client, request) == 202
+                assert flow.state(request["Key"])[2] == job
+                assert charges(flow) == (len(data), 20)
+                flow.restore_gate.set()
+                await_restore(flow)
+                assert flow.media_reads == [job["id"]]
+                assert charges(flow) == (len(data), 20)
         else:
             assert flow.restore_started.wait(5)
             flow.restore_gate.set()

@@ -4,6 +4,7 @@ import base64
 from contextlib import contextmanager, nullcontext
 import datetime
 import email.utils
+import fcntl
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import sys
 import tempfile
 import threading
@@ -118,6 +120,8 @@ class Flow:
         self.clock = clock
         for name in ("staging", "restore"):
             (work / name).mkdir(exist_ok=True)
+        self.restore_locks = work / "restore-dispatch"
+        self.restore_locks.mkdir(mode=0o700, exist_ok=True)
         self.restore_volume = None
         self.restore_gate = threading.Event()
         self.restore_started = threading.Event()
@@ -269,12 +273,14 @@ class Flow:
             raise S3Error(403, "InvalidObjectState")
         data = tr[self.key("restore", obj["id"])].value
         current = json.loads(data) if data else {"state": "NONE"}
+        key = self.key("restore", obj["id"])
         if current["state"] == "RUNNING":
+            if current.get("source") == archive and self.start_restore(name, obj, archive, key, data, current):
+                return 202
             raise S3Error(409, "RestoreAlreadyInProgress")
         if current["state"] == "READY" and current["expires"] > self.clock():
             return 200
-        job = {"id": secrets.token_hex(16), "state": "RUNNING"}
-        key = self.key("restore", obj["id"])
+        job = {"id": secrets.token_hex(16), "state": "RUNNING", "source": archive, "days": days}
         intent = encoded(job)
         with self.admit_restore(obj, job):
             tr[key] = intent
@@ -284,9 +290,38 @@ class Flow:
                 if error.code not in (1021, 1031):
                     raise
                 self.recheck_restore_admission(name, (obj, archive), key, data, intent)
-        self.restore_thread = threading.Thread(target=self.restore, args=(obj, archive, job, days))
-        self.restore_thread.start()
+        self.start_restore(name, obj, archive, key, intent, job)
         return 202
+
+    def start_restore(self, name, obj, archive, key, intent, job):
+        job_id, days = job.get("id"), job.get("days")
+        if not isinstance(job_id, str) or not re.fullmatch(r"[a-f0-9]{32}", job_id) or type(days) is not int or days < 1:
+            return False
+        # The lock belongs to this isolated local filesystem. Keep its directory
+        # entry for the life of the fixture so contenders always open one inode.
+        lock = os.open(self.restore_locks / job_id, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        handed_off = False
+        try:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            tr = self.transaction()
+            if tr[key].value != intent or self.read_version(tr, name) != (obj, archive):
+                return False
+            self.restore_thread = threading.Thread(target=self.run_claimed_restore, args=(obj, archive, job, days, lock))
+            self.restore_thread.start()
+            handed_off = True
+            return True
+        finally:
+            if not handed_off:
+                os.close(lock)
+
+    def run_claimed_restore(self, obj, archive, job, days, lock):
+        try:
+            self.restore(obj, archive, job, days)
+        finally:
+            os.close(lock)
 
     def admit_restore(self, obj, job):
         return nullcontext()
@@ -328,26 +363,45 @@ class Flow:
             os.link(candidate, restore_dir / job["id"])
             sync_directory(restore_dir)
 
+    def ensure_restore_payload(self, obj, archive, job):
+        restore_dir = self.work / "restore"
+        try:
+            descriptor = os.open(restore_dir / job["id"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            self.materialize_restore(obj, archive, job)
+            return
+        with os.fdopen(descriptor, "rb") as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise S3Error(503, "ServiceUnavailable")
+            verified_stream(source, obj)
+        # A predecessor may have stopped after linking the verified payload
+        # and before syncing the directory entry.
+        sync_directory(restore_dir)
+
     def restore(self, obj, archive, job, days):
         self.restore_started.set()
         result = {"state": "FAILED"}
         try:
             if not self.restore_gate.wait(30):
                 raise RuntimeError("acceptance barrier timed out")
-            self.materialize_restore(obj, archive, job)
-            result = {**job, "state": "READY", "expires": self.clock() + days * 86400}
+            self.ensure_restore_payload(obj, archive, job)
+            result = {"id": job["id"], "state": "READY", "expires": self.clock() + days * 86400}
         except (OSError, RuntimeError, S3Error) as error:
             print(f"Restore failed: {error}", flush=True)
         try:
-            self.publish_restore_result(self.key("restore", obj["id"]), encoded(job), encoded(result))
+            self.publish_restore_result(obj, archive, encoded(job), encoded(result))
         except fdb.FDBError as error:
             print(f"Restore result unavailable: FDBError {error.code}", flush=True)
 
-    def publish_restore_result(self, key, intent, result):
+    def publish_restore_result(self, obj, archive, intent, result):
+        key = self.key("restore", obj["id"])
         for attempt in range(RESTORE_COMMIT_RECHECKS):
             tr = self.transaction()
             # A completed or replaced slot ends this worker's write authority.
             if tr[key].value != intent:
+                return
+            if (tr[self.key("archive", obj["id"])].value != encoded(archive) or
+                    tr[self.key("bnd", archive["attempt"])].value != b"COMMITTED"):
                 return
             if attempt == RESTORE_COMMIT_RECHECKS - 1:
                 raise fdb.FDBError(1021)
