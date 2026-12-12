@@ -1,4 +1,4 @@
-"""Start private services for the native Go safety mirror integration test."""
+"""Start private services for native Go safety integration tests."""
 
 import argparse
 import json
@@ -17,19 +17,24 @@ def main():
     parser.add_argument("fdb_release", type=Path)
     parser.add_argument("etcd_binary", type=Path)
     parser.add_argument("go_test_binary", type=Path)
+    parser.add_argument("--worker-bin", type=Path, help="directory containing both C++ simulator workers")
     args = parser.parse_args()
     fdb.api_version(740)
     with etcd(args.etcd_binary.resolve()) as service, local_cluster(
             args.fdb_release.resolve(), with_process=True) as (_, process):
+        cluster, incarnation = ("worker-integration", "scope-inc") if args.worker_bin else (
+            "mirror-integration", "mirror-inc-a")
         service.request("/v3/kv/put", {
-            "key": b64(b"/cryovault/safety/mirror-integration/state"),
+            "key": b64(f"/cryovault/safety/{cluster}/state".encode()),
             "value": b64(json.dumps({
-                "Fence": {"Incarnation": "mirror-inc-a", "Epoch": 4},
+                "Fence": {"Incarnation": incarnation, "Epoch": 4},
                 "Mode": "RUNNING",
             }).encode()),
         })
         env = dict(os.environ, CRYOVAULT_TEST_FDB_CLUSTER=process.args[process.args.index("-C") + 1],
                    CRYOVAULT_TEST_ETCD_URL=service.url)
+        if args.worker_bin is not None:
+            env["CRYOVAULT_TEST_WORKER_BIN"] = str(args.worker_bin.resolve())
         subprocess.run([str(args.go_test_binary.resolve()), "-test.v"], env=env, check=True, timeout=30)
 
 

@@ -18,6 +18,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
       - name: Install worker build dependencies
         run: |
           sudo apt-get update -qq
@@ -29,3 +32,25 @@ jobs:
           cmake --build /tmp/cryovault-workers --parallel 2
       - name: Verify worker process isolation
         run: ctest --test-dir /tmp/cryovault-workers --output-on-failure
+      - name: Verify scoped stop across Go, C++, etcd and FoundationDB
+        run: |
+          python -m pip install 'foundationdb==7.4.8'
+          dir="$RUNNER_TEMP/cryovault-fdb-native"
+          mkdir -p "$dir"
+          version=7.4.8
+          sdk="foundationdb-clients_${version}-1_amd64.deb"
+          for file in fdbserver.x86_64 "$sdk"; do
+            url="https://github.com/apple/foundationdb/releases/download/$version/$file"
+            curl -fLsS --retry 2 "$url" -o "$dir/$file"
+            curl -fLsS --retry 2 "$url.sha256" -o "$dir/$file.sha256"
+            (cd "$dir" && sha256sum -c "$file.sha256")
+          done
+          chmod +x "$dir/fdbserver.x86_64"
+          dpkg-deb -x "$dir/$sdk" "$dir/sdk"
+          ln -s "$dir/sdk/usr/bin/fdbcli" "$dir/fdbcli.x86_64"
+          export LD_LIBRARY_PATH="$dir/sdk/usr/lib"
+          CGO_CFLAGS="-I$dir/sdk/usr/include" CGO_LDFLAGS="-L$LD_LIBRARY_PATH" \
+            go test -race -tags foundationdb -c -o "$dir/worker.test" ./internal/workerclient
+          etcd_binary=$(bash .github/scripts/test-etcd.sh)
+          python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/worker.test" \
+            --worker-bin /tmp/cryovault-workers
