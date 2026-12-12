@@ -18,6 +18,7 @@ from tests.poc_recovery.disaster_probe import (
     CHECKPOINT, READONLY, READY, ReplayRejected, confirm_events, outcome, prepare_apply,
     replay_identity, source_batch,
 )
+from tests.poc_recovery.format_completion_probe import exercise as exercise_format_completion
 from tests.poc_recovery.replay_probe import Event, confirmed_prefix, digest
 
 NATIVE_TRIALS = 160
@@ -228,6 +229,7 @@ def main():
         gate_cases(primary, target, events)
         outage(target, server, events)
         native_faults(target, server, events)
+        exercise_format_completion(target, server)
 
 
 if __name__ == "__main__":
