@@ -120,7 +120,9 @@ def main():
     fdb.api_version(740)
     with tempfile.TemporaryDirectory(prefix="cryo-at007-multipart-") as scratch:
         work = Path(scratch)
-        needed = 2 * corpus.total_bytes + max(sizes) + DISK_RESERVE
+        # XFS on node94 temporarily allocated twice the file size while
+        # extending the active file. Completed part and media files remain.
+        needed = 2 * corpus.total_bytes + 2 * max(sizes) + DISK_RESERVE
         if shutil.disk_usage(work).free < needed:
             raise RuntimeError(f"insufficient isolated filesystem headroom: need {needed} bytes")
         media = work / "simulated-media"

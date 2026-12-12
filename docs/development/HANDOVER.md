@@ -39,4 +39,4 @@ node94 的运行根为 `/var/tmp/cv-endurance-900.9HcAIpIu`。驱动按 `duratio
 
 ## AT‑007 全尺寸复验
 
-开发机的首次成功报告为 `/var/tmp/cv-at007-local.C0LmJzOA/full.log`。node94 复验使用 `/var/tmp/cv-at007-multipart.d5oJw3Od`，按 `full.log`、`multipart.log` 和 `native.log` 核对状态。恢复会话时先检查该目录的进程与结果再决定是否需要复跑。[开发机证据](evidence/development-at007-full-mixed-20261213.json)
+开发机的首次成功报告为 `/var/tmp/cv-at007-local.C0LmJzOA/full.log`。node94 首轮在 `/var/tmp/cv-at007-multipart.d5oJw3Od` 完成 1 GiB 对象归档并接收全部 2 GiB 对象分段，随后因根卷剩余约 2.8 GB 终止本次探针，已转到 `/home/.cv-at007-multipart.5SUDLu4U`。按 `multipart.log`、`native.log`、`full.log` 和 `exit.status` 核对新一轮。恢复会话时先检查该目录的进程与结果再决定是否需要复跑。[开发机证据](evidence/development-at007-full-mixed-20261213.json)
