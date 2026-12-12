@@ -1,6 +1,7 @@
 """Bounded CV-010/S3 acceptance gateway for isolated FDB and one test volume."""
 
 import base64
+from collections import Counter
 from contextlib import contextmanager, nullcontext
 import datetime
 import email.utils
@@ -295,27 +296,47 @@ class Flow:
         self.start_restore(name, obj, archive, key, intent, job)
         return 202
 
-    def start_restore(self, name, obj, archive, key, intent, job, *, pending_key=None):
-        job_id, days = job.get("id"), job.get("days")
-        if not isinstance(job_id, str) or not re.fullmatch(r"[a-f0-9]{32}", job_id) or type(days) is not int or days < 1:
-            return None
-        if job.get("name", name) != name or job.get("volume", self.volume) != self.volume:
-            return None
+    @staticmethod
+    def valid_restore_identity(job):
+        return (isinstance(job, dict) and isinstance(job.get("id"), str) and
+                re.fullmatch(r"[a-f0-9]{32}", job["id"]) is not None and
+                type(job.get("days")) is int and job["days"] >= 1)
+
+    def try_restore_lock(self, job_id):
         # The lock belongs to this isolated local filesystem. Keep its directory
         # entry for the life of the fixture so contenders always open one inode.
         lock = os.open(self.restore_locks / job_id, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BaseException as error:
+            os.close(lock)
+            if isinstance(error, BlockingIOError):
+                return None
+            raise
+        return lock
+
+    def restore_source_bound(self, tr, archive):
+        return (archive.get("state") == "COMMITTED" and
+                tr[self.key("guard", self.volume)].value == b"ACTIVE" and
+                tr[self.key("volume_ref", self.volume, archive["attempt"])].value == b"HELD")
+
+    def start_restore(self, name, obj, archive, key, intent, job, *, pending_key=None):
+        if not self.valid_restore_identity(job):
+            return None
+        if job.get("name", name) != name or job.get("volume", self.volume) != self.volume:
+            return None
+        lock = self.try_restore_lock(job["id"])
+        if lock is None:
+            return None
         handed_off = False
         try:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return None
             tr = self.transaction()
             if tr[key].value != intent or self.read_version(tr, name) != (obj, archive):
                 return None
-            if pending_key is not None and tr[pending_key].value != intent:
+            if pending_key is not None and (tr[pending_key].value != intent or
+                                            not self.restore_source_bound(tr, archive)):
                 return None
-            worker = threading.Thread(target=self.run_claimed_restore, args=(obj, archive, job, days, lock))
+            worker = threading.Thread(target=self.run_claimed_restore, args=(obj, archive, job, job["days"], lock))
             self.restore_thread = worker
             worker.start()
             handed_off = True
@@ -339,6 +360,65 @@ class Flow:
 
     def commit_restore_admission(self, tr):
         tr.commit().wait()
+
+    def migrate_legacy_restore_page(self, after=None):
+        """Enqueue recoverable legacy intents, one bounded namespace page at a time."""
+        span = tuples.range(self.prefix + ("object",))
+        if after is not None and not span.start <= after < span.stop:
+            raise ValueError("legacy recall migration cursor is outside the object namespace")
+        begin = span.start if after is None else fdb.KeySelector.first_greater_than(after)
+        rows = list(self.transaction().get_range(begin, span.stop, limit=RESTORE_RECOVERY_PAGE))
+        outcomes = Counter()
+        for row in rows:
+            parts = tuples.unpack(row.key)[len(self.prefix) + 1:]
+            if len(parts) == 1 and isinstance(parts[0], str):
+                outcomes[self.enqueue_legacy_restore(parts[0])] += 1
+            else:
+                outcomes["unverified"] += 1
+        return (rows[-1].key if len(rows) == RESTORE_RECOVERY_PAGE else None), dict(outcomes)
+
+    def enqueue_legacy_restore(self, name):
+        try:
+            tr = self.transaction()
+            obj, archive = self.read_version(tr, name)
+            key = self.key("restore", obj["id"])
+            pending = self.key("restore_pending", obj["id"])
+            prior = tr[key].value
+            if prior is None:
+                return "ignored"
+            job = json.loads(prior)
+            if not isinstance(job, dict) or job.get("state") != "RUNNING":
+                return "ignored"
+            if tr[pending].value is not None:
+                return "indexed"
+            if (not self.valid_restore_identity(job) or "name" in job or "volume" in job or
+                    job.get("source") != archive or not self.restore_source_bound(tr, archive)):
+                return "unverified"
+        except (KeyError, TypeError, ValueError, S3Error):
+            return "unverified"
+        lock = self.try_restore_lock(job["id"])
+        if lock is None:
+            return "busy"
+        try:
+            tr = self.transaction()
+            if (tr[key].value != prior or tr[pending].value is not None or
+                    self.read_version(tr, name) != (obj, archive) or not self.restore_source_bound(tr, archive)):
+                return "changed"
+            upgraded = encoded({**job, "name": name, "volume": self.volume})
+            self.write_restore_admission(tr, obj, upgraded)
+            try:
+                self.commit_restore_admission(tr)
+            except fdb.FDBError as error:
+                if error.code == 1020:
+                    return "changed"
+                if error.code not in (1021, 1031):
+                    raise
+                tr = self.transaction()
+                if tr[key].value != upgraded or tr[pending].value != upgraded:
+                    raise
+            return "enqueued"
+        finally:
+            os.close(lock)
 
     def recheck_restore_admission(self, name, source, key, previous, intent):
         for attempt in range(RESTORE_COMMIT_RECHECKS):

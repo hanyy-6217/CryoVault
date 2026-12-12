@@ -106,6 +106,7 @@ jobs:
           python -u -m tests.poc_s3.restore_process_recovery "$dir"
           python -u -m tests.poc_s3.restore_budget_recovery "$dir" "$RUNNER_TEMP/staging-budget-bridge"
           python -u -m tests.poc_s3.restore_budget_recovery "$dir" "$RUNNER_TEMP/staging-budget-bridge" --background
+          python -u -m tests.poc_s3.restore_legacy_migration "$dir" "$RUNNER_TEMP/staging-budget-bridge"
       - name: CR4-001 publication and lifecycle faults
         if: matrix.suite == 'p0'
         run: |
