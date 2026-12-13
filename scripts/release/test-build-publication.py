@@ -33,6 +33,22 @@ def fixture(bundle):
 
 
 class BuildPublicationTests(unittest.TestCase):
+    def test_native_preflight_rejects_a_different_client_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / "native"
+            fixture(bundle)
+            path = bundle / "manifest.json"
+            manifest = json.loads(path.read_text())
+            manifest["fdb_client"] = "7.4.8,3ce230b696166af33e55aae95c54a185a761981e,fdb00b074000000"
+            path.write_text(json.dumps(manifest))
+            DIST.load_manifest(bundle)
+            different = "7.4.8," + "1" * 40 + ",fdb00b074000000"
+            with patch.object(DIST, "fdb_client_version", return_value=different):
+                with patch.object(DIST.subprocess, "Popen") as launch:
+                    with self.assertRaisesRegex(ValueError, "FoundationDB runtime client mismatch"):
+                        DIST.preflight(bundle)
+            launch.assert_not_called()
+
     def test_no_consumer_sees_an_incomplete_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

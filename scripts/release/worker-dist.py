@@ -26,7 +26,7 @@ BINARIES = ("cryovaultctl", "cryo-tape-worker", "cryo-changer-worker")
 ROOT_MARKER = "cryovault-development-worker-install-v1\n"
 DIGEST = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
-FDB_CLIENT = re.compile(r"7\.4\.8,[0-9a-f]{40},[0-9a-f]{16}")
+FDB_CLIENT = re.compile(r"7\.4\.8,[0-9a-f]{40},[0-9a-f]{15,16}")
 AT_FDCWD = -100
 RENAME_NOREPLACE = 1
 
