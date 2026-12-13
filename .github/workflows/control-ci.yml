@@ -34,7 +34,7 @@ jobs:
           python-version: '3.11'
       - name: Prepare the native PostgreSQL and Patroni fixtures
         run: |
-          # The disposable hosted VM uses rootful Podman for nested containers.
+          # Use the disposable hosted VM's Podman store.
           podman_dir="$RUNNER_TEMP/control-podman"
           mkdir -p "$podman_dir"
           cat > "$podman_dir/podman" <<'PODMAN'
@@ -46,7 +46,12 @@ jobs:
           podman="$podman_dir/podman"
           "$podman" pull "$PG_IMAGE"
           "$podman" tag "$PG_IMAGE" docker.io/library/postgres:17
+          trust_dir=$(mktemp -d "$RUNNER_TEMP/control-trust.XXXXXXXX")
+          cp -L /etc/ssl/certs/ca-certificates.crt "$trust_dir/ca.pem"
+          printf '%s\n' 'Acquire::https::CAInfo "/tmp/control-runner-ca.pem";' > "$trust_dir/apt.conf"
           "$podman" build --pull=never --network=host -t localhost/cryovault-patroni-poc:pg17 \
+            --volume "$trust_dir/ca.pem:/tmp/control-runner-ca.pem:ro" \
+            --volume "$trust_dir/apt.conf:/etc/apt/apt.conf.d/90-control-runner-ca:ro" \
             -f tests/poc_control/Containerfile.patroni tests/poc_control
           "$podman" image inspect docker.io/library/postgres:17 localhost/cryovault-patroni-poc:pg17 \
             --format '{{.Id}} {{.Digest}}'
