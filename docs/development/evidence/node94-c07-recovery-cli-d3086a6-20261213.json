@@ -1,0 +1,33 @@
+{
+  "acceptance": [
+    "C07",
+    "CV-020",
+    "AT-041",
+    "AT-042",
+    "AT-043"
+  ],
+  "environment": "node94, disposable etcd 3.6.17, FDB 7.4.8 and C++ simulator Workers",
+  "source_commit": "d3086a67f5d612238964f8d287dfb560bdaf60c5",
+  "recovery_integration_test_commit": "6c875c65bd6fbe559a5eb050a9ed9e2a9dbaccce",
+  "run_directory": "/var/tmp/cv-fdb-recovery-cli.tT72OBtR",
+  "started_at_utc": "2026-12-13T00:00:18Z",
+  "finished_at_utc": "2026-12-13T00:00:34Z",
+  "sha256": {
+    "cv-fdb-recovery-exact": "ba69823b1a5501107b16f93d434912c7c4015d95fdfbc8da1a20f9711f0ca208",
+    "cv-fdb-recovery-fault.test": "c7460a4aeabffddeac32df610cb3f5a83961b9e51572c443b9e6e6ec1709844c",
+    "exact.log": "5ad0af0459ae806a809a5a72ae357005590e848a0636b32174282410fd9bf017"
+  },
+  "exit_code": 0,
+  "observed": {
+    "missing_permit_rejected": true,
+    "duplicate_signer_rejected": true,
+    "uncommitted_permit_cannot_reopen_mirror": true,
+    "authority_commit_reply_lost": true,
+    "mirror_remained_halted_after_authority_commit": true,
+    "same_request_replayed": true,
+    "mirror_reconciled_from_current_receipt": true,
+    "old_session_denied": true,
+    "registered_replacement_dispatched": true
+  },
+  "physical_media_used": false
+}

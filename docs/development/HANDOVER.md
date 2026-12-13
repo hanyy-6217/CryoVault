@@ -104,3 +104,26 @@ cryovaultctl safety status --endpoint "$etcd_endpoint" --cluster "$cryovault_clu
 ```
 
 此查询在一个 etcd 读事务中返回权威状态、恢复请求、签署人指纹和许可修订。状态 `pending` 表示许可尚未提交，`expired` 表示许可已过期，`superseded` 表示登记修订或权威状态已替换该许可或回执，`committed` 表示回执仍匹配当前权威状态。返回历史回执供审计。FDB 镜像状态和 Worker 派工资格需另行核对。[node94 运行证据](evidence/node94-c07-recovery-status-a6f65d6-20261213.json)
+
+## 提交经两人签署的恢复请求
+
+恢复写命令需要 FDB 7.4.8 原生客户端及 `foundationdb` 构建标签。使用经部署核准的 FDB 集群文件和此操作授权的 etcd 凭据。标准开发包仍提供只读恢复状态查询。
+
+```sh
+CGO_CFLAGS="-I$fdb_sdk/usr/include" CGO_LDFLAGS="-L$fdb_client_lib" \
+  go build -tags foundationdb -o "$operator_ctl" ./cmd/cryovaultctl
+```
+
+将原 `RecoveryRequest` 和两份独立签名放入含 `Request` 与 `Votes` 的单一 JSON 对象。每个 `Votes` 元素包含 `Principal` 和 Base64 编码的 `Signature`。签署人使用 `safety.RecoveryVotePayload` 生成待签字节，私钥由各自签署方保管。
+
+```sh
+"$operator_ctl" safety authorize-recovery --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
+  --fdb-cluster-file "$fdb_cluster_file" --ca "$etcd_ca" --token-file "$etcd_operator_token_file" < "$signed_request"
+"$operator_ctl" safety apply-recovery --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
+  --fdb-cluster-file "$fdb_cluster_file" --ca "$etcd_ca" --token-file "$etcd_operator_token_file" < "$signed_request"
+"$operator_ctl" safety reconcile-recovery --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
+  --fdb-cluster-file "$fdb_cluster_file" --recovery-id "$recovery_id" --ca "$etcd_ca" \
+  --token-file "$etcd_observer_token_file"
+```
+
+签核及申请提交都核对已停止的镜像和权限修订。若提交应答未知，查询原恢复 ID，或以同一签名文档重试。镜像对账读取当前权威回执，其 FDB 客户端须具备镜像提交权限。派工还需核对当前权威状态和 Worker 登记。[node94 联调证据](evidence/node94-c07-recovery-cli-d3086a6-20261213.json)

@@ -52,3 +52,5 @@ CRYOVAULT_TEST_ETCD=/path/to/etcd go test -race ./internal/safety -run TestEtcdW
 管理登记表的凭据与发起恢复的凭据分离。撤销全部签署人时保留空登记记录。已有兼容调用会在其写事务中确认该登记键仍为空缺。生产身份发布、真实设备审查和接入控制仍需联合评审。[node94 验收](../development/evidence/node94-c07-registered-recovery-715243b-20261213.json)
 
 `cryovaultctl safety status --recovery-id` 通过 `InspectRecovery` 读取权威状态、许可、回执和当前登记表修订。当前和历史结果均可审计，镜像恢复继续使用要求当前结果有效的 `ReadRecovery`。[恢复状态查询](../development/HANDOVER.md#核对双签恢复回执)
+
+FDB 版运维 CLI 分别提供 `authorize-recovery`、`apply-recovery` 与 `reconcile-recovery`。前两步复用权威签署人登记和原生 FDB HALTED 核验，签署人登记由独立权限发布。第三步读取当前运行回执，再推进 FDB 镜像。[运维流程](../development/HANDOVER.md#提交经两人签署的恢复请求)
