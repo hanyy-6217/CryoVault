@@ -1,0 +1,40 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["CV-006", "AT-004", "AT-021", "AT-022"],
+  "source_commit": "7dcb231df0124a958af5a3a4b778d0c47e3c4c29",
+  "host": "development host",
+  "environment": "PostgreSQL 17.12, Patroni 4.1.5 and etcd 3.6.17, using private no-network containers on a single physical host.",
+  "probes": [
+    {
+      "module": "tests.poc_control.replication_probe",
+      "started_utc": "2026-12-13T01:22:14Z",
+      "completed_utc": "2026-12-13T01:22:22Z",
+      "log": "/var/tmp/cv-pg-policy-ha-final.okoIZN16/replication_probe.log",
+      "sha256": "cb19bd83a86c30b7b60c3161f3e6804bd7a514c01b7ead39bafda9cf85c01a04",
+      "result": "PASS"
+    },
+    {
+      "module": "tests.poc_control.patroni_probe",
+      "started_utc": "2026-12-13T01:22:14Z",
+      "completed_utc": "2026-12-13T01:22:37Z",
+      "log": "/var/tmp/cv-pg-policy-ha-final.z93E1uNA/patroni_probe.log",
+      "sha256": "108cdb99633db64d063f676d3fec98c36bbaa5aff060117b97f649e7df49ad63",
+      "result": "PASS"
+    },
+    {
+      "module": "tests.poc_control.patroni_failover_probe",
+      "started_utc": "2026-12-13T01:22:37Z",
+      "completed_utc": "2026-12-13T01:23:30Z",
+      "log": "/var/tmp/cv-pg-policy-ha-final.EOV3vcI9/patroni_failover_probe.log",
+      "sha256": "cf91385da18c646c699a6b24f7682bb87f3d1cd1f4a27560b94c18e29d88ee6b",
+      "result": "PASS"
+    }
+  ],
+  "assertions": [
+    "Policy submission and same-operation retry blocked at SyncRep with zero synchronous standbys.",
+    "Canceling SyncRep emitted a warning while the local audit receipt was visible. The retry completed after remote_apply and returned exactly that original receipt.",
+    "Desired generation, stored policy digests, Outbox identities and complete audit receipts matched after catch-up and failover.",
+    "Two of three etcd members maintained the leader. Promotion took 21.03 seconds, and the former leader refused writes after rejoining.",
+    "Loss of majority led to write refusal after 7.49 seconds. Restoring majority allowed one leader and one synchronous standby to accept the next revision."
+  ]
+}

@@ -280,3 +280,4 @@
 - CV‑004 / CV‑020 新增 Worker 在途进程崩溃集成测试。node94 打包 Tape Worker 三轮 SIGKILL 均保留 UNKNOWN 和原会话，替换会话无法重发或代签排空。原生 etcd/FDB 停止保持在 HALT_IMMEDIATE。测试随 Worker CI 执行。
 - CV‑006 / AT‑029 在开发机的原生 PostgreSQL 17.12 和 FDB 7.4.8 上复验基础备份只读恢复。恢复副本经过重启仍保持暂停，只接受独立 Unix socket 的匹配审计身份。旧备份无法覆盖当前 FDB 策略，原备份可再次校验，原控制面发布和 PITR 探针回归通过。
 - CV‑006 补齐策略登记的审计与同 ID 重试。原生 PostgreSQL 用一个事务持久化期望配置、Outbox 和审计回执。新策略生效后或旧 Outbox 移除后，原请求均可查询同一回执。控制面、派工、备份及 PITR 回归通过。
+- CV‑006 原生 PostgreSQL 与 Patroni 严格同步探针接入同一策略审计事务。同步等待取消后，本地回执可能已可见，相同操作 ID 重试仍等待备库应用。三成员 DCS 隔离演练通过多数派维持、提升、旧主拒写和仲裁恢复，主备核对策略摘要、Outbox 及完整审计回执。
