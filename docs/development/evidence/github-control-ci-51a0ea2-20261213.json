@@ -1,0 +1,34 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["CV-006", "AT-004", "AT-029", "AT-043"],
+  "source_commit": "51a0ea2a24eeb116ccaf9afc36fbfc64db519f60",
+  "workflow_path": ".github/workflows/control-ci.yml",
+  "workflow_sha256": "26e70c9ef39425973df0fa11f301e685c0e125cb325a496b345b72b56eafa806",
+  "github_run": "https://github.com/hanyy-6217/CryoVault/actions/runs/49051900594",
+  "github_job_id": 150882691919,
+  "started_utc": "2026-12-13T01:35:52Z",
+  "completed_utc": "2026-12-13T01:38:07Z",
+  "result": "PASS",
+  "environment": "Ubuntu 24.04 hosted VM with isolated PostgreSQL and Patroni containers, loopback FDB and etcd.",
+  "postgres_image_digest": "sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7",
+  "remote_log_sha256": "74c47cfa99fb6fd9a625afad14d741b7c3a67c8656ab87d951dccc305f3f39fe",
+  "local_suite_log_sha256": "882bcf11928372ad11c5b48b1006379071b110137c56da84dc06e0c43a83ce92",
+  "probes": [
+    "tests.poc_control.replication_probe",
+    "tests.poc_control.activation_probe",
+    "tests.poc_control.dispatch_probe",
+    "tests.poc_control.backup_probe",
+    "tests.poc_control.pitr_probe",
+    "tests.poc_control.patroni_probe",
+    "tests.poc_control.patroni_failover_probe"
+  ],
+  "fixture_observations": {
+    "promotion_seconds": 20.97,
+    "after_quorum_loss_both_readonly_seconds": 7.67
+  },
+  "first_run": {
+    "url": "https://github.com/hanyy-6217/CryoVault/actions/runs/49051449667",
+    "result": "Failed before tests during the APT HTTPS build step",
+    "resolution": "Mounted the runner trust bundle for APT while preserving HTTPS validation and package signature checks."
+  }
+}
