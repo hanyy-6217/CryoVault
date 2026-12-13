@@ -131,3 +131,7 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 ```
 
 签核及申请提交都核对已停止的镜像和权限修订。若提交应答未知，查询原恢复 ID，或以同一签名文档重试。镜像对账读取当前权威回执，其 FDB 客户端须具备镜像提交权限。派工还需核对当前权威状态和 Worker 登记。[node94 联调证据](evidence/node94-c07-recovery-cli-d3086a6-20261213.json)
+
+## 核对 PostgreSQL 备份恢复副本
+
+采集并核验备份清单后，从独立副本启动恢复。检查服务已经处于 recovery 且 WAL 回放为 paused，再以专用审计身份核对期望配置和 Outbox，保留原备份与当前生效 FDB 策略作为独立证据。重启后重新核对暂停状态和快照。生产恢复与写入放行按对应审批流程执行。[复现与权限](../../tests/poc_control/README.md#at-029-postgresql-物理备份和还原)

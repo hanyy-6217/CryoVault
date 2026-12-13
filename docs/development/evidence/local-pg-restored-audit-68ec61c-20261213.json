@@ -1,0 +1,30 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["CV-006", "AT-029"],
+  "source_commit": "68ec61c8cb3e890905982506b7c9a110cbd4d87a",
+  "host": "development host",
+  "started_utc": "2026-12-13T00:57:06Z",
+  "completed_utc": "2026-12-13T00:57:34Z",
+  "environment": "PostgreSQL 17.12 in a private no-network Podman container and isolated FoundationDB 7.4.8.",
+  "postgres_container_image_id": "27aa017e1766f3ab3af3701c15f045b222603c679d06876caadc9d24f6093ade",
+  "log_directory": "/var/tmp/cv-pg-backup-retest.3Vbqp8yx",
+  "checks": [
+    {
+      "module": "tests.poc_control.backup_probe",
+      "result": "PASS",
+      "log_sha256": "2b89847770d5f15c77796773a2f7e91c5daebdadd6d639ca1ddc63e570024de4"
+    },
+    {
+      "module": "tests.poc_control.pitr_probe",
+      "result": "PASS",
+      "log_sha256": "afba502aadd282329a050182922a0275eccea5cc664d8e57bef7263b3f2513b8"
+    }
+  ],
+  "observations": [
+    "A separate control test confirmed BEGIN READ WRITE can override default_transaction_read_only outside recovery.",
+    "The restored backup used a Unix socket only, authenticated the mapped audit OS identity and rejected another OS user and requested PostgreSQL superuser.",
+    "The audit identity could read the fixture snapshot and could not mutate it, switch to read-write, resume replay or promote.",
+    "Restart maintained the same checkpoint and recovery pause. A fresh verification confirmed that the unmodified base backup remained usable.",
+    "The live source and active FDB policy were unchanged by restoring the earlier generation. The native control-plane activation probe also passed independently."
+  ]
+}
