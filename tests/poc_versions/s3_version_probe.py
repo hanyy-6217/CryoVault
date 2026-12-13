@@ -25,6 +25,7 @@ DATA = b"DATA"
 MARKER = b"MARKER"
 RETIRED = b"RETIRED"
 SOURCES = ("staging", "tape")
+COMMIT_UNKNOWN = 1021
 
 
 def content_etag(body):
@@ -67,23 +68,64 @@ class VersionFlow(Flow):
         if create_only and current:
             raise S3Error(412, "PreconditionFailed")
 
-    def prepare_conditional_put(self, name, body, if_match, create_only):
+    def prepare_conditional_put(self, name, body, if_match, create_only, request_id=None, actor="fixture"):
+        request_id = request_id or secrets.token_hex(16)
         tr = self.transaction()
+        identity = self.upload_identity(name, body, if_match, create_only, actor)
+        previous = self.check_upload_receipt(tr, request_id, identity)
+        if previous is not None:
+            return None, previous
         self.check_put_conditions(tr, name, if_match, create_only)
-        return tr, self.add_entry(tr, name, body)
+        version = self.add_entry(tr, name, body)
+        tr[self.key("upload-archive-event", request_id)] = tuples.pack((name, version, identity[2]))
+        tr[self.key("upload_commit", request_id)] = tuples.pack(identity + (version,))
+        return tr, version
 
-    def conditional_put(self, name, body, if_match, create_only):
-        tr, version = self.prepare_conditional_put(name, body, if_match, create_only)
+    @staticmethod
+    def upload_identity(name, body, if_match, create_only, actor):
+        return (name, actor, sha256(body).hexdigest(), len(body), tuple(if_match), create_only)
+
+    def check_upload_receipt(self, tr, request_id, identity):
+        previous = self.replay_result(tr, self.key("upload_commit", request_id), identity)
+        event = tr[self.key("upload-archive-event", request_id)].value
+        if previous is None:
+            if event is not None:
+                raise S3Error(503, "ServiceUnavailable")
+            return None
+        name, _, digest, *_ = identity
+        raw = tr[self.key("version", name, previous)].value
+        if raw is not None and event == tuples.pack((name, previous, digest)):
+            state, sequence, blob = tuples.unpack(raw)
+            if state in (DATA, RETIRED) and str(sequence) == previous and blob == digest:
+                return previous
+        raise S3Error(503, "ServiceUnavailable")
+
+    def put_version(self, name, body, if_match, create_only, *, request_id, actor):
+        tr, version = self.prepare_conditional_put(name, body, if_match, create_only, request_id, actor)
+        if tr is None:
+            return version
         try:
-            commit(tr)
+            self.commit_version_put(tr)
         except fdb.FDBError as error:
-            if error.code != CONFLICT:
+            if error.code not in (COMMIT_UNKNOWN, CONFLICT):
+                raise
+            identity = self.upload_identity(name, body, if_match, create_only, actor)
+            previous = self.check_upload_receipt(self.transaction(), request_id, identity)
+            if previous is not None:
+                return previous
+            if error.code == COMMIT_UNKNOWN:
+                raise S3Error(503, "ServiceUnavailable") from error
+            if not (if_match or create_only):
                 raise
             # Report the new current-head precondition, if it changed. A
             # still-valid condition allows a fresh request, not an implicit retry.
             self.check_put_conditions(self.transaction(), name, if_match, create_only)
             raise S3Error(409, "ConditionalRequestConflict") from error
         return version
+
+    @staticmethod
+    def commit_version_put(tr):
+        commit(tr)
 
     def add_entry(self, tr, name, body=None):
         seq_key = self.key("seq", name)
@@ -302,6 +344,10 @@ class VersionFlow(Flow):
 
 
 class VersionHandler(Handler):
+    def dispatch_signed(self, signer, body):
+        self.version_actor = signer
+        super().dispatch_signed(signer, body)
+
     do_DELETE = Handler.serve
 
     def dispatch_bucket(self, query, body):
@@ -358,10 +404,8 @@ class VersionHandler(Handler):
             if_none_match = [value.strip() for value in self.headers.get_all("If-None-Match", [])]
             if if_none_match and if_none_match != ["*"]:
                 raise S3Error(400, "InvalidArgument")
-            if if_match or if_none_match:
-                created = flow.conditional_put(name, body, if_match, bool(if_none_match))
-            else:
-                created = flow.add(name, body)
+            created = flow.put_version(name, body, if_match, bool(if_none_match),
+                                       request_id=secrets.token_hex(16), actor=self.version_actor)
             self.reply(200, headers={"x-amz-version-id": created, "ETag": content_etag(body)})
         elif self.command == "DELETE":
             if version is None:
@@ -449,6 +493,91 @@ def exercise_conditional_writes(flow, client):
     assert flow.database[flow.key("body", sha256(rejected).hexdigest())] is None
     print("CV-014 signed conditional PUT: absent, stale, and current ETags; create after marker; "
           "four native conflicts including signed 409; previous version references preserved", flush=True)
+
+
+def exercise_upload_receipts(flow, client):
+    name = "upload receipt history"
+    key = {"Bucket": BUCKET, "Key": name}
+    body = b"one immutable body"
+    first = client.put_object(**key, Body=body)
+    second = client.put_object(**key, Body=body)
+    assert first["ETag"] == second["ETag"]
+    assert (first["VersionId"], second["VersionId"]) == ("1", "2")
+
+    def lose_after_commit(tr):
+        commit(tr)
+        later = flow.prepare_conditional_put(name, b"newer writer", (), False, "known-later")
+        commit(later[0])
+        raise fdb.FDBError(COMMIT_UNKNOWN)
+
+    with patch.object(flow, "commit_version_put", side_effect=lose_after_commit):
+        response = client.put_object(**key, Body=body, IfMatch=second["ETag"])
+    assert response["VersionId"] == "3"
+    assert client.head_object(**key)["VersionId"] == "4"
+    for version in ("1", "2", "3"):
+        with closing(client.get_object(**key, VersionId=version)["Body"]) as reader:
+            assert reader.read() == body
+
+    unresolved = {"Bucket": BUCKET, "Key": "unconfirmed upload"}
+    pending = []
+
+    def lose_before_resolution(tr):
+        pending.append(tr)
+        raise fdb.FDBError(COMMIT_UNKNOWN)
+
+    with patch.object(flow, "commit_version_put", side_effect=lose_before_resolution):
+        expect_error("ServiceUnavailable", lambda: client.put_object(**unresolved, Body=body))
+    assert len(pending) == 1
+    expect_error("NoSuchKey", lambda: client.get_object(**unresolved))
+    commit(pending[0])
+    assert client.put_object(**unresolved, Body=body)["VersionId"] == "2"
+
+    pending.clear()
+    race = {"Bucket": BUCKET, "Key": "replacement before late commit"}
+    with patch.object(flow, "commit_version_put", side_effect=lose_before_resolution):
+        expect_error("ServiceUnavailable", lambda: client.put_object(**race, Body=body))
+    assert len(pending) == 1
+    assert client.put_object(**race, Body=b"winner")["VersionId"] == "1"
+    expect_conflict(pending[0])
+    assert client.head_object(**race)["ETag"] == content_etag(b"winner")
+
+    name, operation = "same internal upload", "one-internal-id"
+    first, version = flow.prepare_conditional_put(name, body, (), True, operation)
+    overlap, _ = flow.prepare_conditional_put(name, body, (), True, operation)
+    commit(first)
+    expect_conflict(overlap)
+    assert flow.put_version(name, body, (), True, request_id=operation, actor="fixture") == version
+    assert flow.database[flow.key("seq", name)] == tuples.pack((1,))
+    for changed in ((name, b"other", (), True, "fixture"),
+                    ("another key", body, (), True, "fixture"),
+                    (name, body, (), False, "fixture"),
+                    (name, body, (), True, "another actor")):
+        changed_name, changed_body, conditions, create_only, actor = changed
+        try:
+            flow.put_version(changed_name, changed_body, conditions, create_only, request_id=operation, actor=actor)
+        except S3Error as error:
+            assert (error.status, error.code) == (409, "OperationAborted")
+        else:
+            raise AssertionError("changed request reused the upload receipt")
+    for record in ("upload-archive-event", "upload_commit"):
+        path = flow.key(record, operation)
+        value = bytes(flow.database[path])
+        del flow.database[path]
+        try:
+            flow.put_version(name, body, (), True, request_id=operation, actor="fixture")
+        except S3Error as error:
+            assert (error.status, error.code) == (503, "ServiceUnavailable")
+        else:
+            raise AssertionError("partial authority yielded a successful receipt")
+        assert flow.database[path] is None and flow.database[flow.key("seq", name)] == tuples.pack((1,))
+        flow.database[path] = value
+    internal_key = {"Bucket": BUCKET, "Key": name, "VersionId": version}
+    client.delete_object(**internal_key)
+    assert flow.put_version(name, body, (), True, request_id=operation, actor="fixture") == version
+    expect_error("NoSuchVersion", lambda: client.get_object(**internal_key))
+    assert flow.database[flow.key("head", name)] is None
+    print("CV-014 signed versioned PUT: new S3 requests created distinct versions; an unknown commit "
+          "returned its original receipt only when verified, without moving the current head", flush=True)
 
 
 def exercise_version_listing(flow, client):
@@ -585,6 +714,7 @@ def exercise(db, root):
         assert client.delete_object(**key, VersionId=v2)["VersionId"] == v2
         assert client.head_object(**key)["VersionId"] == replacement
         exercise_conditional_writes(flow, client)
+        exercise_upload_receipts(flow, client)
         exercise_version_listing(flow, client)
         exercise_full_list_page(flow, client)
 
