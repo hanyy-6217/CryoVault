@@ -36,7 +36,7 @@ func ObserveBudget(dir string) (BudgetObservation, error) {
 	directory := os.NewFile(uintptr(fd), dir)
 	defer directory.Close()
 	ledger := budgetLedger{dir: directory}
-	snapshot, err := ledger.readSnapshot()
+	snapshot, err := ledger.readSnapshot(nil)
 	if err != nil {
 		return BudgetObservation{}, fmt.Errorf("%w: could not read a stable ledger snapshot", ErrBudgetLedger)
 	}

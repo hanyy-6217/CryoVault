@@ -204,3 +204,87 @@ func TestLedgerSettlementSyncHelper(t *testing.T) {
 	got, err := b.StageVerified(req.ID, strings.NewReader("abc"), receipt)
 	t.Fatalf("settlement returned before SIGKILL: %+v, %v", got, err)
 }
+
+func TestDurableBudgetRejectsSnapshotChangesDuringDirectorySync(t *testing.T) {
+	for _, phase := range []string{"settlement", "reopen"} {
+		for _, fault := range []string{"stale replacement", "identical replacement", "in-place change"} {
+			t.Run(phase+"/"+fault, func(t *testing.T) {
+				dir := t.TempDir()
+				b, cfg, req, receipt := syncTestOwner(t, dir)
+				path := filepath.Join(dir, ledgerName)
+				stale, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var settled []byte
+				inject := func(directory *os.File) error {
+					var err error
+					settled, err = os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					switch fault {
+					case "stale replacement", "identical replacement":
+						if err := os.Rename(path, path+".displaced"); err != nil {
+							t.Fatal(err)
+						}
+						payload := settled
+						if fault == "stale replacement" {
+							payload = stale
+						}
+						if err := os.WriteFile(path, payload, 0o600); err != nil {
+							t.Fatal(err)
+						}
+					case "in-place change":
+						altered := strings.Replace(string(settled), receipt.SHA256, strings.Repeat("0", 64), 1)
+						if altered == string(settled) {
+							t.Fatal("fixture has no settled receipt")
+						}
+						if err := os.WriteFile(path, []byte(altered), 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					return directory.Sync()
+				}
+
+				if phase == "settlement" {
+					hookSettlementSync(b, inject)
+					got, err := b.StageVerified(req.ID, strings.NewReader("abc"), receipt)
+					if got != (Blob{}) || !errors.Is(err, ErrBudgetLedger) {
+						t.Fatalf("changed settlement snapshot acknowledged: %+v, %v", got, err)
+					}
+					if err := b.Reserve(req); !errors.Is(err, ErrBudgetLedger) {
+						t.Fatalf("owner accepted a mutation after ledger replacement: %v", err)
+					}
+					if err := b.Close(); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if got, err := b.StageVerified(req.ID, strings.NewReader("abc"), receipt); err != nil || got != receipt {
+						t.Fatalf("prepare settled receipt: %+v, %v", got, err)
+					}
+					if err := b.Close(); err != nil {
+						t.Fatal(err)
+					}
+					reopened, err := openDurableBudget(dir, cfg, false, inject)
+					if reopened != nil {
+						reopened.Close()
+					}
+					if reopened != nil || !errors.Is(err, ErrBudgetLedger) {
+						t.Fatalf("changed reopen snapshot produced an owner: %v", err)
+					}
+				}
+
+				if fault == "in-place change" {
+					if err := os.WriteFile(path, settled, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.Rename(path+".displaced", path); err != nil {
+					t.Fatal(err)
+				}
+				checkReplacedSnapshot(t, dir, req, receipt)
+				checkResyncedBudget(t, dir, cfg, req, receipt)
+			})
+		}
+	}
+}

@@ -147,7 +147,7 @@ func createTemporary(dirFD int, prefix string) (*os.File, error) {
 		var token [16]byte
 		rand.Read(token[:])
 		name := prefix + hex.EncodeToString(token[:])
-		fd, err := unix.Openat(dirFD, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0o600)
+		fd, err := unix.Openat(dirFD, name, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0o600)
 		switch {
 		case err == nil:
 			return os.NewFile(uintptr(fd), name), nil

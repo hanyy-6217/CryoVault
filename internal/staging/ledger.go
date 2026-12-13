@@ -1,6 +1,8 @@
 package staging
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -114,10 +116,16 @@ func openDurableBudget(dir string, cfg BudgetConfig, create bool, syncDirectory 
 				err = b.persist()
 			}
 		}
-	} else if err = b.restore(); err == nil {
-		// A previous owner can exit after replacing the snapshot and before
-		// syncing the directory. Establish durability before replaying it.
-		err = b.ledger.syncDirectory(directory)
+	} else {
+		_, err = b.ledger.readSnapshot(func(snapshot budgetSnapshot) error {
+			if err := b.restoreSnapshot(snapshot); err != nil {
+				return err
+			}
+			// A previous owner can exit after replacing the snapshot and
+			// before syncing the directory. Keep the decoded inode pinned
+			// through the sync and check that the public name still matches.
+			return b.ledger.syncDirectory(directory)
+		})
 	}
 	if err == nil {
 		err = b.checkOwner()
@@ -198,22 +206,42 @@ func (l *budgetLedger) writeSnapshot(snapshot budgetSnapshot) error {
 	}
 	defer unix.Unlinkat(dirFD, temp.Name(), 0)
 	defer temp.Close()
-	if err := json.NewEncoder(temp).Encode(snapshot); err != nil {
+	digest := sha256.New()
+	if err := json.NewEncoder(io.MultiWriter(temp, digest)).Encode(snapshot); err != nil {
+		return err
+	}
+	var written unix.Stat_t
+	if err := unix.Fstat(int(temp.Fd()), &written); err != nil {
 		return err
 	}
 	if err := temp.Sync(); err != nil {
 		return err
 	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
 	if err := unix.Renameat(dirFD, temp.Name(), dirFD, ledgerName); err != nil {
 		return err
 	}
-	return l.syncDirectory(l.dir)
+	var published unix.Stat_t
+	if err := unix.Fstat(int(temp.Fd()), &published); err != nil {
+		return err
+	}
+	// Rename can change ctime. Use the post-rename ctime when checking
+	// the published name, and preserve the synced content attributes.
+	if !sameLedgerContent(written, published) {
+		return errors.New("ledger changed while publishing its snapshot")
+	}
+	if err := l.syncDirectory(l.dir); err != nil {
+		return err
+	}
+	if err := verifyLedgerBytes(temp, published.Size, digest.Sum(nil)); err != nil {
+		return err
+	}
+	if err := verifyLedgerName(dirFD, published); err != nil {
+		return err
+	}
+	return temp.Close()
 }
 
-func (l *budgetLedger) readSnapshot() (budgetSnapshot, error) {
+func (l *budgetLedger) readSnapshot(validate func(budgetSnapshot) error) (budgetSnapshot, error) {
 	dirFD := int(l.dir.Fd())
 	fd, err := unix.Openat(dirFD, ledgerName,
 		unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
@@ -230,7 +258,8 @@ func (l *budgetLedger) readSnapshot() (budgetSnapshot, error) {
 		return budgetSnapshot{}, errors.New("ledger is not a regular file")
 	}
 	var snapshot budgetSnapshot
-	decoder := json.NewDecoder(file)
+	digest := sha256.New()
+	decoder := json.NewDecoder(io.TeeReader(file, digest))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&snapshot); err != nil {
 		return budgetSnapshot{}, err
@@ -238,23 +267,47 @@ func (l *budgetLedger) readSnapshot() (budgetSnapshot, error) {
 	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
 		return budgetSnapshot{}, errors.New("ledger has trailing data")
 	}
-	var current unix.Stat_t
-	if err := unix.Fstatat(dirFD, ledgerName, &current, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return budgetSnapshot{}, err
+	if validate != nil {
+		if err := validate(snapshot); err != nil {
+			return budgetSnapshot{}, err
+		}
+		if err := verifyLedgerBytes(file, opened.Size, digest.Sum(nil)); err != nil {
+			return budgetSnapshot{}, err
+		}
 	}
-	if opened.Dev != current.Dev || opened.Ino != current.Ino || opened.Mode != current.Mode ||
-		opened.Size != current.Size || opened.Mtim != current.Mtim || opened.Ctim != current.Ctim {
-		return budgetSnapshot{}, errors.New("ledger changed while reading its snapshot")
+	if err := verifyLedgerName(dirFD, opened); err != nil {
+		return budgetSnapshot{}, err
 	}
 	return snapshot, nil
 }
 
-func (b *Budget) restore() error {
-	snapshot, err := b.ledger.readSnapshot()
-	if err != nil {
+// Multiple writes can share a filesystem timestamp. Verify the actual bytes
+// of the open snapshot across an acknowledgement boundary.
+func verifyLedgerBytes(file *os.File, size int64, expected []byte) error {
+	actual := sha256.New()
+	if _, err := io.Copy(actual, io.NewSectionReader(file, 0, size)); err != nil {
 		return err
 	}
-	return b.restoreSnapshot(snapshot)
+	if !bytes.Equal(expected, actual.Sum(nil)) {
+		return errors.New("ledger bytes changed while verifying its snapshot")
+	}
+	return nil
+}
+
+func verifyLedgerName(dirFD int, expected unix.Stat_t) error {
+	var current unix.Stat_t
+	if err := unix.Fstatat(dirFD, ledgerName, &current, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+	if !sameLedgerContent(expected, current) || expected.Ctim != current.Ctim {
+		return errors.New("ledger changed while verifying its snapshot")
+	}
+	return nil
+}
+
+func sameLedgerContent(expected, current unix.Stat_t) bool {
+	return expected.Dev == current.Dev && expected.Ino == current.Ino && expected.Mode == current.Mode &&
+		expected.Size == current.Size && expected.Mtim == current.Mtim
 }
 
 func (b *Budget) restoreSnapshot(snapshot budgetSnapshot) error {

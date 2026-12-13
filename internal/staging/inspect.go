@@ -138,7 +138,7 @@ func (b *Budget) InspectDirectory() (DirectoryReport, error) {
 }
 
 func (b *Budget) verifyInspectionSnapshot() error {
-	snapshot, err := b.ledger.readSnapshot()
+	snapshot, err := b.ledger.readSnapshot(nil)
 	if err != nil {
 		return fmt.Errorf("%w: inspect durable snapshot: %w", ErrBudgetLedger, err)
 	}
