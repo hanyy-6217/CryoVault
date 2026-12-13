@@ -2,7 +2,8 @@
 
 此探针使用临时单节点 PostgreSQL 17、单进程 FDB 和单节点 etcd。在 PostgreSQL 持久化配置版本与 Outbox，在 FDB 发布生效快照和操作凭证。etcd 保存协调 owner，FDB 只镜像经核对的 epoch 与 etcd revision。三者采用 v1.1 §4.3/4.4 的权威划分。
 
-- PostgreSQL 用真实唯一约束冲突中断 Outbox 写入，验证期望代次、配置记录及 Outbox 原子回滚。
+- PostgreSQL 在一个事务内写入期望代次、策略快照、Outbox 和管理审计回执。审计回执关联操作 ID、代次、策略摘要、调用方传入的操作者标识和 UTC 时间。审计写入触发真实约束失败时，整笔事务回滚。
+- 相同操作 ID、代次、操作者及策略摘要重试返回原回执。异参重试拒绝。并发请求按期望代次所在的行串行核对，后续版本和旧 Outbox 的移除都不会使保留的审计回执失效。PG 回执证明配置请求已登记，策略是否已生效仍通过 FDB 凭证查询。调用方身份由正式接入层核验。
 - FDB 用取消和预先构建的冲突事务复现发布前中断、发布后丢应答、重复提交及迟到旧代次。重复发布通过稳定操作 ID、版本和内容摘要匹配持久凭证，且不能令生效版本回退。
 - etcd 用真实 ModRevision 比较拒绝旧提交，并以线性化读取核对丢应答场景中的 owner。未获得模拟的前任隔离证据时保持 FDB 准入镜像缺失或不一致。稳定证据匹配后才允许记录新镜像。
 
@@ -54,7 +55,7 @@ python3.11 -u -m tests.poc_control.patroni_failover_probe /path/to/etcd
 
 备份探针在无外部网络的 PostgreSQL 17 容器内运行 `pg_basebackup`，以流式 WAL 和 SHA‑256 清单取得基础备份。`pg_verifybackup` 校验文件及 WAL，再用修改了 `PG_VERSION` 的独立副本验证拒绝损坏。恢复使用另一份副本，保留原备份供重复校验。备份后提交另一代 PostgreSQL 期望配置并在隔离 FDB 发布生效。
 
-恢复副本到达第一个一致点即暂停回放。审计角色通过独立 Unix socket 的 peer 认证登录，只读取期望配置和 Outbox。测试核对重启前后快照一致，以及写事务、恢复回放和提升实例均被拒绝。旧 Outbox 不能覆盖当前生效代次。源库和原备份均保持完整。[PostgreSQL 17 恢复目标](https://www.postgresql.org/docs/17/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET) · [恢复控制函数](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-RECOVERY-CONTROL)
+恢复副本到达第一个一致点即暂停回放。审计角色通过独立 Unix socket 的 peer 认证登录，核对期望配置、Outbox 及审计回执在同一快照中的内容。测试核对重启前后快照一致，以及配置提交、写事务、恢复回放和提升实例均被拒绝。旧 Outbox 不能覆盖当前生效代次。源库和原备份均保持完整。[PostgreSQL 17 恢复目标](https://www.postgresql.org/docs/17/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET) · [恢复控制函数](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-RECOVERY-CONTROL)
 
 ```sh
 LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc_control.backup_probe /path/to/fdb

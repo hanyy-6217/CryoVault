@@ -1,6 +1,7 @@
 """AT-029: restore a verified PostgreSQL base backup without rewinding FDB policy."""
 
 import argparse
+import json
 from pathlib import Path
 import subprocess
 
@@ -24,13 +25,15 @@ def tool(primary, *args, check=True):
 
 
 def snapshot(pg):
-    return pg.sql("""
-        SELECT generation, operation, encode(body, 'hex'), 'outbox'
-        FROM outbox JOIN policy USING (generation)
-        UNION ALL
-        SELECT generation, '', '', 'desired' FROM desired
-        ORDER BY 4, 1;
+    report, = pg.sql("""
+        SELECT jsonb_build_object(
+            'desired', (SELECT generation FROM desired),
+            'outbox', (SELECT json_agg(json_build_array(generation, operation, encode(body, 'hex'))
+                                       ORDER BY generation) FROM outbox JOIN policy USING (generation)),
+            'audit', (SELECT json_agg(audit ORDER BY generation) FROM policy_audit AS audit)
+        );
     """)
+    return json.loads(report)
 
 
 def exercise(primary, db):
@@ -38,13 +41,15 @@ def exercise(primary, db):
     effective = Effective(db)
     before = Policy(1, "backup-policy", b"pre-backup desired configuration")
     current = Policy(2, "active-policy", b"post-backup active configuration")
-    assert ledger.submit(before)
+    first_receipt = ledger.submit(before)
+    assert first_receipt
     checkpoint = snapshot(primary)
-    assert checkpoint == ["1\t\t\tdesired", f"1\tbackup-policy\t{before.body.hex()}\toutbox"]
+    assert checkpoint == {"desired": 1, "outbox": [[1, before.operation, before.body.hex()]],
+                          "audit": [first_receipt]}
     primary.sql("""
         CREATE ROLE backup_probe WITH REPLICATION LOGIN;
         CREATE ROLE restore_auditor WITH LOGIN;
-        GRANT SELECT ON desired, policy, outbox TO restore_auditor;
+        GRANT SELECT ON desired, policy, outbox, policy_audit TO restore_auditor;
     """)
     tool(primary, "pg_basebackup", "-D", BACKUP, "--format=plain", "--checkpoint=fast",
          "--wal-method=stream", "--manifest-checksums=SHA256",
@@ -59,11 +64,13 @@ def exercise(primary, db):
     corrupt = tool(primary, "pg_verifybackup", CORRUPT, check=False)
     assert corrupt.returncode != 0 and "PG_VERSION" in corrupt.stderr, corrupt.stderr
 
-    assert ledger.submit(current)
+    current_receipt = ledger.submit(current)
+    assert current_receipt
     commit(effective.prepare_publish(current))
     present = snapshot(primary)
-    assert present == ["2\t\t\tdesired", f"1\tbackup-policy\t{before.body.hex()}\toutbox",
-                       f"2\tactive-policy\t{current.body.hex()}\toutbox"]
+    assert present == {"desired": 2,
+                       "outbox": [[1, before.operation, before.body.hex()], [2, current.operation, current.body.hex()]],
+                       "audit": [first_receipt, current_receipt]}
 
     tool(primary, "cp", "-a", BACKUP, RESTORED)
     tool(primary, "touch", f"{RESTORED}/recovery.signal")
@@ -103,6 +110,7 @@ def exercise(primary, db):
         blocked = (
             ("UPDATE desired SET generation = 999;", "25006"),
             ("SET transaction_read_only = off;", "0A000"),
+            ("SELECT submit_policy(2, 'forbidden', '\\x01', 'restore_auditor');", "42501"),
             ("SELECT pg_wal_replay_resume();", "42501"),
             ("SELECT pg_promote();", "42501"),
         )

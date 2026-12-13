@@ -1,8 +1,10 @@
 """CV-006 PoC: PostgreSQL policy/outbox, FDB activation, etcd owner CAS."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from hashlib import sha256
+import json
 from pathlib import Path
 from subprocess import CalledProcessError
 
@@ -33,37 +35,13 @@ class Policy:
 class Ledger:
     def __init__(self, pg):
         self.pg = pg
-        pg.sql("""
-        BEGIN;
-        CREATE TABLE desired (singleton bool PRIMARY KEY CHECK (singleton), generation bigint NOT NULL);
-        INSERT INTO desired VALUES (TRUE, 0);
-        CREATE TABLE policy (
-            generation bigint PRIMARY KEY CHECK (generation > 0),
-            body bytea NOT NULL
-        );
-        CREATE TABLE outbox (
-            generation bigint PRIMARY KEY REFERENCES policy(generation),
-            operation text UNIQUE NOT NULL
-        );
-        COMMIT;
-        """)
+        pg.sql(Path(__file__).with_name("policy_ledger.sql").read_text())
 
-    def submit(self, policy):
-        rows = self.pg.sql("""
-        WITH advance AS (
-            UPDATE desired SET generation = :'generation'::bigint
-            WHERE generation = :'generation'::bigint - 1
-            RETURNING generation
-        ), policy_snapshot AS (
-            INSERT INTO policy (generation, body)
-            SELECT generation, decode(:'body', 'hex') FROM advance
-            RETURNING generation
-        )
-        INSERT INTO outbox (generation, operation)
-        SELECT generation, :'operation' FROM policy_snapshot
-        RETURNING generation;
-        """, generation=policy.generation, body=policy.body.hex(), operation=policy.operation)
-        return rows == [str(policy.generation)]
+    def submit(self, policy, *, actor="control-fixture"):
+        receipt, = self.pg.sql("""
+        SELECT submit_policy(:'generation'::bigint, :'operation', decode(:'body', 'hex'), :'actor');
+        """, generation=policy.generation, operation=policy.operation, body=policy.body.hex(), actor=actor)
+        return json.loads(receipt) if receipt else None
 
     def desired(self):
         records = self.pg.sql("""
@@ -148,7 +126,16 @@ def exercise(pg, db, coordinator):
     ledger, effective = Ledger(pg), Effective(db)
     first = Policy(1, "policy-1", b'{"minimum_retention_days":90}')
     assert not observed_consistent(ledger, coordinator, effective)
-    assert ledger.submit(first) and ledger.desired() == first
+    # Discard the first client's successful result to exercise post-commit
+    # reconciliation using independent reads of the same operation identity.
+    ledger.submit(first)
+    saved, = pg.sql("SELECT to_jsonb(audit) FROM policy_audit AS audit;")
+    first_receipt = json.loads(saved)
+    assert ledger.submit(first) == first_receipt and ledger.desired() == first
+    assert first_receipt["operation"] == first.operation
+    assert first_receipt["generation"] == first.generation
+    assert first_receipt["body_sha256"] == sha256(first.body).hexdigest()
+    assert first_receipt["actor"] == "control-fixture"
     assert not observed_consistent(ledger, coordinator, effective)
     try:
         ledger.submit(Policy(2, first.operation, b'{"minimum_retention_days":60}'))
@@ -160,6 +147,22 @@ def exercise(pg, db, coordinator):
     assert pg.sql("SELECT generation FROM desired;") == ["1"]
     assert pg.sql("SELECT generation FROM policy ORDER BY generation;") == ["1"]
     assert pg.sql("SELECT generation FROM outbox ORDER BY generation;") == ["1"]
+    assert pg.sql("SELECT generation FROM policy_audit ORDER BY generation;") == ["1"]
+
+    bad = Policy(2, "policy-audit-rejected", b"uncommitted fixture policy")
+    pg.sql("ALTER TABLE policy_audit ADD CHECK (actor <> 'denied-test-actor');")
+    try:
+        ledger.submit(bad, actor="denied-test-actor")
+    except CalledProcessError as error:
+        assert error.returncode == 3 and "23514" in error.stderr, error.stderr
+    else:
+        raise AssertionError("an audit failure accepted the policy")
+    assert ledger.desired() == first
+    counts, = pg.sql("""
+        SELECT (SELECT count(*) FROM policy), (SELECT count(*) FROM outbox),
+               (SELECT count(*) FROM policy_audit);
+    """)
+    assert counts == "1\t1\t1"
 
     revision = coordinator.owner()[1]
     assert coordinator.compare_claim(revision, 1)
@@ -186,7 +189,10 @@ def exercise(pg, db, coordinator):
 
     second = Policy(2, "policy-2", b'{"minimum_retention_days":60}')
     third = Policy(3, "policy-3", b'{"minimum_retention_days":30}')
-    assert ledger.submit(second) and ledger.desired() == second
+    with ThreadPoolExecutor(max_workers=2) as writers:
+        second_results = list(writers.map(ledger.submit, (second, second)))
+    second_receipt, duplicate = second_results
+    assert second_receipt and duplicate == second_receipt and ledger.desired() == second
     assert not observed_consistent(ledger, coordinator, effective)
     delayed = effective.prepare_publish(ledger.desired())
     assert ledger.submit(third) and ledger.desired() == third
@@ -195,6 +201,18 @@ def exercise(pg, db, coordinator):
     expect_rejected(lambda: effective.prepare_publish(second), "newer")
     assert effective.prepare_publish(first) is None
     assert observed_consistent(ledger, coordinator, effective)
+    assert ledger.submit(first) == first_receipt and ledger.desired() == third
+    assert ledger.submit(Policy(2, "stale-generation", b"new request")) is None
+    for request, actor in ((Policy(1, first.operation, b"altered body"), "control-fixture"),
+                           (first, "different-actor")):
+        try:
+            ledger.submit(request, actor=actor)
+        except CalledProcessError as error:
+            assert error.returncode == 3 and "23505" in error.stderr, error.stderr
+        else:
+            raise AssertionError("different actor or body reused a policy receipt")
+    assert pg.sql("SELECT generation FROM policy_audit ORDER BY generation;") == ["1", "2", "3"]
+    assert pg.sql("SELECT generation FROM outbox ORDER BY generation;") == ["1", "2", "3"]
 
     previous_revision = owner_one[1]
     assert coordinator.compare_claim(previous_revision, 2)
@@ -213,8 +231,15 @@ def exercise(pg, db, coordinator):
     assert effective.prepare_mirror(coordinator, owner_two, 1, True) is None
     assert observed_consistent(ledger, coordinator, effective)
 
-    print("CV-006 policy: PG outbox failure rolled back desired/policy; FDB activation and "
-          "receipt atomic; canceled, duplicate and stale publication handled", flush=True)
+    pg.sql("DELETE FROM outbox WHERE generation = 2;")
+    assert ledger.submit(second) == second_receipt
+    assert pg.sql("SELECT generation FROM outbox ORDER BY generation;") == ["1", "3"]
+    assert pg.sql("SELECT generation FROM policy_audit ORDER BY generation;") == ["1", "2", "3"]
+    assert observed_consistent(ledger, coordinator, effective)
+
+    print("CV-006 policy: PG audit failure rolled back policy and Outbox; same ID recovered the original "
+          "audit receipt after Outbox removal; FDB activation and receipt atomic",
+          flush=True)
     print("CV-006 owner: etcd CAS rejected old revision; FDB mirror inactive before "
           "simulated isolation; unknown delivery reconciled by owner and durable receipt", flush=True)
 
