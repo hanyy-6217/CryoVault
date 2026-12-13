@@ -1,0 +1,41 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["CV-006", "AT-028", "AT-029", "AT-043"],
+  "source_commit": "0f05d3760db0f0803e642ac1aa13aca1cdfc961a",
+  "host": "development host",
+  "environment": "PostgreSQL 17.12 in a private no-network container, loopback FDB 7.4.8, and loopback etcd 3.6.17.",
+  "sql_sha256": "6652aabdc8c406381435ffad70b63a92c762216cafd48082fae00d90ef9f843f",
+  "probes": [
+    {
+      "module": "tests.poc_control.activation_probe",
+      "log": "/var/tmp/cv-pg-policy-audit-final.l2cLdQ0x/activation_probe.log",
+      "sha256": "4cafd9ee0dcc5cc928349ba857794a76e1517d1c9e34e76ae1f48ca98e0144d1",
+      "result": "PASS"
+    },
+    {
+      "module": "tests.poc_control.dispatch_probe",
+      "log": "/var/tmp/cv-pg-policy-audit-final.l2cLdQ0x/dispatch_probe.log",
+      "sha256": "47265a498b49ec6c1127c7dee9c65201d844d5c8b81b46d32542752c306eb362",
+      "result": "PASS"
+    },
+    {
+      "module": "tests.poc_control.backup_probe",
+      "log": "/var/tmp/cv-pg-policy-backup.EigQiD1V/backup_probe.log",
+      "sha256": "2b89847770d5f15c77796773a2f7e91c5daebdadd6d639ca1ddc63e570024de4",
+      "result": "PASS"
+    },
+    {
+      "module": "tests.poc_control.pitr_probe",
+      "log": "/var/tmp/cv-pg-policy-backup.EigQiD1V/pitr_probe.log",
+      "sha256": "1c1f28b0dd735e4d4d2c57b7037f5fd80e0a456a72299b680e8697fe2b09ea40",
+      "result": "PASS"
+    }
+  ],
+  "assertions": [
+    "A real PostgreSQL check violation during audit insertion rolled back desired generation, policy, and outbox together.",
+    "Discarding a successful submit output, issuing simultaneous duplicate submissions and retrying after fixture Outbox removal all returned stable audit receipts without a second write.",
+    "Different generations, policy content and actors could not reuse an existing operation ID.",
+    "Verified base backup and point-in-time recovery each returned the expected desired generation, outbox and audit receipts from one read snapshot.",
+    "The current FDB effective policy and etcd owner continued to fence dispatch in the private integration fixture."
+  ]
+}
