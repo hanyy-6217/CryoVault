@@ -17,6 +17,10 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc_control.activation_probe
 
 本次实测 PostgreSQL 17.12、FoundationDB 7.4.8、etcd 3.6.17。数据库提交、事务冲突与 CAS 使用真实服务，应答丢失和设备隔离为可控模拟。观察一致性只用于验收，实际危险命令仍需正式授权、设备隔离和命令级准入。Patroni 严格同步、真实故障注入、三级容量与三节点 HA 按 AT-004 / AT-052 执行。
 
+## 远端持续验证
+
+控制面变更会触发 `Control plane acceptance`。作业固定 PostgreSQL 基础镜像摘要，校验 FoundationDB 和 etcd 下载，运行配置发布、派工、原生同步、备份恢复、PITR、Patroni 严格同步和 DCS 接管用例。测试容器关闭外部网络。Patroni 版本与镜像标识记录在作业日志中，三物理节点和生产 RTO 仍由正式验收覆盖。[工作流](../../.github/workflows/control-ci.yml)
+
 ## PostgreSQL 17 原生同步复制
 
 `replication_probe` 在同一个无外部网络的临时容器内启动 PostgreSQL 17 主实例和基于 `pg_basebackup` 的备实例。主实例启用 `FIRST 1`，客户端事务要求 `remote_apply`。停止备实例后，写入会话在 `SyncRep` 等待。备库恢复后，主备读出相同的期望配置、策略、Outbox 和审计回执。

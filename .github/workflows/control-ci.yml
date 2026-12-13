@@ -1,0 +1,86 @@
+name: Control plane acceptance
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tests/__init__.py'
+      - 'tests/poc_control/**'
+      - 'tests/poc4/fdb_probe.py'
+      - '.github/scripts/test-etcd.sh'
+      - '.github/workflows/control-ci.yml'
+  pull_request:
+    paths:
+      - 'tests/__init__.py'
+      - 'tests/poc_control/**'
+      - 'tests/poc4/fdb_probe.py'
+      - '.github/scripts/test-etcd.sh'
+      - '.github/workflows/control-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  control-plane:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      FDB_VERSION: '7.4.8'
+      PG_IMAGE: 'docker.io/library/postgres@sha256:e711be2c7ff64c9eb8883fc87571621be6caa2f943d825a49e5d20ac5b0221d7'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Prepare the native PostgreSQL and Patroni fixtures
+        run: |
+          # The disposable hosted VM uses rootful Podman for nested containers.
+          podman_dir="$RUNNER_TEMP/control-podman"
+          mkdir -p "$podman_dir"
+          cat > "$podman_dir/podman" <<'PODMAN'
+          #!/bin/sh
+          exec sudo -n /usr/bin/podman "$@"
+          PODMAN
+          chmod 0755 "$podman_dir/podman"
+          printf '%s\n' "$podman_dir" >> "$GITHUB_PATH"
+          podman="$podman_dir/podman"
+          "$podman" pull "$PG_IMAGE"
+          "$podman" tag "$PG_IMAGE" docker.io/library/postgres:17
+          "$podman" build --pull=never --network=host -t localhost/cryovault-patroni-poc:pg17 \
+            -f tests/poc_control/Containerfile.patroni tests/poc_control
+          "$podman" image inspect docker.io/library/postgres:17 localhost/cryovault-patroni-poc:pg17 \
+            --format '{{.Id}} {{.Digest}}'
+      - name: Verify PostgreSQL synchronous policy commits
+        run: python -u -m tests.poc_control.replication_probe
+      - name: Fetch and validate FoundationDB and etcd
+        run: |
+          python -m pip install "foundationdb==$FDB_VERSION"
+          dir="$RUNNER_TEMP/cryovault-control-fdb"
+          mkdir -p "$dir"
+          (
+            cd "$dir"
+            for file in fdbserver.x86_64 fdbcli.x86_64 libfdb_c.x86_64.so; do
+              url="https://github.com/apple/foundationdb/releases/download/$FDB_VERSION/$file"
+              curl -fLsS --retry 2 "$url" -o "$file"
+              curl -fLsS --retry 2 "$url.sha256" -o "$file.sha256"
+              sha256sum -c "$file.sha256"
+            done
+            chmod +x fdbserver.x86_64 fdbcli.x86_64
+            ln -s libfdb_c.x86_64.so libfdb_c.so
+          )
+          etcd_binary=$(bash .github/scripts/test-etcd.sh)
+          printf 'CV_TEST_FDB=%s\nCV_TEST_ETCD=%s\n' "$dir" "$etcd_binary" >> "$GITHUB_ENV"
+      - name: Verify policy activation and fail-closed dispatch
+        run: |
+          export LD_LIBRARY_PATH="$CV_TEST_FDB"
+          python -u -m tests.poc_control.activation_probe "$CV_TEST_FDB" "$CV_TEST_ETCD"
+          python -u -m tests.poc_control.dispatch_probe "$CV_TEST_FDB" "$CV_TEST_ETCD"
+      - name: Verify PostgreSQL backup and point-in-time recovery
+        run: |
+          export LD_LIBRARY_PATH="$CV_TEST_FDB"
+          python -u -m tests.poc_control.backup_probe "$CV_TEST_FDB"
+          python -u -m tests.poc_control.pitr_probe "$CV_TEST_FDB"
+      - name: Verify Patroni strict replication and DCS failover
+        run: |
+          python -u -m tests.poc_control.patroni_probe "$CV_TEST_ETCD"
+          python -u -m tests.poc_control.patroni_failover_probe "$CV_TEST_ETCD"
