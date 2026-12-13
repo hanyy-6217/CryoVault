@@ -13,6 +13,22 @@
     "lifecycle_retry_probe.log": "514c1710e2c6e2eb186e12b48ae0c92450f906b4c6be50cb788a4e09a1ea72cc",
     "live_eviction_probe.log": "b339001f178e725b5bd53e7bf894b4bcfa257255f98dfa0992f5f6fed50196b5"
   },
+  "native_1021_followup": {
+    "attempts": 128,
+    "committed": 22,
+    "first_read_missing": 1,
+    "script": "native_put_outcomes.py",
+    "script_sha256": "565bda29324f6aa08e7ec7b03f535728c43b8e9af9aa4a5bf5c1bda072fe70be",
+    "log": "native_put_outcomes.log",
+    "log_sha256": "fbb113e96c3053c5e202a4babaf5bce2940623479775092c5aee339d25d2c0ee",
+    "result": "An independently opened FDB client reconciled each 1021 result and retried the same request ID. Every sample had exactly one logical version and verified payload."
+  },
+  "hosted_ci": {
+    "run": "https://github.com/hanyy-6217/CryoVault/actions/runs/49055516488/job/150894498221",
+    "source_commit": "18f783a77c6348d25c3f9632292c102964737b0f",
+    "result": "PASS",
+    "log_sha256": "e4015b2b19810b46c121148ac9c722eca08c0811e3e3f8ad40a9a7e322598f3d"
+  },
   "checks": [
     "Two independent signed requests with identical bytes and ETags created distinct logical versions.",
     "When commit reply was lost after another write advanced the head, the first request returned its original version without replacing the new head.",
