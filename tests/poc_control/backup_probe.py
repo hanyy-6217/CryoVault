@@ -8,10 +8,11 @@ import fdb
 
 from tests.poc4.fdb_probe import commit, local_cluster
 from tests.poc_control.activation_probe import Conflict, Effective, Ledger, Policy
-from tests.poc_control.fixtures import Postgres, postgres
+from tests.poc_control.fixtures import Postgres, postgres, wait_for
 
 BACKUP = "/tmp/cryovault-policy-backup"
 CORRUPT = "/tmp/cryovault-policy-corrupt"
+RESTORED = "/tmp/cryovault-policy-restored"
 RESTORE_PORT = "5434"
 
 
@@ -40,7 +41,11 @@ def exercise(primary, db):
     assert ledger.submit(before)
     checkpoint = snapshot(primary)
     assert checkpoint == ["1\t\t\tdesired", f"1\tbackup-policy\t{before.body.hex()}\toutbox"]
-    primary.sql("CREATE ROLE backup_probe WITH REPLICATION LOGIN;")
+    primary.sql("""
+        CREATE ROLE backup_probe WITH REPLICATION LOGIN;
+        CREATE ROLE restore_auditor WITH LOGIN;
+        GRANT SELECT ON desired, policy, outbox TO restore_auditor;
+    """)
     tool(primary, "pg_basebackup", "-D", BACKUP, "--format=plain", "--checkpoint=fast",
          "--wal-method=stream", "--manifest-checksums=SHA256",
          "-d", "host=127.0.0.1 port=5432 user=backup_probe")
@@ -60,19 +65,55 @@ def exercise(primary, db):
     assert present == ["2\t\t\tdesired", f"1\tbackup-policy\t{before.body.hex()}\toutbox",
                        f"2\tactive-policy\t{current.body.hex()}\toutbox"]
 
-    tool(primary, "pg_ctl", "-D", BACKUP, "-l", "/tmp/cryovault-policy-restored.log",
-         "-w", "-t", "20", "-o", f"-p {RESTORE_PORT} -h 127.0.0.1 -k /tmp -c default_transaction_read_only=on",
-         "start")
+    tool(primary, "cp", "-a", BACKUP, RESTORED)
+    tool(primary, "touch", f"{RESTORED}/recovery.signal")
+    hba = "/tmp/cryovault-restored-hba.conf"
+    ident = "/tmp/cryovault-restored-ident.conf"
+    for path, content in (
+        (hba, "local postgres restore_auditor peer map=restore-audit\nlocal all all reject\n"),
+        (ident, "restore-audit nobody restore_auditor\n"),
+    ):
+        tool(primary, "sh", "-c", 'printf "%s" "$2" > "$1"', "write-config", path, content)
+    log = "/tmp/cryovault-policy-restored.log"
+    options = (f"-p {RESTORE_PORT} -h '' -k /tmp -c hba_file={hba} -c ident_file={ident} "
+               "-c restore_command=false -c recovery_target=immediate -c recovery_target_action=pause")
+    started = tool(primary, "pg_ctl", "-D", RESTORED, "-l", log,
+                   "-w", "-t", "20", "-o", options, "start", check=False)
+    if started.returncode:
+        raise AssertionError(tool(primary, "cat", log, check=False).stdout or started.stderr)
     try:
-        recovered = Postgres(primary.name, RESTORE_PORT, host="127.0.0.1")
-        assert recovered.sql("SHOW transaction_read_only;") == ["on"]
+        recovered = Postgres(primary.name, RESTORE_PORT, host="/tmp", user="restore_auditor", os_user="nobody")
+        wait_for(lambda: recovered.sql("SELECT pg_get_wal_replay_pause_state();") == ["paused"])
+        assert recovered.sql("SELECT pg_is_in_recovery();") == ["t"]
+        assert recovered.sql("SELECT current_user;") == ["restore_auditor"]
+        assert recovered.sql("SHOW listen_addresses;") == [""]
         assert snapshot(recovered) == checkpoint
-        try:
-            recovered.sql("UPDATE desired SET generation = 999;")
-        except subprocess.CalledProcessError as error:
-            assert "25006" in error.stderr, error.stderr
-        else:
-            raise AssertionError("restored inspection accepted a default write")
+        unauthorized = (
+            (Postgres(primary.name, RESTORE_PORT, host="/tmp", os_user="nobody"), "pg_hba.conf rejects connection"),
+            (Postgres(primary.name, RESTORE_PORT, host="/tmp", user="restore_auditor", os_user="postgres"),
+             "Peer authentication failed"),
+        )
+        for client, denial in unauthorized:
+            try:
+                client.sql("SELECT current_user;")
+            except subprocess.CalledProcessError as error:
+                assert denial in error.stderr, error.stderr
+            else:
+                raise AssertionError("restored instance accepted an unmatched peer identity")
+        blocked = (
+            ("UPDATE desired SET generation = 999;", "25006"),
+            ("SET transaction_read_only = off;", "0A000"),
+            ("SELECT pg_wal_replay_resume();", "42501"),
+            ("SELECT pg_promote();", "42501"),
+        )
+        for statement, sqlstate in blocked:
+            try:
+                recovered.sql(statement)
+            except subprocess.CalledProcessError as error:
+                assert sqlstate in error.stderr, error.stderr
+            else:
+                raise AssertionError(f"restored inspection accepted {statement}")
+        assert recovered.sql("SELECT pg_is_in_recovery(), pg_get_wal_replay_pause_state();") == ["t\tpaused"]
         try:
             effective.prepare_publish(before)
         except Conflict:
@@ -81,10 +122,17 @@ def exercise(primary, db):
             raise AssertionError("stale PostgreSQL outbox could be published over the active generation")
         assert effective.state() == (current.record(), None)
         assert snapshot(primary) == present
+        tool(primary, "pg_ctl", "-D", RESTORED, "-l", log, "-w", "-t", "20", "-m", "fast",
+             "-o", options, "restart")
+        wait_for(lambda: recovered.sql("SELECT pg_get_wal_replay_pause_state();") == ["paused"])
+        assert recovered.sql("SELECT pg_is_in_recovery();") == ["t"]
+        assert snapshot(recovered) == checkpoint
     finally:
-        tool(primary, "pg_ctl", "-D", BACKUP, "-w", "-t", "20", "-m", "fast", "stop")
-    print("AT-029 physical base backup: corrupted copy refused; restored ledger matched checkpoint; "
-          "post-backup rows intact on source; stale outbox rejected by active FDB", flush=True)
+        if tool(primary, "pg_ctl", "-D", RESTORED, "status", check=False).returncode == 0:
+            tool(primary, "pg_ctl", "-D", RESTORED, "-w", "-t", "20", "-m", "fast", "stop")
+    assert "backup successfully verified" in tool(primary, "pg_verifybackup", BACKUP).stdout
+    print("AT-029 physical base backup: corrupted copy refused; paused recovery matched checkpoint; "
+          "peer identity and restart stayed isolated; stale outbox rejected by active FDB", flush=True)
 
 
 def main():

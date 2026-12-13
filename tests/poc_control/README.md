@@ -52,7 +52,9 @@ python3.11 -u -m tests.poc_control.patroni_failover_probe /path/to/etcd
 
 ## AT-029 PostgreSQL 物理备份和还原
 
-备份探针在无外部网络的 PostgreSQL 17 容器内运行 `pg_basebackup`，以流式 WAL 和 SHA‑256 清单取得基础备份。`pg_verifybackup` 校验干净备份的文件及 WAL，再用修改了 `PG_VERSION` 的独立副本验证拒绝损坏。备份后提交另一代 PostgreSQL 期望配置并在隔离 FDB 发布生效。干净备份启动为独立 SQL 端口，读取其期望配置和 Outbox 与备份前快照一致，默认事务写入被拒绝。来自该备份的旧代次试图发布时，现有 FDB 代次守卫拒绝更新；源库及生效配置保持原值。
+备份探针在无外部网络的 PostgreSQL 17 容器内运行 `pg_basebackup`，以流式 WAL 和 SHA‑256 清单取得基础备份。`pg_verifybackup` 校验文件及 WAL，再用修改了 `PG_VERSION` 的独立副本验证拒绝损坏。恢复使用另一份副本，保留原备份供重复校验。备份后提交另一代 PostgreSQL 期望配置并在隔离 FDB 发布生效。
+
+恢复副本到达第一个一致点即暂停回放。审计角色通过独立 Unix socket 的 peer 认证登录，只读取期望配置和 Outbox。测试核对重启前后快照一致，以及写事务、恢复回放和提升实例均被拒绝。旧 Outbox 不能覆盖当前生效代次。源库和原备份均保持完整。[PostgreSQL 17 恢复目标](https://www.postgresql.org/docs/17/runtime-config-wal.html#RUNTIME-CONFIG-WAL-RECOVERY-TARGET) · [恢复控制函数](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-RECOVERY-CONTROL)
 
 ```sh
 LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc_control.backup_probe /path/to/fdb
