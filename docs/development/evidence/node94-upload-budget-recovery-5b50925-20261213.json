@@ -15,7 +15,21 @@
     "original.log": "7266f4b7599057ab8c9149ed98166d249a81262cc5cd9ea102a4e002404d0f48"
   },
   "joined_native_1021": {"attempts": 64, "committed": 6, "first_read_missing": 5},
+  "hosted_ci": {
+    "run": "https://github.com/hanyy-6217/CryoVault/actions/runs/49053978619/job/150889434770",
+    "source_commit": "9264601f788efee1554e8ec21f25d3a224c591cc",
+    "result": "PASS",
+    "native_1021": {"attempts": 128, "committed": 21, "first_read_missing": 3},
+    "log_sha256": "cbf243755d052a398d04bb2beff2d5093c60e7bd68dc837c9fff636bea50cb2c"
+  },
   "baseline_native_1021": {"attempts": 160, "committed": 25, "first_read_missing": 6, "denied_sweeps": 2720},
+  "prior_publication_guard": {
+    "source": "Current fixture with only prepare_accept restored from 018d958",
+    "log_directory": "/var/tmp/cv-upload-guard-baseline.UH6z3Qj0",
+    "partial_state_sha256": "28462bc721bd00ab0b1f9b8002503975e38f92ba1ef7b7e49b594b4ad5537a37",
+    "missing_reference_after_commit_sha256": "79f0812c1b2a6d8db7c737ce70c0913a8b510e05c80827a4847a9ac0230eaac4",
+    "result": "Both negative controls reproduced acceptance where the signed request should return OperationAborted."
+  },
   "checks": [
     "A signed PUT reached durable Staging settlement before killing its Go owner and exiting the gateway.",
     "Process death before FDB commit left a cold key absent. Death after FDB commit left all four records, and no HTTP receipt was delivered.",
