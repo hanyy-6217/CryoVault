@@ -13,7 +13,8 @@
     "staging-race.log": "7a0a99cd4431a292bb39659e2e79a2ce1cf1ae972e4305686bd56c929cd757e0",
     "staging_pressure.log": "5a7cdcd7672c5b8c7e8a0aa44e7411e22715e02c327478e68721670e3858fbad",
     "restore_budget_recovery.log": "b215e5b0f41d17b8d147fb883610bbff619ecdc7814a167c78d435d8a1d56be2",
-    "replica_pressure.log": "3539c709ee451fde2a803edd75d3adaedafd2a19290de702836b0b97567105e7"
+    "replica_pressure.log": "3539c709ee451fde2a803edd75d3adaedafd2a19290de702836b0b97567105e7",
+    "enospc.log": "4a232d3c6f82f6ab23d1fb0d9cd833cebf56a65f98f64a1b2744f193d9357a6e"
   },
   "baseline_failure": {
     "source": "d0a56e1 with the new regression test",
@@ -25,6 +26,7 @@
     "Go race suite passed 20 iterations on node94. All six snapshot-change cases rejected and then recovered the same original receipt after fixture restoration.",
     "Signed PUT admission rejected all three quota-pressure cases before publishing data and accepted verified retries.",
     "Restore recovery reused verified receipts across owner SIGKILL while damaged cache retained its charge and did not publish READY.",
-    "Segmented replica admission rejected before a simulated mount when quota was absent. Both segments verified after two ledger reopens."
+    "Segmented replica admission rejected before a simulated mount when quota was absent. Both segments verified after two ledger reopens.",
+    "A separate follow-up with the same race test binary passed both capacity failure cases on a real 1 MiB tmpfs in a private mount namespace."
   ]
 }
