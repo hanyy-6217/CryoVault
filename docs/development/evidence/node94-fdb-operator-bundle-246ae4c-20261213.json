@@ -39,5 +39,10 @@
     "selected_bundle_ran_registered_signed_recovery_with_lost_reply": true,
     "rollback_selected_and_matched_previous_binary": true
   },
-  "physical_media_used": false
+  "physical_media_used": false,
+  "delivery_archive": {
+    "name": "CryoVault-native-operator-246ae4c-linux-amd64.tar.gz",
+    "sha256": "deb8e0cdb3ee97363ce9980383a9f4d82109e298fe9422847c8b9bbfc16b4fd5",
+    "manifest_and_binary_bytes_match_verified_bundle": true
+  }
 }
