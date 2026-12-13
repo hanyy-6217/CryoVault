@@ -1,0 +1,28 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["CV-004", "CV-020", "AT-021", "AT-042"],
+  "source_commit": "42245b2eb3f3b18fe6fd57fb92fc1f23291755f5",
+  "host": "10.131.2.94",
+  "started_utc": "2026-12-13T00:45:16Z",
+  "completed_utc": "2026-12-13T00:46:04Z",
+  "environment": "Native FDB 7.4.8 and etcd 3.6.17, both private loopback. C++ processes used synthetic sysfs and private sockets. No tape commands.",
+  "command_module": "tests.poc_safety.run_go_mirror",
+  "test_case": "TestRealWorkerScopedStop/crashed-worker-retains-unknown",
+  "log_directory": "/var/tmp/cv-worker-crash-run.DELT2U5j",
+  "sha256": {
+    "worker.test": "1c0541f359ea14f71687b01a8d6eaae49dca2f6a3d4789b704f30a659a0c69c2",
+    "cryo-tape-worker": "f6622dae52fc920eb040a824730d579766bde22db91043a762660a8b93b7e04f",
+    "cryo-changer-worker": "29c803572afb9ccf7910daf1907e25ed31fa8678091fea17a3582d040cc6ac7c",
+    "cryovaultctl": "ea548f0c72dcca99faf58527f90552ee1f728f27aadac7923b3544bd13b9cb14",
+    "run-1.log": "9b3b6dc95f3ec8fb34b81efb981b11fbff0de84c491f146f0d71b882aacb196b",
+    "run-2.log": "ae1fe6360f2f4275f22501ceddbe205fee22f49bce004a319fbf2c48d398fdb1",
+    "run-3.log": "071baf89adcb41afc25a2edea9d60c13ed3bd6ef6cd7b3605aa00682e3499aec"
+  },
+  "result": "Three full fixture runs passed with the Go race detector.",
+  "assertions": [
+    "The private Tape Worker was killed after the simulator entered the operation, and its exit status confirmed SIGKILL.",
+    "The original RPC and a separate journal instance reported the same UNKNOWN outcome. The registered replacement remained idle after a replay.",
+    "The stop retained both session identities. The replacement acknowledged its own queue but its proof could not substitute for the killed session.",
+    "Authority and FDB mirror remained HALT_IMMEDIATE at the new Stop Epoch, with the original journal outcome unchanged."
+  ]
+}
