@@ -135,3 +135,5 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 ## 核对 PostgreSQL 备份恢复副本
 
 采集并核验备份清单后，从独立副本启动恢复。检查服务已经处于 recovery 且 WAL 回放为 paused，再以专用审计身份核对期望配置和 Outbox，保留原备份与当前生效 FDB 策略作为独立证据。重启后重新核对暂停状态和快照。生产恢复与写入放行按对应审批流程执行。[复现与权限](../../tests/poc_control/README.md#at-029-postgresql-物理备份和还原)
+
+配置登记在 `SyncRep` 等待期间被取消或断线时，保留原操作 ID、代次、请求摘要和操作者。主库回执可能已可见，同步确认仍需核对。使用相同请求重查，并确认同步备库已应用对应记录。配置是否生效通过独立的 FDB 发布凭证查询。[严格同步复现](../../tests/poc_control/README.md#postgresql-17-原生同步复制)

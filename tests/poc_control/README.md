@@ -19,7 +19,9 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc_control.activation_probe
 
 ## PostgreSQL 17 原生同步复制
 
-`replication_probe` 在同一个无外部网络的临时容器内启动 PostgreSQL 17 主实例和基于 `pg_basebackup` 的备实例。主实例启用 `FIRST 1`，客户端事务要求 `remote_apply`。停止备实例后，验证没有活动备库、写入会话在 `SyncRep` 等待且客户端请求尚未完成。重新启动备实例后，等待同步状态并验证首个事务获得确认。通过稳定操作 ID 重跑，在主实例和仍处于 recovery 的备实例上均只读到一条原始记录及一条 Outbox 事件。
+`replication_probe` 在同一个无外部网络的临时容器内启动 PostgreSQL 17 主实例和基于 `pg_basebackup` 的备实例。主实例启用 `FIRST 1`，客户端事务要求 `remote_apply`。停止备实例后，写入会话在 `SyncRep` 等待。备库恢复后，主备读出相同的期望配置、策略、Outbox 和审计回执。
+
+第二次断开备库时，从另一 SQL 会话取消仍在 `SyncRep` 的写请求。客户端收到同步等待取消告警，主库可以读出该操作的本地审计回执。同步确认仍属未知。相同操作 ID 重试时仍等待备库应用 WAL，确认后返回原审计回执，各业务记录仍仅一条。客户端须把同步等待取消的告警或回执传输中断当成结果待定，并以原操作 ID 对账。
 
 ```sh
 python3.11 -u -m tests.poc_control.replication_probe
@@ -29,7 +31,7 @@ python3.11 -u -m tests.poc_control.replication_probe
 
 ## Patroni 严格同步
 
-`patroni_probe` 在另一个无外部网络的容器中使用真实 etcd3 DCS、两个 Patroni 进程和两套 PostgreSQL 数据目录。启用 `synchronous_mode`、`synchronous_mode_strict` 和单同步副本。终止本轮备库的 Patroni 进程并停止其数据库后，等待主库 Patroni 将同步候选配置为 `*`，跨多个 HA 周期确认仍无候选且写入在 `SyncRep` 等待。备实例重新加入并达到同步后，由原请求获得确认。稳定操作 ID 重试后，主备均可见一条收据和对应 Outbox 事件。
+`patroni_probe` 在另一个无外部网络的容器中使用真实 etcd3 DCS、两个 Patroni 进程和两套 PostgreSQL 数据目录。启用 `synchronous_mode`、`synchronous_mode_strict` 和单同步副本。终止本轮备库的 Patroni 进程并停止其数据库后，等待主库 Patroni 将同步候选配置为 `*`，跨多个 HA 周期确认仍无候选且写入在 `SyncRep` 等待。备实例重新加入并达到同步后，由原请求获得确认。稳定操作 ID 重试后，主备的期望配置、Outbox 和原审计回执一致。
 
 ```sh
 podman build --pull=never --network=host -t localhost/cryovault-patroni-poc:pg17 \
@@ -41,7 +43,7 @@ python3.11 -u -m tests.poc_control.patroni_probe /path/to/etcd
 
 ### 主库提升与 DCS 仲裁
 
-`patroni_failover_probe` 在同一个无外部网络的容器内启动三个独立 etcd Raft 成员、两个 Patroni 进程和两个 PostgreSQL 17 实例。断开第一个 etcd 成员后，验证剩余两成员仍可确认 DCS 读，以及 PostgreSQL 同步写入能被主备读取。确认 DCS `/sync` 已记录可提升备库后，再终止本轮主库 Patroni 进程并停止对应数据库。等候同步备库取得 leader 锁，核对之前确认的收据和 Outbox 事件。启动旧主后确认它作为备节点回归，在其 SQL 端口主动写入得到 `25006`，新主仍可推进复制。
+`patroni_failover_probe` 在同一个无外部网络的容器内启动三个独立 etcd Raft 成员、两个 Patroni 进程和两个 PostgreSQL 17 实例。断开第一个 etcd 成员后，验证剩余两成员仍可确认 DCS 读，以及 PostgreSQL 同步写入能被主备读取。确认 DCS `/sync` 已记录可提升备库后，再终止本轮主库 Patroni 进程并停止对应数据库。等候同步备库取得 leader 锁，核对之前确认的审计回执、策略和 Outbox。启动旧主后确认它作为备节点回归，在其 SQL 端口主动写入得到 `25006`。在已同步的新主重试原操作仍返回相同审计回执，随后验证新策略可继续登记。
 
 再停止第二个 etcd 成员，使最后一个成员进程继续响应版本查询，线性化 leader 读因仲裁不足失败。本轮保持 `failsafe_mode=false`。确认已提升的主库转为 recovery，两个实例主动写入均得到 `25006`。恢复一个 etcd 成员后核对 DCS 和 SQL 的唯一主库、同步备库、既有收据和恢复后的新写入。
 

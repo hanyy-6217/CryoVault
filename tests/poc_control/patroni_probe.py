@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 import json
 from pathlib import Path
 import secrets
@@ -11,7 +12,7 @@ import tempfile
 import time
 
 from tests.poc_control.fixtures import wait_for
-from tests.poc_control.replication_probe import POLICY_WRITE
+from tests.poc_control.replication_probe import POLICY_SCHEMA, assert_policy_snapshot, policy_statement, receipt_from
 
 IMAGE = "localhost/cryovault-patroni-poc:pg17"
 ETCD_PORT = 23790
@@ -193,10 +194,7 @@ def exercise(fixture):
     fixture.wait_sql(STANDBY, "SELECT pg_is_in_recovery();", ["t"])
     print(fixture.run("patroni", "--version").strip(), flush=True)
     print(fixture.sql(PRIMARY, "SHOW server_version;")[0], flush=True)
-    fixture.sql(PRIMARY, """
-        CREATE TABLE policy_receipt (operation TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
-        CREATE TABLE policy_event (operation TEXT PRIMARY KEY REFERENCES policy_receipt(operation));
-    """)
+    fixture.sql(PRIMARY, POLICY_SCHEMA)
     fixture.stop(STANDBY)
     fixture.wait_sql(PRIMARY, "SELECT count(*) FROM pg_stat_replication;", ["0"])
     fixture.wait_sql(PRIMARY, "SHOW synchronous_standby_names;", ["*"])
@@ -207,7 +205,7 @@ def exercise(fixture):
     remaining, = fixture.sql(PRIMARY, "SHOW synchronous_standby_names;")
     assert remaining == "*"
     command = ["podman", "exec", "--env", f"PGAPPNAME={WRITER_NAME}", fixture.name,
-               *fixture.sql_args(PRIMARY, POLICY_WRITE)]
+               *fixture.sql_args(PRIMARY, policy_statement(1))]
     with subprocess.Popen(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as writer:
         try:
             def waiting():
@@ -224,8 +222,7 @@ def exercise(fixture):
                   "unacknowledged writer observed in SyncRep after HA loops", flush=True)
             fixture.start(STANDBY)
             fixture.wait_sql(PRIMARY, synced, ["1"])
-            stdout, stderr = writer.communicate(timeout=10)
-            assert writer.returncode == 0 and stdout.splitlines() == ["change-1"], (stdout, stderr)
+            original = receipt_from(writer)
         finally:
             if writer.poll() is None:
                 writer.terminate()
@@ -235,14 +232,12 @@ def exercise(fixture):
                     writer.kill()
                     writer.wait(timeout=5)
 
-    result = """
-        SELECT operation, fingerprint, (SELECT count(*) FROM policy_event) FROM policy_receipt;
-    """
-    expected = ["change-1\tpolicy-digest-a\t1"]
-    assert fixture.sql(PRIMARY, POLICY_WRITE) == []
-    assert fixture.sql(PRIMARY, result) == expected
-    assert fixture.sql(STANDBY, result) == expected
-    print("Patroni strict: standby restored; one receipt/event visible on both instances", flush=True)
+    replay, = fixture.sql(PRIMARY, policy_statement(1))
+    assert json.loads(replay) == original
+    for node in (PRIMARY, STANDBY):
+        assert_policy_snapshot(partial(fixture.sql, node), [original])
+    print("Patroni strict: standby restored; desired policy, one Outbox event and original "
+          "audit receipt matched on both instances", flush=True)
 
 
 def main():

@@ -1,5 +1,9 @@
 """CV-006: exercise native PostgreSQL 17 synchronous commits in isolation."""
 
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+from pathlib import Path
 import subprocess
 
 from tests.poc_control.fixtures import postgres, wait_for
@@ -7,6 +11,7 @@ from tests.poc_control.fixtures import postgres, wait_for
 STANDBY = "/tmp/cryovault-standby"
 STANDBY_PORT = "5433"
 APPLICATION = "cryovault_sync_poc"
+POLICY_SCHEMA = Path(__file__).with_name("policy_ledger.sql").read_text()
 
 
 class Replication:
@@ -27,15 +32,8 @@ class Replication:
         return output.splitlines()
 
     def initialize(self):
-        self.primary.sql("""
-            CREATE ROLE probe_replica WITH REPLICATION LOGIN;
-            CREATE TABLE policy_receipt (
-                operation TEXT PRIMARY KEY, fingerprint TEXT NOT NULL
-            );
-            CREATE TABLE policy_event (
-                operation TEXT PRIMARY KEY REFERENCES policy_receipt(operation)
-            );
-        """)
+        self.primary.sql(POLICY_SCHEMA)
+        self.primary.sql("CREATE ROLE probe_replica WITH REPLICATION LOGIN;")
         self.tool("pg_basebackup", "-D", STANDBY, "-R", "--wal-method=stream", "--checkpoint=fast",
                   "-d", f"host=127.0.0.1 port=5432 user=probe_replica application_name={APPLICATION}")
         self.start_standby()
@@ -64,44 +62,23 @@ class Replication:
         wait_for(synced)
 
 
-POLICY_WRITE = """
-    SET synchronous_commit = 'remote_apply';
-    WITH accepted AS (
-        INSERT INTO policy_receipt VALUES ('change-1', 'policy-digest-a')
-        ON CONFLICT (operation) DO NOTHING
-        RETURNING operation
-    )
-    INSERT INTO policy_event SELECT operation FROM accepted
-    RETURNING operation;
-"""
+def policy_statement(generation):
+    # Only fixed fixture inputs reach these literals.
+    return f"""
+        SET synchronous_commit = 'remote_apply';
+        SELECT submit_policy({generation}, 'change-{generation}',
+                             convert_to('policy-{generation}', 'UTF8'), 'sync-fixture');
+    """
 
 
-def exercise(primary):
-    fixture = Replication(primary)
-    fixture.initialize()
-    fixture.stop_standby()
-    wait_for(lambda: primary.sql("SELECT count(*) FROM pg_stat_replication;") == ["0"])
-    argv = ["podman", "exec", "--env", "PGAPPNAME=cryovault_poc_writer", primary.name,
+@contextmanager
+def submitting(primary, application, generation):
+    argv = ["podman", "exec", "--env", f"PGAPPNAME={application}", primary.name,
             "psql", "-XqAt", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1",
-            "-c", POLICY_WRITE]
+            "-c", policy_statement(generation)]
     with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as writer:
-        def is_waiting():
-            if writer.poll() is not None:
-                raise AssertionError(f"writer exited before synchronous alignment: {writer.communicate()}")
-            return primary.sql("""
-                SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                    WHERE application_name = 'cryovault_poc_writer' AND wait_event = 'SyncRep');
-            """) == ["t"]
-
         try:
-            wait_for(is_waiting)
-            assert writer.poll() is None
-            assert primary.sql("SHOW synchronous_standby_names;") == [f"FIRST 1 ({APPLICATION})"]
-            print("Native PG: primary writer reached SyncRep with zero standbys; no commit acknowledgment", flush=True)
-            fixture.start_standby()
-            fixture.wait_for_sync()
-            stdout, stderr = writer.communicate(timeout=10)
-            assert writer.returncode == 0 and stdout.splitlines() == ["change-1"], (stdout, stderr)
+            yield writer
         finally:
             if writer.poll() is None:
                 writer.terminate()
@@ -111,19 +88,88 @@ def exercise(primary):
                     writer.kill()
                     writer.wait(timeout=5)
 
-    # Even when an application did not receive the first response, reissuing
-    # the same stable operation only confirms the original receipt.
-    assert primary.sql(POLICY_WRITE) == []
-    expected = ["change-1\tpolicy-digest-a\t1"]
-    result = """
-        SELECT operation, fingerprint,
-               (SELECT count(*) FROM policy_event)
-        FROM policy_receipt;
+
+def wait_for_replication(primary, writer, application):
+    def is_waiting():
+        if writer.poll() is not None:
+            raise AssertionError(f"writer exited before synchronous alignment: {writer.communicate()}")
+        return primary.sql("""
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                WHERE application_name = :'application' AND wait_event = 'SyncRep');
+        """, application=application) == ["t"]
+
+    wait_for(is_waiting)
+    assert writer.poll() is None
+
+
+def receipt_from(writer):
+    stdout, stderr = writer.communicate(timeout=10)
+    assert writer.returncode == 0 and not stderr, (stdout, stderr)
+    return json.loads(stdout)
+
+
+def assert_policy_snapshot(read, receipts):
+    query = """
+        SELECT jsonb_build_object(
+            'desired', (SELECT generation FROM desired),
+            'policy_count', (SELECT count(*) FROM policy),
+            'outbox', (SELECT jsonb_agg(jsonb_build_array(generation, operation, encode(sha256(body), 'hex'))
+                                        ORDER BY generation) FROM outbox JOIN policy USING (generation)),
+            'receipts', (SELECT jsonb_agg(audit ORDER BY generation) FROM policy_audit AS audit)
+        );
     """
-    assert primary.sql(result) == expected
-    assert fixture.standby_sql(result) == expected
-    print("Native PG: standby restored, remote_apply acknowledged, original receipt and one "
-          "event visible on both instances after same-operation replay", flush=True)
+    outbox = [[row["generation"], row["operation"], row["body_sha256"]] for row in receipts]
+    observed, = read(query)
+    snapshot = json.loads(observed)
+    assert snapshot == {"desired": len(receipts), "policy_count": len(receipts),
+                        "outbox": outbox, "receipts": receipts}, snapshot
+
+
+def exercise(primary):
+    fixture = Replication(primary)
+    fixture.initialize()
+    fixture.stop_standby()
+    wait_for(lambda: primary.sql("SELECT count(*) FROM pg_stat_replication;") == ["0"])
+
+    with submitting(primary, "cryovault_first", 1) as writer:
+        wait_for_replication(primary, writer, "cryovault_first")
+        assert primary.sql("SHOW synchronous_standby_names;") == [f"FIRST 1 ({APPLICATION})"]
+        fixture.start_standby()
+        fixture.wait_for_sync()
+        first = receipt_from(writer)
+    assert first["body_sha256"] == sha256(b"policy-1").hexdigest()
+    for read in (primary.sql, fixture.standby_sql):
+        assert_policy_snapshot(read, [first])
+    print("Native PG: strict remote_apply waited with zero standbys; desired policy, Outbox "
+          "and the original audit receipt matched on both databases", flush=True)
+
+    fixture.stop_standby()
+    wait_for(lambda: primary.sql("SELECT count(*) FROM pg_stat_replication;") == ["0"])
+    with submitting(primary, "cryovault_cancelled", 2) as writer:
+        wait_for_replication(primary, writer, "cryovault_cancelled")
+        assert primary.sql("""
+            SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+            WHERE application_name = 'cryovault_cancelled' AND wait_event = 'SyncRep';
+        """) == ["t"]
+        stdout, stderr = writer.communicate(timeout=10)
+        assert "canceling wait for synchronous replication" in stderr, stderr
+        ambiguous = json.loads(stdout)
+    locally_visible, = primary.sql("""
+        SELECT to_jsonb(audit) FROM policy_audit AS audit WHERE generation = 2;
+    """)
+    assert ambiguous == json.loads(locally_visible)
+
+    with submitting(primary, "cryovault_retry", 2) as writer:
+        wait_for_replication(primary, writer, "cryovault_retry")
+        fixture.start_standby()
+        fixture.wait_for_sync()
+        second = receipt_from(writer)
+    assert second == ambiguous
+    for read in (primary.sql, fixture.standby_sql):
+        assert_policy_snapshot(read, [first, second])
+    print("Native PG: canceled SyncRep exposed a local receipt with a warning; the same-ID retry "
+          "waited for remote_apply and returned the original receipt without duplicate policy or Outbox",
+          flush=True)
 
 
 def main():

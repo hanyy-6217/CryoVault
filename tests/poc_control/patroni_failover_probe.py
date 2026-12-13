@@ -2,6 +2,7 @@
 
 import argparse
 from base64 import b64decode
+from functools import partial
 import json
 from pathlib import Path
 from subprocess import CalledProcessError
@@ -9,12 +10,8 @@ import time
 
 from tests.poc_control.fixtures import b64, wait_for
 from tests.poc_control.patroni_probe import ETCD_PORT, PRIMARY, STANDBY, lab
-from tests.poc_control.replication_probe import POLICY_WRITE
+from tests.poc_control.replication_probe import POLICY_SCHEMA, assert_policy_snapshot, policy_statement
 
-RECEIPT = """
-    SELECT operation, fingerprint, (SELECT count(*) FROM policy_event)
-    FROM policy_receipt ORDER BY operation;
-"""
 RECOVERY = "SELECT pg_is_in_recovery();"
 DCS = 3
 
@@ -45,7 +42,7 @@ def dcs_value(fixture, key):
 
 def expect_command_denied(fixture, node, explanation):
     try:
-        fixture.sql(node, "INSERT INTO policy_receipt VALUES ('disallowed', 'unexpected');")
+        fixture.sql(node, policy_statement(99))
     except CalledProcessError as error:
         assert explanation in error.stderr, error.stderr
     else:
@@ -67,14 +64,25 @@ def wait_election_eligible(fixture, leader, standby):
     wait_for(eligible)
 
 
+def wait_dcs_leader(fixture, node):
+    def observed():
+        try:
+            return dcs_value(fixture, "leader") == node.name
+        except CalledProcessError as error:
+            if "HTTP Error 503" in error.stderr or "timed out" in error.stderr:
+                return False
+            raise
+
+    wait_for(observed)
+
+
 def write_sample(fixture, node, number):
-    statement = POLICY_WRITE.replace("change-1", f"change-{number}")
-    assert fixture.sql(node, statement) == [f"change-{number}"]
-    assert fixture.sql(node, statement) == []
-
-
-def expected_receipts(count):
-    return [f"change-{i}\tpolicy-digest-a\t{count}" for i in range(1, count + 1)]
+    statement = policy_statement(number)
+    original, = fixture.sql(node, statement)
+    replay, = fixture.sql(node, statement)
+    receipt = json.loads(original)
+    assert receipt["generation"] == number and json.loads(replay) == receipt
+    return receipt
 
 
 def available_roles(fixture):
@@ -90,18 +98,15 @@ def available_roles(fixture):
 
 def exercise(fixture):
     synchronized(fixture, PRIMARY)
-    fixture.sql(PRIMARY, """
-        CREATE TABLE policy_receipt (operation TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
-        CREATE TABLE policy_event (operation TEXT PRIMARY KEY REFERENCES policy_receipt(operation));
-    """)
-    write_sample(fixture, PRIMARY, 1)
-    assert fixture.sql(STANDBY, RECEIPT) == expected_receipts(1)
+    fixture.sql(PRIMARY, POLICY_SCHEMA)
+    receipts = [write_sample(fixture, PRIMARY, 1)]
+    assert_policy_snapshot(partial(fixture.sql, STANDBY), receipts)
 
     # One member absent preserves the majority and acknowledged writes.
     fixture.stop_etcd(2)
-    assert dcs_value(fixture, "leader") == PRIMARY.name
-    write_sample(fixture, PRIMARY, 2)
-    assert fixture.sql(STANDBY, RECEIPT) == expected_receipts(2)
+    wait_dcs_leader(fixture, PRIMARY)
+    receipts.append(write_sample(fixture, PRIMARY, 2))
+    assert_policy_snapshot(partial(fixture.sql, STANDBY), receipts)
     print("Patroni failover: continued synchronous acknowledgments with two of three etcd members", flush=True)
 
     wait_election_eligible(fixture, PRIMARY, STANDBY)
@@ -109,8 +114,8 @@ def exercise(fixture):
     fixture.stop(PRIMARY)
     expect_command_denied(fixture, PRIMARY, "Connection refused")
     fixture.wait_sql(STANDBY, RECOVERY, ["f"])
-    assert dcs_value(fixture, "leader") == STANDBY.name
-    assert fixture.sql(STANDBY, RECEIPT) == expected_receipts(2)
+    wait_dcs_leader(fixture, STANDBY)
+    assert_policy_snapshot(partial(fixture.sql, STANDBY), receipts)
     print(f"Patroni failover: synchronous standby promoted after {time.monotonic() - failure:.2f}s; "
           "two confirmed receipts/events survived", flush=True)
 
@@ -118,8 +123,11 @@ def exercise(fixture):
     fixture.wait_sql(PRIMARY, RECOVERY, ["t"])
     synchronized(fixture, STANDBY)
     expect_command_denied(fixture, PRIMARY, "25006")
-    write_sample(fixture, STANDBY, 3)
-    assert fixture.sql(PRIMARY, RECEIPT) == expected_receipts(3)
+    replayed, = fixture.sql(STANDBY, policy_statement(2))
+    assert json.loads(replayed) == receipts[1]
+    assert_policy_snapshot(partial(fixture.sql, STANDBY), receipts)
+    receipts.append(write_sample(fixture, STANDBY, 3))
+    assert_policy_snapshot(partial(fixture.sql, PRIMARY), receipts)
     print("Patroni failover: former primary rejoined as standby and refused a write", flush=True)
 
     # Keep member 0 running so the failure is loss of quorum, not loss of every process.
@@ -149,12 +157,12 @@ def exercise(fixture):
     roles = available_roles(fixture)
     leader, = (node for node, is_replica in roles if not is_replica)
     standby, = (node for node, is_replica in roles if is_replica)
-    assert dcs_value(fixture, "leader") == leader.name
+    wait_dcs_leader(fixture, leader)
     synchronized(fixture, leader)
-    assert fixture.sql(leader, RECEIPT) == expected_receipts(3)
-    assert fixture.sql(standby, RECEIPT) == expected_receipts(3)
-    write_sample(fixture, leader, 4)
-    assert fixture.sql(standby, RECEIPT) == expected_receipts(4)
+    assert_policy_snapshot(partial(fixture.sql, leader), receipts)
+    assert_policy_snapshot(partial(fixture.sql, standby), receipts)
+    receipts.append(write_sample(fixture, leader, 4))
+    assert_policy_snapshot(partial(fixture.sql, standby), receipts)
     print("Patroni DCS recovery: etcd quorum restored, one leader and a synchronous replica; resumed writes", flush=True)
 
 
