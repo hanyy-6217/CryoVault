@@ -85,7 +85,25 @@ func fixtureEtcdProcess(t *testing.T) func(string) error {
 
 type simulatorFixture struct {
 	*workerclient.SimulationSession
-	socket string
+	socket   string
+	process  *exec.Cmd
+	finished <-chan struct{}
+}
+
+func (s *simulatorFixture) killAndWait(ctx context.Context) error {
+	if err := s.process.Process.Kill(); err != nil {
+		return err
+	}
+	select {
+	case <-s.finished:
+		status := s.process.ProcessState.Sys().(syscall.WaitStatus)
+		if status.Signal() != syscall.SIGKILL {
+			return fmt.Errorf("expected SIGKILL, got %v", s.process.ProcessState)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func startSimulation(t *testing.T, ctx context.Context, executable string,
@@ -110,8 +128,11 @@ func startSimulation(t *testing.T, ctx context.Context, executable string,
 		log.Close()
 		t.Fatal(err)
 	}
-	finished := make(chan error, 1)
-	go func() { finished <- proc.Wait() }()
+	finished := make(chan struct{})
+	go func() {
+		_ = proc.Wait()
+		close(finished)
+	}()
 	t.Cleanup(func() {
 		_ = proc.Process.Signal(syscall.SIGTERM)
 		select {
@@ -134,7 +155,7 @@ func startSimulation(t *testing.T, ctx context.Context, executable string,
 			cancel()
 			if last == nil {
 				t.Cleanup(func() { _ = session.Close() })
-				return &simulatorFixture{SimulationSession: session, socket: socket}
+				return &simulatorFixture{SimulationSession: session, socket: socket, process: proc, finished: finished}
 			}
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -386,6 +407,9 @@ func TestRealWorkerScopedStop(t *testing.T) {
 	exerciseAuthorizedRecovery(t, ctx, bins, endpoint, cluster, control, mirror, tape, halt.ID, observedMirror)
 	t.Run("default-drain-scheduling", func(t *testing.T) {
 		exerciseWorkerDrainScheduling(t, db, endpoint, bins)
+	})
+	t.Run("crashed-worker-retains-unknown", func(t *testing.T) {
+		exerciseCrashedWorker(t, db, endpoint, bins)
 	})
 }
 

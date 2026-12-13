@@ -64,7 +64,8 @@ def main():
             args.fdb_release.resolve(), with_process=True) as (_, process):
         scopes = (
             (("worker-integration", "scope-inc"), ("worker-drain-integration", "drain-inc"),
-             ("disaster-site-integration", "source-inc"))
+             ("disaster-site-integration", "source-inc"),
+             ("worker-crash-integration", "worker-crash-inc"))
             if args.worker_bin else (("mirror-integration", "mirror-inc-a"),)
         )
         for cluster, incarnation in scopes:
