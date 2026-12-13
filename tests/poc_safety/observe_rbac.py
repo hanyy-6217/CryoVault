@@ -1,6 +1,7 @@
 """AT-028: verify read and drain roles against the real HTTPS etcd gateway."""
 
 import argparse
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import secrets
@@ -16,6 +17,12 @@ from tests.poc_control.fixtures import b64, wait_for
 
 def exercise(binary, etcd_binary, directory):
     credential = {name: secrets.token_hex(32) for name in ("root", "inspector", "drain-operator", "halt-operator")}
+    with https_etcd(etcd_binary, directory) as (request, endpoint, cert):
+        check_permissions(binary, directory, request, credential, endpoint, cert)
+
+
+@contextmanager
+def https_etcd(etcd_binary, directory):
     cert, key = directory / "localhost.pem", directory / "localhost.key"
     subprocess.run(["openssl", "req", "-new", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
                     "-nodes", "-keyout", str(key), "-out", str(cert), "-subj", "/CN=CryoVault disposable RBAC",
@@ -53,7 +60,7 @@ def exercise(binary, etcd_binary, directory):
                         return False
                 wait_for(ready)
                 assert request("/version")["etcdserver"].startswith("3.6.")
-                check_permissions(binary, directory, request, credential, endpoint, cert)
+                yield request, endpoint, cert
             finally:
                 process.terminate()
                 try:

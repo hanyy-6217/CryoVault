@@ -61,6 +61,7 @@ jobs:
             go test -race -tags foundationdb -c -o "$dir/worker.test" ./internal/workerclient
           python3 scripts/release/worker-dist.py build "$dir/worker-bundle" --fdb-sdk "$dir/sdk"
           etcd_binary=$(bash .github/scripts/test-etcd.sh)
+          python -u -m tests.poc_safety.recovery_rbac_probe "$dir" "$etcd_binary" "$dir/worker-bundle/bin/cryovaultctl"
           CRYOVAULT_TEST_OPERATOR_CLI=/tmp/cryovaultctl CRYOVAULT_TEST_RECOVERY_CLI="$dir/worker-bundle/bin/cryovaultctl" \
             python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/worker.test" \
             --worker-bin "$dir/worker-bundle/bin"
