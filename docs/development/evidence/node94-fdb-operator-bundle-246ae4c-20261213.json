@@ -1,0 +1,43 @@
+{
+  "acceptance": [
+    "CV-002",
+    "CV-020",
+    "AT-029",
+    "AT-043"
+  ],
+  "bundle_source_commit": "246ae4ce8cd430e73831d6d46a5d10dd62f5be81",
+  "worker_suite_source_commit": "3fd379f2f7bd26cb8c05c64fe29122dea62152d7",
+  "builder_image_id": "5158caff9c7a00549289b34573eff950886a61d4b7667af650b7f463abe90fc3",
+  "fdb_client_identity": "7.4.8,3ce230b696166af33e55aae95c54a185a761981e,fdb00b074000000",
+  "build_sdk_libfdb_sha256": "f68c28a676318cb67bd0ea52563296397d771ab0f74ba1733c93be4e14cd01e9",
+  "source_build_directories": [
+    "/var/tmp/cv-fdb-bundle-first.N6d829Z4",
+    "/var/tmp/cv-fdb-bundle-second.fYgKMbxw"
+  ],
+  "reproducible_bundle_sha256": "6ac497688e5839e08bfe6bc089684f8a2edc5f285ac72b8e96237f82529e288a",
+  "operator_cli_sha256": "9640c6b105cd38c6af526e881ed3e4e47285aab3ace2b0913ae89ca92d04fdc4",
+  "worker_test_sha256": "325bd9d36acf2a919b7dc2c9f54668d89a305620d059e2ad7a228c79816db413",
+  "build_log_sha256": [
+    "9651dc3d1efddfad5807728e986b8930c7840da3a5e0a7eee2633a129a4b6548",
+    "9234bbc914d78e61d57b99dbbf6e5d39b6d46aa87443a4827a47039fea9f0c65"
+  ],
+  "native_ctests_passed_in_each_build": 2,
+  "node94_run_directory": "/var/tmp/cv-native-operator-package.uMBosK75",
+  "node94_started_at_utc": "2026-12-13T00:28:23Z",
+  "node94_finished_at_utc": "2026-12-13T00:28:54Z",
+  "node94_rollback_release": "888df31c96c947bd95e69e912269875c82545a1098f9762d26aec2268438e35f",
+  "node94_log_sha256": {
+    "release.log": "3d21159ebd3c69525ec71d686d1986c74010e2f6d2c82ec9bc875bd3ed7e6cc9",
+    "worker.log": "e1d43eea390f222f28bd9495de54294edceafb71e8b128d0338f6b47015faf4b",
+    "missing-client.log": "bfb61ddd65f03d6a8d7aec8fff9c62abea92c800249c2d978c0339e5c47b397c",
+    "wrong-client.log": "365cf12a725ded55b342c2485d2f5d3b0fad4305951c5f70c49541214ba1a4d2"
+  },
+  "observed": {
+    "bundle_byte_equal": true,
+    "missing_client_preflight_denied": true,
+    "manifest_runtime_revision_mismatch_denied": true,
+    "selected_bundle_ran_registered_signed_recovery_with_lost_reply": true,
+    "rollback_selected_and_matched_previous_binary": true
+  },
+  "physical_media_used": false
+}

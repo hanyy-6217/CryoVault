@@ -73,3 +73,16 @@ python3 -m tests.poc_safety.drain_release_probe scripts/release/worker-dist.py \
 ```
 
 [开发包实测证据](../../docs/development/evidence/node94-c07-release-54d8d1d-20261213.json)
+
+## FDB 版恢复运维包
+
+在已核验的 FoundationDB 7.4.8 客户端 SDK 上增加 `--fdb-sdk`。构建从同一 Git 提交生成 Worker 和 FDB 版 `cryovaultctl`，在清单中记录实际原生客户端的完整版本、构建修订和线协议标识。
+
+```sh
+python3 scripts/release/worker-dist.py build "$bundle" --ref "$source_commit" \
+  --image "$local_builder_image" --fdb-sdk "$extracted_client_sdk"
+export LD_LIBRARY_PATH="$fdb_client_lib:$worker_runtime_lib"
+python3 scripts/release/worker-dist.py preflight "$bundle"
+```
+
+SDK 目录须包含 `usr/include/foundationdb/fdb_c.h` 和 `usr/lib/libfdb_c.so`。安装包的 Worker 与 FDB 依赖由部署环境提供。预检和切换会从包内 CLI 查询已加载的客户端，缺库或完整标识不符时拒绝继续。旧版普通开发包可和 FDB 版部署到同一私有安装根并回滚。实际集群凭据和生产安装授权仍按运维门禁核对。[node94 验证](../../docs/development/evidence/node94-fdb-operator-bundle-246ae4c-20261213.json)
