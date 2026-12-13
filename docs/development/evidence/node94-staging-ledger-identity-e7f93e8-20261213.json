@@ -1,0 +1,30 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["CV-008", "AT-006", "AT-011", "AT-032"],
+  "host": "10.131.2.94",
+  "source_commit": "e7f93e8f75fb9098f63dcf3fe39e2aa419ad4de2",
+  "started_utc": "2026-12-13T01:45:12Z",
+  "completed_utc": "2026-12-13T01:46:11Z",
+  "environment": "Local Staging filesystem and native isolated FDB 7.4.8 for signed S3 and directory-backed replica probes. No tape commands.",
+  "log_directory": "/var/tmp/cv-staging-ledger-native.NslZ8HVL",
+  "sha256": {
+    "staging.test": "fe72932a8bdf33f43ef98958d2f7002de41098b0c6cd7f03eae6f7b3d51802ab",
+    "budget-bridge": "d9dc755784bb6f11d106913719e825b7e8d17e51c1faa82d3946d99e4248ee81",
+    "staging-race.log": "7a0a99cd4431a292bb39659e2e79a2ce1cf1ae972e4305686bd56c929cd757e0",
+    "staging_pressure.log": "5a7cdcd7672c5b8c7e8a0aa44e7411e22715e02c327478e68721670e3858fbad",
+    "restore_budget_recovery.log": "b215e5b0f41d17b8d147fb883610bbff619ecdc7814a167c78d435d8a1d56be2",
+    "replica_pressure.log": "3539c709ee451fde2a803edd75d3adaedafd2a19290de702836b0b97567105e7"
+  },
+  "baseline_failure": {
+    "source": "d0a56e1 with the new regression test",
+    "log": "/var/tmp/cv-staging-ledger-baseline.i9ljSMY3/before-fix.log",
+    "sha256": "77c07b6ba4f56a29b3645706ad9ed66c0722f5d97d6f18f554b1abab4b11a32a",
+    "result": "Six expected failures. All three injected snapshot changes were accepted by the old settlement and reopen paths."
+  },
+  "checks": [
+    "Go race suite passed 20 iterations on node94. All six snapshot-change cases rejected and then recovered the same original receipt after fixture restoration.",
+    "Signed PUT admission rejected all three quota-pressure cases before publishing data and accepted verified retries.",
+    "Restore recovery reused verified receipts across owner SIGKILL while damaged cache retained its charge and did not publish READY.",
+    "Segmented replica admission rejected before a simulated mount when quota was absent. Both segments verified after two ledger reopens."
+  ]
+}
