@@ -59,9 +59,8 @@ jobs:
           export LD_LIBRARY_PATH="$dir/sdk/usr/lib"
           CGO_CFLAGS="-I$dir/sdk/usr/include" CGO_LDFLAGS="-L$LD_LIBRARY_PATH" \
             go test -race -tags foundationdb -c -o "$dir/worker.test" ./internal/workerclient
-          CGO_CFLAGS="-I$dir/sdk/usr/include" CGO_LDFLAGS="-L$LD_LIBRARY_PATH" \
-            go build -tags foundationdb -o "$dir/cryovaultctl" ./cmd/cryovaultctl
+          python3 scripts/release/worker-dist.py build "$dir/worker-bundle" --fdb-sdk "$dir/sdk"
           etcd_binary=$(bash .github/scripts/test-etcd.sh)
-          CRYOVAULT_TEST_OPERATOR_CLI=/tmp/cryovaultctl CRYOVAULT_TEST_RECOVERY_CLI="$dir/cryovaultctl" \
+          CRYOVAULT_TEST_OPERATOR_CLI=/tmp/cryovaultctl CRYOVAULT_TEST_RECOVERY_CLI="$dir/worker-bundle/bin/cryovaultctl" \
             python -u -m tests.poc_safety.run_go_mirror "$dir" "$etcd_binary" "$dir/worker.test" \
-            --worker-bin /tmp/cryovault-workers
+            --worker-bin "$dir/worker-bundle/bin"
