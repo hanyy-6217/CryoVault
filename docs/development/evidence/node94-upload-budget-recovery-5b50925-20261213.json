@@ -1,0 +1,26 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["CV-008", "CV-014", "AT-006", "AT-032"],
+  "host": "10.131.2.94",
+  "source_commit": "5b50925f2071315179f145598e0d234671bfdd62",
+  "started_utc": "2026-12-13T01:56:01Z",
+  "completed_utc": "2026-12-13T01:56:44Z",
+  "environment": "FoundationDB 7.4.8 on an isolated SSD storage process, signed local gateway, and Go durable Staging fixture. No tape commands.",
+  "log_directory": "/var/tmp/cv-upload-budget-native.uyP8quOH",
+  "sha256": {
+    "budget-bridge": "d9dc755784bb6f11d106913719e825b7e8d17e51c1faa82d3946d99e4248ee81",
+    "upload_budget_recovery.py": "b0655d7c8cdaeda9ef9b4b6e78d42df7409ad06881232e7175526dce0193fecb",
+    "upload_recovery.py": "efd820a20d01c32027781ff659ff9d9ba352eaf16b8fdd273b58be1a1d4d31f2",
+    "recovery.log": "29adf26e76759244892035692a53f5621e3fd0741481ec2e08052eca900db6f8",
+    "original.log": "7266f4b7599057ab8c9149ed98166d249a81262cc5cd9ea102a4e002404d0f48"
+  },
+  "joined_native_1021": {"attempts": 64, "committed": 6, "first_read_missing": 5},
+  "baseline_native_1021": {"attempts": 160, "committed": 25, "first_read_missing": 6, "denied_sweeps": 2720},
+  "checks": [
+    "A signed PUT reached durable Staging settlement before killing its Go owner and exiting the gateway.",
+    "Process death before FDB commit left a cold key absent. Death after FDB commit left all four records, and no HTTP receipt was delivered.",
+    "Restart reused the original payload inode, ETag and charge. An unrelated 20-byte recovery reserve was preserved.",
+    "An altered payload, lost stage reference and partial authority records each prevented successful PUT replay. No GC claim was made against the unresolved or accepted fixtures.",
+    "Native 1021 samples with and without initial records converged to the same durable receipt upon signed retry and GET."
+  ]
+}
