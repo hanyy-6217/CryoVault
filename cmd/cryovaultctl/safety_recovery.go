@@ -3,11 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"cryovault/internal/safety"
 )
@@ -36,7 +40,49 @@ func readRecoveryDocument[T any](input io.Reader, kind string) (T, error) {
 	if len(raw) > maxInput {
 		return empty, fmt.Errorf("%s exceeds %d bytes", kind, maxInput)
 	}
+	if !utf8.Valid(raw) {
+		return empty, fmt.Errorf("%s must use valid UTF-8", kind)
+	}
+	if err := checkRecoveryJSONValue(json.NewDecoder(bytes.NewReader(raw))); err != nil {
+		return empty, fmt.Errorf("read %s: %w", kind, err)
+	}
 	return readEvidence[T](bytes.NewReader(raw), kind)
+}
+
+func checkRecoveryJSONValue(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	container, ok := token.(json.Delim)
+	if !ok {
+		return nil
+	}
+	fields := make(map[string]struct{})
+	for decoder.More() {
+		if container == '{' {
+			key, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			// Match the case-folded field lookup used by encoding/json.
+			name := strings.Map(func(r rune) rune {
+				for next := unicode.SimpleFold(r); next > r; next = unicode.SimpleFold(r) {
+					r = next
+				}
+				return unicode.SimpleFold(r)
+			}, key.(string))
+			if _, exists := fields[name]; exists {
+				return errors.New("duplicate JSON field")
+			}
+			fields[name] = struct{}{}
+		}
+		if err := checkRecoveryJSONValue(decoder); err != nil {
+			return err
+		}
+	}
+	_, err = decoder.Token()
+	return err
 }
 
 func safetyRecoveryVotePayload(args []string, input io.Reader) (any, error) {
