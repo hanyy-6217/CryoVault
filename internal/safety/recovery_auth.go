@@ -63,6 +63,15 @@ func RecoveryVotePayload(req RecoveryRequest, principal string) []byte {
 	return message
 }
 
+// PrepareRecoveryVote validates an offline signing request and emits exactly
+// the bytes the authority verifies. It does not establish a principal's grant.
+func PrepareRecoveryVote(req RecoveryRequest, principal string) ([]byte, error) {
+	if !validRecoveryRequest(req, req.Scope) || !etcdIdentity.MatchString(principal) {
+		return nil, ErrDenied
+	}
+	return RecoveryVotePayload(req, principal), nil
+}
+
 func (a *RecoveryAuthorizer) verify(req RecoveryRequest, votes [2]SignedRecoveryVote) ([2]RecoveryApproval, error) {
 	var verified [2]RecoveryApproval
 	if a == nil || votes[0].Principal == votes[1].Principal {

@@ -26,6 +26,35 @@ type signedRecoveryInput struct {
 	Votes   []safety.SignedRecoveryVote
 }
 
+func readRecoveryDocument[T any](input io.Reader, kind string) (T, error) {
+	var empty T
+	const maxInput = 64 * 1024
+	raw, err := io.ReadAll(io.LimitReader(input, maxInput+1))
+	if err != nil {
+		return empty, fmt.Errorf("read %s: %w", kind, err)
+	}
+	if len(raw) > maxInput {
+		return empty, fmt.Errorf("%s exceeds %d bytes", kind, maxInput)
+	}
+	return readEvidence[T](bytes.NewReader(raw), kind)
+}
+
+func safetyRecoveryVotePayload(args []string, input io.Reader) (any, error) {
+	flags := flag.NewFlagSet("safety recovery-vote-payload", flag.ContinueOnError)
+	principal := flags.String("principal", "", "principal whose vote will be signed")
+	if err := flags.Parse(args); err != nil {
+		return nil, err
+	}
+	if flags.NArg() != 0 || *principal == "" {
+		return nil, fmt.Errorf("recovery-vote-payload requires --principal")
+	}
+	request, err := readRecoveryDocument[safety.RecoveryRequest](input, "recovery request")
+	if err != nil {
+		return nil, err
+	}
+	return safety.PrepareRecoveryVote(request, *principal)
+}
+
 func safetyRecovery(args []string, action string, input io.Reader) (any, error) {
 	flags := flag.NewFlagSet("safety "+action, flag.ContinueOnError)
 	var options safetyEndpointFlags
@@ -53,15 +82,7 @@ func safetyRecovery(args []string, action string, input io.Reader) (any, error) 
 
 	var signed signedRecoveryInput
 	if action != "reconcile-recovery" {
-		const maxInput = 64 * 1024
-		raw, err := io.ReadAll(io.LimitReader(input, maxInput+1))
-		if err != nil {
-			return nil, fmt.Errorf("read signed recovery request: %w", err)
-		}
-		if len(raw) > maxInput {
-			return nil, fmt.Errorf("signed recovery request exceeds %d bytes", maxInput)
-		}
-		signed, err = readEvidence[signedRecoveryInput](bytes.NewReader(raw), "signed recovery")
+		signed, err = readRecoveryDocument[signedRecoveryInput](input, "signed recovery request")
 		if err != nil {
 			return nil, err
 		}

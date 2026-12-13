@@ -77,8 +77,13 @@ func isSHA256(digest string) bool {
 }
 
 func (s *EtcdStops) validRecovery(req RecoveryRequest) bool {
+	return validRecoveryRequest(req, s.cluster)
+}
+
+func validRecoveryRequest(req RecoveryRequest, scope string) bool {
 	return etcdIdentity.MatchString(req.ID) && etcdIdentity.MatchString(req.StopID) &&
-		req.Scope == s.cluster && req.Fence.Incarnation != "" && len(req.Fence.Incarnation) <= 128 &&
+		etcdIdentity.MatchString(scope) && req.Scope == scope &&
+		req.Fence.Incarnation != "" && len(req.Fence.Incarnation) <= 128 &&
 		utf8.ValidString(req.Fence.Incarnation) && req.Fence.Epoch < ^uint64(0) &&
 		isSHA256(req.DeviceSHA256) && isSHA256(req.UnknownOperationsSHA256) &&
 		len(req.Reason) <= 512 && strings.TrimSpace(req.Reason) != "" && utf8.ValidString(req.Reason) &&

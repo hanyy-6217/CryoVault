@@ -457,7 +457,12 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 	request := safety.RecoveryRequest{
 		ID: "recover-stop", StopID: stopID, Scope: cluster, Fence: halted.Fence,
 		DeviceSHA256: strings.Repeat("1", 64), UnknownOperationsSHA256: strings.Repeat("2", 64),
-		Reason: "simulated worker tests completed", ExpiresAt: time.Now().Add(2 * time.Minute).Unix(),
+		Reason: "simulated workers / 双签 <verified>", ExpiresAt: time.Now().Add(2 * time.Minute).Unix(),
+	}
+	recoveryCLI := os.Getenv("CRYOVAULT_TEST_RECOVERY_CLI")
+	requestJSON, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
 	}
 	grants := make([]safety.RecoverySigner, 0, 2)
 	var votes [2]safety.SignedRecoveryVote
@@ -467,8 +472,18 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 			t.Fatal(err)
 		}
 		grants = append(grants, safety.RecoverySigner{Principal: principal, Scope: cluster, Key: public})
+		payload := safety.RecoveryVotePayload(request, principal)
+		if recoveryCLI != "" {
+			command := exec.CommandContext(ctx, recoveryCLI, "safety", "recovery-vote-payload", "--principal", principal)
+			command.Stdin = bytes.NewReader(requestJSON)
+			out, err := command.CombinedOutput()
+			if err != nil || !bytes.Equal(out, payload) {
+				t.Fatalf("offline signer CLI returned different payload bytes: %v, %q", err, out)
+			}
+			payload = out
+		}
 		votes[i] = safety.SignedRecoveryVote{Principal: principal,
-			Signature: ed25519.Sign(private, safety.RecoveryVotePayload(request, principal))}
+			Signature: ed25519.Sign(private, payload)}
 	}
 	registry, err := json.Marshal(grants)
 	if err != nil {
@@ -478,7 +493,6 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 	siteGateway(t, ctx, &http.Client{Timeout: time.Second}, endpoint, "/v3/kv/put", map[string][]byte{
 		"key": []byte("/cryovault/safety/" + cluster + "/recovery-signers"), "value": registry,
 	}, &published)
-	recoveryCLI := os.Getenv("CRYOVAULT_TEST_RECOVERY_CLI")
 	run := func(target, action string, proof [2]safety.SignedRecoveryVote, output any) error {
 		args := []string{"safety", action, "--endpoint", target, "--cluster", cluster,
 			"--fdb-cluster-file", os.Getenv("CRYOVAULT_TEST_FDB_CLUSTER")}
@@ -601,7 +615,7 @@ func exerciseAuthorizedRecovery(t *testing.T, ctx context.Context, bins, endpoin
 		if replay, err := apply(); err != nil || replay != result {
 			t.Fatalf("operator CLI did not replay the committed recovery after mirror convergence: %+v, %v", replay, err)
 		}
-		t.Log("FDB-enabled operator CLI authorized, applied and reconciled the dual-signed recovery")
+		t.Log("operator CLI generated exact offline vote payloads and authorized, applied and reconciled the dual-signed recovery")
 	}
 	if err := oldWorker.Invoke(ctx, control, mirror, fresh, 12*time.Millisecond); err == nil {
 		t.Fatal("an old worker session executed at the recovered epoch")
