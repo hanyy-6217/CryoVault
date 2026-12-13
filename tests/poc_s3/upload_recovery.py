@@ -28,8 +28,8 @@ UNKNOWN = 1021
 class Uploads(Flow):
     """Fixture keys name one intent. No retry identity is added to the S3 API."""
 
-    def __init__(self, db, work):
-        super().__init__(db, work, "at032-native", "NO-MEDIA", clock=lambda: 1_800_000_000)
+    def __init__(self, db, work, *, label="at032-native"):
+        super().__init__(db, work, label, "NO-MEDIA", clock=lambda: 1_800_000_000)
 
     def fixture_object(self, name, payload):
         return self.object_metadata(sha256(name.encode()), payload, md5(payload, usedforsecurity=False).hexdigest())
@@ -37,8 +37,7 @@ class Uploads(Flow):
     def path_for(self, name):
         return self.work / "staging" / sha256(name.encode())
 
-    def reserve_and_flush(self, name, payload):
-        obj = self.fixture_object(name, payload)
+    def reserve_intent(self, name, obj):
         tr = self.transaction()
         intent = self.key("upload-intent", name)
         existing = tr[intent].value
@@ -47,6 +46,10 @@ class Uploads(Flow):
             commit(tr)
         elif existing != encoded(obj):
             raise S3Error(409, "OperationAborted")
+
+    def reserve_and_flush(self, name, payload):
+        obj = self.fixture_object(name, payload)
+        self.reserve_intent(name, obj)
         path = self.path_for(name)
         try:
             save_exclusive(path, payload, durable=True)
@@ -62,14 +65,22 @@ class Uploads(Flow):
         old = tr[receipt].value
         if tr[self.key("upload-intent", name)].value != encoded(obj) or tr[self.key("sweep-claim", name)].value is not None:
             raise S3Error(409, "OperationAborted")
+        object_key = self.key("object", name)
+        archive_key = self.key("archive", obj["id"])
+        stage_ref = self.key("stage-ref", name)
+        archive = encoded({"state": "PENDING"})
+        ref = obj["id"].encode()
         if old is not None:
-            if old != encoded(obj) or tr[self.key("object", name)].value != old:
+            if (old != encoded(obj) or tr[object_key].value != old or
+                    tr[archive_key].value != archive or tr[stage_ref].value != ref):
                 raise S3Error(409, "OperationAborted")
             return None
+        if any(tr[key].value is not None for key in (object_key, archive_key, stage_ref)):
+            raise S3Error(409, "OperationAborted")
         tr[receipt] = encoded(obj)
-        tr[self.key("object", name)] = encoded(obj)
-        tr[self.key("archive", obj["id"])] = encoded({"state": "PENDING"})
-        tr[self.key("stage-ref", name)] = obj["id"].encode()
+        tr[object_key] = encoded(obj)
+        tr[archive_key] = archive
+        tr[stage_ref] = ref
         return tr
 
     def put(self, name, data):

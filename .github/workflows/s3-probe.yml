@@ -105,6 +105,7 @@ jobs:
           python -u -m tests.poc_s3.acceptance "$dir"
           python -u -m tests.poc_s3.faults "$dir"
           python -u -m tests.poc_s3.upload_recovery "$dir"
+          python -u -m tests.poc_s3.upload_budget_recovery "$dir" "$RUNNER_TEMP/staging-budget-bridge"
           python -u -m tests.poc_s3.tenant_probe "$dir"
           python -u -m tests.poc_s3.multipart "$dir"
           python -u -m tests.poc_s3.multipart_recovery "$dir"
