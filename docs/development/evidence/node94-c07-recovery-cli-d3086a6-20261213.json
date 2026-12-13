@@ -29,5 +29,16 @@
     "old_session_denied": true,
     "registered_replacement_dispatched": true
   },
-  "physical_media_used": false
+  "physical_media_used": false,
+  "offline_vote_retest": {
+    "source_commit": "8786d900a94bda7fbbe080c39d5e9d6d97f051f5",
+    "started_at_utc": "2026-12-13T00:08:52Z",
+    "finished_at_utc": "2026-12-13T00:09:10Z",
+    "binary_sha256": "683118b86a7d36f719081bcd620c41c50c536386994aa676e6cf840f6e682bc2",
+    "test_binary_sha256": "4bd65f47b26c6efd8f73da4c182463024f2e2e0fdf76dc9eec1c5b5a5c422aa5",
+    "log_sha256": "4991fe234ecf416e65a39b1c065e2256d3f8f3388ec2a052c037fa2580ace6e9",
+    "default_and_native_build_payload_sha256": "2fbc630fea1b619cb155bb16f75a90deb9201cc7082eb5e2e4bd53e67813762e",
+    "operator_cli_payloads_used_for_real_fixture_signatures": true,
+    "exit_code": 0
+  }
 }

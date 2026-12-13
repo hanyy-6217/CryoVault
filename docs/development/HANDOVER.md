@@ -114,7 +114,11 @@ CGO_CFLAGS="-I$fdb_sdk/usr/include" CGO_LDFLAGS="-L$fdb_client_lib" \
   go build -tags foundationdb -o "$operator_ctl" ./cmd/cryovaultctl
 ```
 
-将原 `RecoveryRequest` 和两份独立签名放入含 `Request` 与 `Votes` 的单一 JSON 对象。每个 `Votes` 元素包含 `Principal` 和 Base64 编码的 `Signature`。签署人使用 `safety.RecoveryVotePayload` 生成待签字节，私钥由各自签署方保管。
+将原 `RecoveryRequest` 和两份独立签名放入含 `Request` 与 `Votes` 的单一 JSON 对象。每个 `Votes` 元素包含 `Principal` 和 Base64 编码的 `Signature`。签署人可用标准或 FDB 版 CLI 生成同一份待签字节。签名应用直接读取载荷文件，保管自己的私钥。
+
+```sh
+cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_json" > "$vote_payload"
+```
 
 ```sh
 "$operator_ctl" safety authorize-recovery --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
