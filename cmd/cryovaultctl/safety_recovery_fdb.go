@@ -2,6 +2,12 @@
 
 package main
 
+/*
+#define FDB_API_VERSION 740
+#include <foundationdb/fdb_c.h>
+*/
+import "C"
+
 import (
 	"context"
 	"fmt"
@@ -14,6 +20,17 @@ import (
 )
 
 type cliRecoveryMirror struct{ *fdbmirror.Mirror }
+
+func safetyFDBClientVersion() (any, error) {
+	if err := fdb.APIVersion(740); err != nil {
+		return nil, err
+	}
+	version := C.GoString(C.fdb_get_client_version())
+	if version == "" {
+		return nil, fmt.Errorf("FoundationDB client did not report its version")
+	}
+	return version, nil
+}
 
 func (m cliRecoveryMirror) ReconcileRecovery(ctx context.Context, authority recoveryReceiptAuthority, id string) (safety.State, error) {
 	return m.Mirror.ReconcileRecovery(ctx, authority, id)

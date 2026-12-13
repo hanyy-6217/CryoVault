@@ -13,6 +13,7 @@ from pathlib import Path
 import platform
 import re
 import secrets
+import shlex
 import shutil
 import stat
 import subprocess
@@ -25,6 +26,7 @@ BINARIES = ("cryovaultctl", "cryo-tape-worker", "cryo-changer-worker")
 ROOT_MARKER = "cryovault-development-worker-install-v1\n"
 DIGEST = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
+FDB_CLIENT = re.compile(r"7\.4\.8,[0-9a-f]{40},[0-9a-f]{16}")
 AT_FDCWD = -100
 RENAME_NOREPLACE = 1
 
@@ -94,6 +96,9 @@ def load_manifest(bundle):
     require(isinstance(manifest, dict) and manifest.get("schema") == 1 and
             COMMIT.fullmatch(manifest.get("source_commit", "")), "invalid manifest metadata")
     require(manifest.get("linux_machine") == platform.machine(), "bundle architecture does not match this host")
+    if "fdb_client" in manifest:
+        require(isinstance(manifest["fdb_client"], str) and FDB_CLIENT.fullmatch(manifest["fdb_client"]),
+                "invalid native FoundationDB client identity")
     binary_dir = bundle / "bin"
     require(binary_dir.is_dir() and not binary_dir.is_symlink(), "invalid bin/ directory")
     require({path.name for path in binary_dir.iterdir()} == set(BINARIES), "unexpected bundle binaries")
@@ -129,7 +134,12 @@ def stop(process):
     require(process.returncode == 0, f"worker exited with status {process.returncode}")
 
 
-def smoke(bundle):
+def smoke(bundle, env=None):
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    if "fdb_client" in manifest:
+        observed = fdb_client_version(bundle / "bin" / "cryovaultctl", env)
+        require(observed == manifest["fdb_client"],
+                f"FoundationDB runtime client mismatch: expected {manifest['fdb_client']}, found {observed}")
     with tempfile.TemporaryDirectory(prefix="cvw-", dir="/tmp") as name, contextlib.ExitStack() as workers:
         root = Path(name)
         sysfs = root / "sys"
@@ -141,7 +151,7 @@ def smoke(bundle):
         for role in ("tape", "changer"):
             socket = root / f"{role}.sock"
             worker = subprocess.Popen([str(bundle / "bin" / f"cryo-{role}-worker"),
-                                       "--socket", str(socket), "--sysfs", str(sysfs)])
+                                       "--socket", str(socket), "--sysfs", str(sysfs)], env=env)
             workers.callback(stop, worker)
             launched.append(worker)
             sockets.append(socket)
@@ -154,23 +164,23 @@ def smoke(bundle):
 
         command = [str(bundle / "bin" / "cryovaultctl"), "inventory",
                    "--tape-socket", str(sockets[0]), "--changer-socket", str(sockets[1])]
-        inventory = json.loads(output(command, timeout=7))
+        inventory = json.loads(output(command, timeout=7, env=env))
         observed = {key: [(device["wwid"], [path["kernel_name"] for path in device["paths"]])
                           for device in devices] for key, devices in inventory.items()}
         require(observed == {"tape_drives": [("naa.staging-tape", ["st2", "st5"])],
                              "changers": [("naa.staging-changer", ["sg6"])]}, "unexpected worker inventory")
         stop(launched[0])
         require(not sockets[0].exists() and sockets[1].is_socket(), "workers did not stop independently")
-        missing = subprocess.run(command, check=False, capture_output=True, timeout=7)
+        missing = subprocess.run(command, check=False, capture_output=True, timeout=7, env=env)
         require(missing.returncode == 1 and not missing.stdout and b"tape worker" in missing.stderr,
                 "missing Tape Worker did not fail closed")
         stop(launched[1])
         require(not sockets[1].exists(), "Changer Worker socket remained after graceful stop")
 
 
-def preflight(bundle):
+def preflight(bundle, env=None):
     release_id = load_manifest(bundle)
-    smoke(bundle)
+    smoke(bundle, env)
     return release_id
 
 
@@ -192,7 +202,21 @@ def dependencies(bundle):
     return {"release_id": release_id, "binaries": binaries}
 
 
-def compile_snapshot(source, build_dir, bundle, commit, epoch, builder):
+def fdb_client_version(cli, env=None):
+    reported = json.loads(output([str(cli), "safety", "fdb-client-version"], env=env, timeout=10))
+    require(isinstance(reported, str) and FDB_CLIENT.fullmatch(reported),
+            "expected a FoundationDB 7.4.8 client identity")
+    return reported
+
+
+def fdb_sdk_paths(sdk):
+    include, lib = sdk / "usr" / "include", sdk / "usr" / "lib"
+    require((include / "foundationdb" / "fdb_c.h").is_file() and (lib / "libfdb_c.so").is_file(),
+            "expected an extracted FoundationDB client SDK containing headers and libfdb_c.so")
+    return include, lib
+
+
+def compile_snapshot(source, build_dir, bundle, commit, epoch, builder, fdb_sdk=None):
     require(platform.system() == "Linux", "worker builds require Linux")
     environment = dict(os.environ, CC="cc", CXX="c++", LC_ALL="C", TZ="UTC", SOURCE_DATE_EPOCH=epoch,
                        GOENV="off", GOFLAGS="", GOTOOLCHAIN="local", GOWORK="off", CGO_ENABLED="0")
@@ -202,8 +226,17 @@ def compile_snapshot(source, build_dir, bundle, commit, epoch, builder):
     binary_dir = bundle / "bin"
     binary_dir.mkdir(parents=True)
     go_cli = binary_dir / "cryovaultctl"
-    subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-                    "-o", str(go_cli), "./cmd/cryovaultctl"], env=environment, cwd=source, check=True)
+    go_build = ["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false"]
+    if fdb_sdk is not None:
+        include, lib = fdb_sdk_paths(fdb_sdk)
+        environment.update(CGO_ENABLED="1", CGO_CFLAGS="-I " + shlex.quote(str(include)),
+                           CGO_LDFLAGS="-L " + shlex.quote(str(lib)))
+        environment["LD_LIBRARY_PATH"] = os.pathsep.join(
+            entry for entry in (str(lib), environment.get("LD_LIBRARY_PATH")) if entry)
+        go_build.extend(["-tags", "foundationdb"])
+    subprocess.run([*go_build, "-o", str(go_cli), "./cmd/cryovaultctl"],
+                   env=environment, cwd=source, check=True)
+    native_client = fdb_client_version(go_cli, environment) if fdb_sdk is not None else None
     subprocess.run(["cmake", "-S", str(source / "worker"), "-B", str(build_dir),
                     "-G", "Unix Makefiles", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON",
                     f"-DCRYOVAULT_GO_CTL={go_cli}",
@@ -228,16 +261,21 @@ def compile_snapshot(source, build_dir, bundle, commit, epoch, builder):
         },
         "binaries": {name: hash_file(binary_dir / name) for name in BINARIES},
     }
+    if native_client is not None:
+        manifest["fdb_client"] = native_client
     (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-    print(preflight(bundle), flush=True)
+    print(preflight(bundle, environment), flush=True)
 
 
 def ensure_new(path):
     require(not os.path.lexists(path), f"destination already exists: {path}")
 
 
-def build_bundle(output_dir, ref, image):
+def build_bundle(output_dir, ref, image, fdb_sdk=None):
     ensure_new(output_dir)
+    if fdb_sdk is not None:
+        fdb_sdk = fdb_sdk.resolve(strict=True)
+        fdb_sdk_paths(fdb_sdk)
     repository = Path(__file__).resolve().parents[2]
     commit = output(["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"], cwd=repository)
     epoch = output(["git", "show", "-s", "--format=%ct", commit], cwd=repository)
@@ -255,16 +293,18 @@ def build_bundle(output_dir, ref, image):
             go_root = output(["go", "env", "GOROOT"])
             mod_cache = output(["go", "env", "GOMODCACHE"])
             shutil.copyfile(Path(__file__), work / "worker-dist.py")
-            subprocess.run(["podman", "run", "--rm", "--pull=never", "--network=none",
+            sdk_mount = ["-v", f"{fdb_sdk}:/cv-fdb-sdk:ro"] if fdb_sdk is not None else []
+            sdk_arg = ["--fdb-sdk", "/cv-fdb-sdk"] if fdb_sdk is not None else []
+            subprocess.run(["podman", "run", "--rm", "--pull=never", "--network=none", *sdk_mount,
                             "-v", f"{work}:/cv-build:rw", "-v", f"{go_root}:/opt/cv-go:ro",
                             "-v", f"{mod_cache}:/cv-mod:ro",
                             "--env", "PATH=/opt/cv-go/bin:/usr/bin:/bin", "--env", "GOMODCACHE=/cv-mod",
                             "--env", "GOCACHE=/cv-build/gocache", "--env", "GOPROXY=off",
                             builder, "python3", "/cv-build/worker-dist.py", "_compile",
-                            "/cv-build/snapshot", "/cv-build/cmake", "/cv-build/bundle", commit, epoch, builder],
+                            "/cv-build/snapshot", "/cv-build/cmake", "/cv-build/bundle", commit, epoch, builder, *sdk_arg],
                            check=True)
         else:
-            compile_snapshot(source, work / "cmake", bundle, commit, epoch, "native-linux")
+            compile_snapshot(source, work / "cmake", bundle, commit, epoch, "native-linux", fdb_sdk)
         publish_bundle(bundle, output_dir)
 
 
@@ -373,6 +413,7 @@ def main():
     build.add_argument("bundle", type=Path)
     build.add_argument("--ref", default="HEAD")
     build.add_argument("--image", help="preinstalled Linux build image; runs offline with Podman")
+    build.add_argument("--fdb-sdk", type=Path, help="extracted FoundationDB 7.4.8 SDK for the native recovery CLI")
     check = commands.add_parser("preflight", help="verify checksums and run the private mock-sysfs smoke")
     check.add_argument("bundle", type=Path)
     inspect = commands.add_parser("dependencies", help="verify checksums and report direct ELF dependencies")
@@ -393,6 +434,7 @@ def main():
         compile_command.add_argument(arg, type=Path)
     for arg in ("commit", "epoch", "builder"):
         compile_command.add_argument(arg)
+    compile_command.add_argument("--fdb-sdk", type=Path)
 
     args = parser.parse_args()
     if getattr(args, "root", None) is not None:
@@ -400,7 +442,7 @@ def main():
     if getattr(args, "bundle", None) is not None:
         args.bundle = Path(os.path.abspath(args.bundle))
     if args.command == "build":
-        build_bundle(args.bundle, args.ref, args.image)
+        build_bundle(args.bundle, args.ref, args.image, args.fdb_sdk)
     elif args.command == "preflight":
         print(preflight(args.bundle))
     elif args.command == "dependencies":
@@ -415,7 +457,7 @@ def main():
         previous = activate(args.root, args.release_id, args.expect_current)
         print(previous or "none")
     else:
-        compile_snapshot(args.source, args.build_dir, args.bundle, args.commit, args.epoch, args.builder)
+        compile_snapshot(args.source, args.build_dir, args.bundle, args.commit, args.epoch, args.builder, args.fdb_sdk)
 
 
 if __name__ == "__main__":
