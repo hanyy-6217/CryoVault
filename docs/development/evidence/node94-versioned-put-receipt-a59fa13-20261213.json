@@ -1,0 +1,23 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["CV-014", "AT-006", "AT-012", "AT-031"],
+  "host": "10.131.2.94",
+  "source_commit": "a59fa13e2149eab7dad6909ddc138f887e289dfc",
+  "source_sha256": "606c9c0228e6e9fb967a52ec827c09158de097f48dc75e10f1db987cd04a1f80",
+  "started_utc": "2026-12-13T02:12:30Z",
+  "completed_utc": "2026-12-13T02:13:40Z",
+  "environment": "Native loopback FoundationDB 7.4.8 with an isolated signed versioned S3 gateway. Namespace conflict behavior is native and the versioned PUT 1021 reply losses are injected at the test wrapper.",
+  "log_directory": "/var/tmp/cv-versioned-put-node94.0pJE5oRe",
+  "sha256": {
+    "s3_version_probe.log": "0765d15ae4895499b36a75eb2b3eaae945a8c4915fc4bec816fa2ead61c3fbf8",
+    "lifecycle_retry_probe.log": "514c1710e2c6e2eb186e12b48ae0c92450f906b4c6be50cb788a4e09a1ea72cc",
+    "live_eviction_probe.log": "b339001f178e725b5bd53e7bf894b4bcfa257255f98dfa0992f5f6fed50196b5"
+  },
+  "checks": [
+    "Two independent signed requests with identical bytes and ETags created distinct logical versions.",
+    "When commit reply was lost after another write advanced the head, the first request returned its original version without replacing the new head.",
+    "An unresolved attempt returned 503. A later native conflicting commit lost when a fresh signed request won first.",
+    "Stable internal ID replay required matching actor, key, payload, and conditional predicate. Orphaned authority records could not produce success.",
+    "After permanent version retirement, replay of the original receipt left the tombstone in place and explicit signed GET still returned NoSuchVersion."
+  ]
+}
