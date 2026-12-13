@@ -1,0 +1,26 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["C07", "AT-028", "AT-043"],
+  "host": "10.131.2.94",
+  "source_commit": "0deaa0966e2d06b28e969dee4c2bbd64f5932e50",
+  "started_utc": "2026-12-13T00:37:29Z",
+  "completed_utc": "2026-12-13T00:37:56Z",
+  "cli_sha256": "ea548f0c72dcca99faf58527f90552ee1f728f27aadac7923b3544bd13b9cb14",
+  "log_directory": "/var/tmp/cv-strict-recovery.CVGqb1U8",
+  "environment": "Private HTTPS etcd and native FDB test fixture with two generated Ed25519 keys and seeded stop proof. No tape commands.",
+  "checks": [
+    {
+      "case": "Offline signing input with ID and id",
+      "result": "Rejected, empty stdout",
+      "log": "reject.log",
+      "sha256": "922c3549b0f0fce799d9a61ae85fed649c7bf1f76bab61d0bace72e56b7b9480"
+    },
+    {
+      "case": "Registered two-signature HTTPS recovery with distinct roles and native FDB mirror",
+      "result": "PASS",
+      "log": "recovery.log",
+      "sha256": "103e5d8939480cb6206254de5159b6ed09f8f2410d39dbbe3e2be5ff93fea2d0"
+    }
+  ],
+  "development_regression": "go test -race ./cmd/cryovaultctl ./internal/safety"
+}

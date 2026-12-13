@@ -114,7 +114,7 @@ CGO_CFLAGS="-I$fdb_sdk/usr/include" CGO_LDFLAGS="-L$fdb_client_lib" \
   go build -tags foundationdb -o "$operator_ctl" ./cmd/cryovaultctl
 ```
 
-将原 `RecoveryRequest` 和两份独立签名放入含 `Request` 与 `Votes` 的单一 JSON 对象。每个 `Votes` 元素包含 `Principal` 和 Base64 编码的 `Signature`。签署人可用标准或 FDB 版 CLI 生成同一份待签字节。签名应用直接读取载荷文件，保管自己的私钥。
+将原 `RecoveryRequest` 和两份独立签名放入含 `Request` 与 `Votes` 的单一 JSON 对象。每个 `Votes` 元素包含 `Principal` 和 Base64 编码的 `Signature`。签署人可用标准或 FDB 版 CLI 生成同一份待签字节。签名应用直接读取载荷文件，保管自己的私钥。输入须使用有效 UTF‑8，每层对象的同一字段只可出现一次，包括不同大小写的同名字段。
 
 ```sh
 cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_json" > "$vote_payload"
@@ -122,9 +122,9 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 
 ```sh
 "$operator_ctl" safety authorize-recovery --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
-  --fdb-cluster-file "$fdb_cluster_file" --ca "$etcd_ca" --token-file "$etcd_operator_token_file" < "$signed_request"
+  --fdb-cluster-file "$fdb_cluster_file" --ca "$etcd_ca" --token-file "$etcd_permit_issuer_token_file" < "$signed_request"
 "$operator_ctl" safety apply-recovery --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
-  --fdb-cluster-file "$fdb_cluster_file" --ca "$etcd_ca" --token-file "$etcd_operator_token_file" < "$signed_request"
+  --fdb-cluster-file "$fdb_cluster_file" --ca "$etcd_ca" --token-file "$etcd_recovery_applier_token_file" < "$signed_request"
 "$operator_ctl" safety reconcile-recovery --endpoint "$etcd_endpoint" --cluster "$cryovault_cluster" \
   --fdb-cluster-file "$fdb_cluster_file" --recovery-id "$recovery_id" --ca "$etcd_ca" \
   --token-file "$etcd_observer_token_file"
