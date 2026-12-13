@@ -1,0 +1,37 @@
+{
+  "baseline": "CryoVault-Core-Engine-Implementation-Acceptance-v1.1",
+  "scope": ["C07", "AT-028", "AT-043"],
+  "host": "10.131.2.94",
+  "started_utc": "2026-12-13T00:34:00Z",
+  "completed_utc": "2026-12-13T00:34:08Z",
+  "probe_commit": "e692475ce962b2b691135a1b99436c2ed5dbdbf6",
+  "package_source": "246ae4c",
+  "package_manifest_sha256": "6ac497688e5839e08bfe6bc089684f8a2edc5f285ac72b8e96237f82529e288a",
+  "cli_sha256": "9640c6b105cd38c6af526e881ed3e4e47285aab3ace2b0913ae89ca92d04fdc4",
+  "log_directory": "/var/tmp/cv-https-recovery.6Whe2suU",
+  "environment": "Private loopback HTTPS etcd, native FoundationDB, generated Ed25519 test identities and seeded stop proof. No tape commands.",
+  "probes": [
+    {
+      "module": "tests.poc_safety.recovery_rbac_probe",
+      "source_sha256": "8f73b4ef97ca6112bd3e14b233c7acda982a5c1fd49bb932bf8484b6708398fb",
+      "log": "recovery.log",
+      "sha256": "103e5d8939480cb6206254de5159b6ed09f8f2410d39dbbe3e2be5ff93fea2d0",
+      "result": "PASS",
+      "observations": [
+        "Signer administrator could publish the registry. Attempts to mutate state or invoke authorization with that role were denied.",
+        "The permit issuer could issue a permit but could not apply it or modify the registry.",
+        "The applier could atomically write RUNNING and its receipt with the same revision, but could not mint or overwrite the permit, update the registry or forge the Worker ACK.",
+        "The mirror reader could not write authority state. FDB remained HALTED until reconciliation using a committed receipt. Repeated reconciliation preserved RUNNING at epoch 26.",
+        "CLI output contained none of the fixture tokens or passwords."
+      ]
+    },
+    {
+      "module": "tests.poc_safety.observe_rbac",
+      "source_sha256": "2ce0fb3da4e475a8970834acac5aa879044005c7f9b51a7343525364cbb9e704",
+      "log": "observer.log",
+      "sha256": "47a4e240e4c32582267a7e75060b37f2db53c160eae615ecc0b4f7193725fa25",
+      "result": "PASS",
+      "observations": ["Observer, drain, halt, unauthorized ACK and credential revocation regression passed."]
+    }
+  ]
+}

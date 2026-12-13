@@ -54,3 +54,13 @@ CRYOVAULT_TEST_ETCD=/path/to/etcd go test -race ./internal/safety -run TestEtcdW
 `cryovaultctl safety status --recovery-id` 通过 `InspectRecovery` 读取权威状态、许可、回执和当前登记表修订。当前和历史结果均可审计，镜像恢复继续使用要求当前结果有效的 `ReadRecovery`。[恢复状态查询](../development/HANDOVER.md#核对双签恢复回执)
 
 FDB 版运维 CLI 分别提供 `authorize-recovery`、`apply-recovery` 与 `reconcile-recovery`。前两步复用权威签署人登记和原生 FDB HALTED 核验，签署人登记由独立权限发布。第三步读取当前运行回执，再推进 FDB 镜像。[运维流程](../development/HANDOVER.md#提交经两人签署的恢复请求)
+
+### HTTPS 恢复权限
+
+使用独立 etcd 凭据管理签署人、签发许可、提交恢复和对账。签署人管理员只写本集群登记表。许可签发者读取证明和状态，仅写许可键。恢复提交服务读取证明与许可，仅写权威状态和恢复回执。镜像对账身份对 etcd 只读，同时具有对应集群的 FDB 镜像写入权限。
+
+etcd 按键授权。恢复提交服务持有状态和回执键的写权限，签名、已冻结名册和事务条件由受信服务校验。生产部署需限制服务凭据的分发，审批者使用独立签名密钥。[node94 验收](../development/evidence/node94-c07-recovery-https-rbac-e692475-20261213.json)
+
+```sh
+python -m tests.poc_safety.recovery_rbac_probe "$fdb_fixture" "$etcd_binary" "$native_cli"
+```
