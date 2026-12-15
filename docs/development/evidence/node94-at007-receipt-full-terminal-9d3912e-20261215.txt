@@ -1,0 +1,22 @@
+Original invocation 57af36a1d2ea4deb8c3fa78573b895b2, code revision 9d3912ed18603f4c547acceae2f935976b912717
+node94
+MainPID=0
+Result=success
+ExecMainStatus=0
+ActiveState=inactive
+SubState=dead
+InvocationID=
+Database created
+Archived object 1/5: 4096 bytes
+Archived object 2/5: 1048576 bytes
+Archived object 3/5: 67108864 bytes
+Archived object 4/5: 1073741824 bytes
+Archived object 5/5: 2147483648 bytes
+Verified recalled object: 4096 bytes
+Verified recalled object: 1048576 bytes
+Verified recalled object: 67108864 bytes
+Verified recalled object: 1073741824 bytes
+Verified recalled object: 2147483648 bytes
+{"archive_events": 5, "archive_receipts_sha256": "2051417b61178e06e3b252d41f305da17185244f1744be427ab2c7d5d3f7bfca", "corpus_id": "3fcf9ff52ab89cd602c375c4ffa3869e0f318ad0a517a5f229b40b8c4adc41b9", "fixture_parts_retired": 98, "io_timeout_seconds": 720, "media": "simulated", "media_phases_sha256": "00402c6825a3a490c8495c0191981c5d92655bf3575f00c9f4dcd55f2ba9936a", "multipart_objects": 3, "object_sizes": [4096, 1048576, 67108864, 1073741824, 2147483648], "ordered_readback_sha256": "9072356651cecec62afc6d49393cd73e090390fb56ed93b3f4cae9a10b1d02b9", "peak_rss_kib": 143940, "recall_receipts_sha256": "70f2d0c87e85fd4271ff7220a016276dca6f5ff473d8944db947598849d7d83b", "rss_limit_kib": 262144, "status": "synthetic_corpus_bytes_verified", "verified_bytes": 3289387008, "verified_objects": 5, "volume": "mock"}
+cryovault-at007-receipt-full-retry.service: Deactivated successfully.
+cryovault-at007-receipt-full-retry.service: Consumed 2min 59.053s CPU time, 3.7G memory peak.

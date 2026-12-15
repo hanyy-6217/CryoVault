@@ -350,3 +350,5 @@
 - AT‑048 新增 Storage 与 TLog 分项容量和逐域损失预检，两机回归通过。node99 已起千万对象、三版本四 Chunk 的中间样本，百万、三百万和千万分阶段追加后执行重写及全量读回。[运行标识和空间准入](evidence/at048-role-capacity-cd408cb-20261215.txt)
 - 带库模拟入库与出库使用目录级持锁和原子初始化，覆盖旧锁兼容、锁文件及目录替换、恢复原操作结果。node99 与 node94 的独立 CLI 进程均完成模拟 UNKNOWN 对账，仅两次搬运。[双机证据](evidence/tape-cli-ownership-dbb1468-20261215.txt)
 - AT‑007 记录逐对象归档/召回配对回执和介质阶段。node94 五档目录复验暴露 FDB `1007` 后，双机已用原生错误注入证明同一任务可复用同步后的缓存并补交结果，五档修订版正在独立服务中复跑。[证据及服务标识](evidence/at007-recall-evidence-9d3912e-20261215.txt)
+- CR4‑001 双机完成批次预写、封存与卷准入的三类竞争，旧记录保持隔离，卷换代后必须使用新 Attempt。[原始输出](evidence/p4-prewrite-fence-266f5de-20261215.txt)
+- node94 AT‑007 五档目录介质复跑已终态通过，读回 3,289,387,008 字节。真实介质验收仍待设备准入。[原始终态](evidence/node94-at007-receipt-full-terminal-9d3912e-20261215.txt)

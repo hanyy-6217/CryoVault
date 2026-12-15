@@ -1,0 +1,164 @@
+Previous implementation allowed prepared prewrite after guard changed (terminal exit 1)
+Database created
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/var/tmp/cryovault-p4-prewrite/tests/poc4/seal_recovery_probe.py", line 238, in <module>
+    main()
+  File "/var/tmp/cryovault-p4-prewrite/tests/poc4/seal_recovery_probe.py", line 231, in main
+    print(json.dumps(prewrite_fence_races(db), sort_keys=True), flush=True)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/var/tmp/cryovault-p4-prewrite/tests/poc4/seal_recovery_probe.py", line 154, in prewrite_fence_races
+    expect_conflict(prepared)
+  File "/var/tmp/cryovault-p4-prewrite/tests/poc4/fdb_probe.py", line 181, in expect_conflict
+    raise AssertionError("expected conflict but transaction committed")
+AssertionError: expected conflict but transaction committed
+
+node99 three probes (terminal exit 0)
+node99
+266f5de239ea3aeac285d0eb793ebf043051d7ed
+probe=seal_recovery_probe
+Database created
+{"affected_authority": ["guard", "fence", "vol_ref"], "prewrite_change_first_conflicts": 60, "prewrite_first_seal_conflicts": 60}
+{"damaged_batch_shapes": 4, "deterministic_cases": 20}
+{"attempts": 160, "confirmed": 16, "missing": 3, "native_error": 1021, "phase": "batch"}
+{"attempts": 160, "confirmed": 26, "missing": 4, "native_error": 1021, "phase": "seal"}
+probe=fault_probe
+Database created
+P4-03: stopped isolated FDB during commit and reconciliation; both returned 1031; first recovered read='pending', one winner and event
+P4-03: late original committed after the pinned read and fenced the prepared retry; one event
+P4-03: native FDB 1021 after batch 1: {'committed': 27, 'pending': 4}
+P4-02/04/12: replay, conflicting/missing batch, six invalid manifest fields, late write, eight bad receipt fields, missing volume and stale device fence; B reused A's coordinates
+P4-05: 20 trials per publish order; current version stays new; both historical and current positions resolve; competing slot claims conflict
+P4-09: oversized batch returned FDB 2101, zero partial writes; six 9 KiB keys/90,000-byte values accepted in three batches without publication
+P4 seeded concurrency 0: {'publish': 'conflict', 'drain': 'committed', 'takeover': 'committed'}
+P4 seeded concurrency 1: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 2: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 3: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 4: {'drain': 'committed', 'takeover': 'conflict', 'publish': 'committed'}
+P4 seeded concurrency 5: {'publish': 'conflict', 'takeover': 'committed', 'drain': 'committed'}
+P4 seeded concurrency 6: {'takeover': 'conflict', 'publish': 'committed', 'drain': 'committed'}
+P4 seeded concurrency 7: {'drain': 'committed', 'publish': 'committed', 'takeover': 'conflict'}
+P4 seeded concurrency 8: {'drain': 'committed', 'takeover': 'conflict', 'publish': 'committed'}
+P4 seeded concurrency 9: {'publish': 'conflict', 'drain': 'committed', 'takeover': 'committed'}
+probe=multivolume_guard_probe
+Database created
+{"drain_first_version": 267458, "format_intent_version": 317163, "identity_field": "uuid", "identity_update_version": 395561, "post_publish_drain_version": 178974, "published_version": 177197, "run": 0, "volume": 0}
+{"drain_first_version": 604577, "format_intent_version": 661868, "identity_field": "generation", "identity_update_version": 750834, "post_publish_drain_version": 514097, "published_version": 512171, "run": 1, "volume": 1}
+{"drain_first_version": 954073, "format_intent_version": 1002555, "identity_field": "epoch", "identity_update_version": 1074030, "post_publish_drain_version": 880732, "published_version": 878325, "run": 2, "volume": 2}
+{"drain_first_version": 1303841, "format_intent_version": 1368274, "identity_field": "uuid", "identity_update_version": 1492970, "post_publish_drain_version": 1193689, "published_version": 1191611, "run": 3, "volume": 3}
+{"drain_first_version": 1693408, "format_intent_version": 1751638, "identity_field": "generation", "identity_update_version": 1862506, "post_publish_drain_version": 1591170, "published_version": 1590156, "run": 4, "volume": 4}
+{"drain_first_version": 2084878, "format_intent_version": 2148982, "identity_field": "epoch", "identity_update_version": 2241313, "post_publish_drain_version": 1965287, "published_version": 1963521, "run": 5, "volume": 5}
+{"drain_first_version": 2430355, "format_intent_version": 2487528, "identity_field": "uuid", "identity_update_version": 2585267, "post_publish_drain_version": 2340716, "published_version": 2336115, "run": 6, "volume": 6}
+{"drain_first_version": 2803445, "format_intent_version": 2865645, "identity_field": "generation", "identity_update_version": 2938714, "post_publish_drain_version": 2695448, "published_version": 2693692, "run": 7, "volume": 7}
+{"drain_first_version": 3150179, "format_intent_version": 3211206, "identity_field": "epoch", "identity_update_version": 3299981, "post_publish_drain_version": 3054236, "published_version": 3052479, "run": 8, "volume": 8}
+{"drain_first_version": 3526676, "format_intent_version": 3586141, "identity_field": "uuid", "identity_update_version": 3682793, "post_publish_drain_version": 3432154, "published_version": 3430097, "run": 9, "volume": 9}
+{"drain_first_version": 3908370, "format_intent_version": 3976896, "identity_field": "generation", "identity_update_version": 4081639, "post_publish_drain_version": 3785302, "published_version": 3782378, "run": 10, "volume": 10}
+{"drain_first_version": 4319705, "format_intent_version": 4385286, "identity_field": "epoch", "identity_update_version": 4501954, "post_publish_drain_version": 4212767, "published_version": 4210811, "run": 11, "volume": 11}
+{"drain_first_version": 4758070, "format_intent_version": 4821181, "identity_field": "uuid", "identity_update_version": 4936306, "post_publish_drain_version": 4627515, "published_version": 4625622, "run": 12, "volume": 12}
+{"drain_first_version": 5147552, "format_intent_version": 5208350, "identity_field": "generation", "identity_update_version": 5292523, "post_publish_drain_version": 5050197, "published_version": 5049172, "run": 13, "volume": 13}
+{"drain_first_version": 5469250, "format_intent_version": 5525101, "identity_field": "epoch", "identity_update_version": 5648759, "post_publish_drain_version": 5388587, "published_version": 5387110, "run": 14, "volume": 14}
+{"drain_first_version": 5883165, "format_intent_version": 5939789, "identity_field": "uuid", "identity_update_version": 6031595, "post_publish_drain_version": 5777123, "published_version": 5776100, "run": 15, "volume": 15}
+{"drain_first_version": 6242743, "format_intent_version": 6292482, "identity_field": "generation", "identity_update_version": 6386079, "post_publish_drain_version": 6143630, "published_version": 6141712, "run": 16, "volume": 0}
+{"drain_first_version": 6582035, "format_intent_version": 6639585, "identity_field": "epoch", "identity_update_version": 6717431, "post_publish_drain_version": 6495443, "published_version": 6493765, "run": 17, "volume": 1}
+{"drain_first_version": 6863655, "format_intent_version": 6911407, "identity_field": "uuid", "identity_update_version": 6988378, "post_publish_drain_version": 6796243, "published_version": 6795217, "run": 18, "volume": 2}
+{"drain_first_version": 7170926, "format_intent_version": 7234974, "identity_field": "generation", "identity_update_version": 7332584, "post_publish_drain_version": 7081239, "published_version": 7079384, "run": 19, "volume": 3}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 7439773}, "publish": {"commit_version": 7439773}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 0, "simulated_format_intents": 0, "submission_order": ["drain", "publish", "takeover"], "volume": 12}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 7543616}, "publish": {"commit_version": 7543616}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 1, "simulated_format_intents": 0, "submission_order": ["takeover", "publish", "drain"], "volume": 4}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 7650335}, "publish": {"commit_version": 7650335}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 2, "simulated_format_intents": 0, "submission_order": ["takeover", "drain", "publish"], "volume": 1}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 7753198}, "publish": {"commit_version": 7753198}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 3, "simulated_format_intents": 0, "submission_order": ["takeover", "publish", "drain"], "volume": 7}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 7859962}, "publish": {"commit_version": 7859962}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 4, "simulated_format_intents": 0, "submission_order": ["drain", "publish", "takeover"], "volume": 7}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 7956963}, "publish": {"commit_version": 7956963}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 5, "simulated_format_intents": 0, "submission_order": ["publish", "takeover", "drain"], "volume": 8}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8057897}, "publish": {"commit_version": 8057897}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 6, "simulated_format_intents": 0, "submission_order": ["publish", "drain", "takeover"], "volume": 2}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8155187}, "publish": {"commit_version": 8155187}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 7, "simulated_format_intents": 0, "submission_order": ["drain", "takeover", "publish"], "volume": 10}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8255592}, "publish": {"commit_version": 8255592}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 8, "simulated_format_intents": 0, "submission_order": ["publish", "drain", "takeover"], "volume": 7}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8358714}, "publish": {"commit_version": 8358714}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 9, "simulated_format_intents": 0, "submission_order": ["publish", "takeover", "drain"], "volume": 14}
+{"controlled_lead": "publish", "outcomes": {"drain": {"commit_version": 8467813}, "publish": {"commit_version": 8466140}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 0, "simulated_format_intents": 0, "submission_order": ["drain", "publish", "takeover"], "volume": 12}
+{"controlled_lead": "takeover", "outcomes": {"drain": {"commit_version": 8596739}, "publish": {"error": 1020}, "takeover": {"commit_version": 8594252}}, "retained_attempt_a_refs": 16, "seed": 1, "simulated_format_intents": 0, "submission_order": ["takeover", "publish", "drain"], "volume": 4}
+{"controlled_lead": "drain", "outcomes": {"drain": {"commit_version": 8715797}, "publish": {"error": 1020}, "takeover": {"commit_version": 8717657}}, "retained_attempt_a_refs": 16, "seed": 2, "simulated_format_intents": 0, "submission_order": ["takeover", "drain", "publish"], "volume": 1}
+
+node94 seal probe passed; supplementary fault run timed out while AT-007 readback was active
+node94
+266f5de239ea3aeac285d0eb793ebf043051d7ed
+probe=seal_recovery_probe
+Database created
+{"affected_authority": ["guard", "fence", "vol_ref"], "prewrite_change_first_conflicts": 60, "prewrite_first_seal_conflicts": 60}
+{"damaged_batch_shapes": 4, "deterministic_cases": 20}
+{"attempts": 160, "confirmed": 24, "missing": 5, "native_error": 1021, "phase": "batch"}
+{"attempts": 160, "confirmed": 17, "missing": 6, "native_error": 1021, "phase": "seal"}
+probe=fault_probe
+Database created
+P4-03: stopped isolated FDB during commit and reconciliation; both returned 1031; first recovered read='pending', one winner and event
+P4-03: late original committed after the pinned read and fenced the prepared retry; one event
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/var/tmp/cryovault-p4-prewrite.Yxi9DVPh/tests/poc4/fault_probe.py", line 453, in <module>
+    main()
+  File "/var/tmp/cryovault-p4-prewrite.Yxi9DVPh/tests/poc4/fault_probe.py", line 445, in main
+    exercise_native_unknown(db, server)
+  File "/var/tmp/cryovault-p4-prewrite.Yxi9DVPh/tests/poc4/fault_probe.py", line 147, in exercise_native_unknown
+    Probe(db, f"native-unknown-{index}").begin_attempt()
+  File "/var/tmp/cryovault-p4-prewrite.Yxi9DVPh/tests/poc4/fdb_probe.py", line 91, in begin_attempt
+    tr.commit().wait()
+  File "/var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb/python/fdb/impl.py", line 814, in wait
+    self.capi.fdb_future_get_error(self.fpointer)
+  File "/var/tmp/cryovault-poc4-node94.N7wHEQGA/fdb/python/fdb/impl.py", line 1470, in check_error_code
+    raise FDBError(code)
+fdb.impl.FDBError: b'Operation aborted because the transaction timed out' (1031)
+
+node94 supplementary probes retried after AT-007 finished (terminal exit 0)
+node94
+probe=fault_probe
+Database created
+P4-03: stopped isolated FDB during commit and reconciliation; both returned 1031; first recovered read='pending', one winner and event
+P4-03: late original committed after the pinned read and fenced the prepared retry; one event
+P4-03: native FDB 1021 after batch 1: {'committed': 17, 'pending': 6}
+P4-02/04/12: replay, conflicting/missing batch, six invalid manifest fields, late write, eight bad receipt fields, missing volume and stale device fence; B reused A's coordinates
+P4-05: 20 trials per publish order; current version stays new; both historical and current positions resolve; competing slot claims conflict
+P4-09: oversized batch returned FDB 2101, zero partial writes; six 9 KiB keys/90,000-byte values accepted in three batches without publication
+P4 seeded concurrency 0: {'publish': 'conflict', 'drain': 'committed', 'takeover': 'committed'}
+P4 seeded concurrency 1: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 2: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 3: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 4: {'drain': 'committed', 'takeover': 'conflict', 'publish': 'committed'}
+P4 seeded concurrency 5: {'publish': 'committed', 'takeover': 'conflict', 'drain': 'committed'}
+P4 seeded concurrency 6: {'takeover': 'conflict', 'publish': 'committed', 'drain': 'committed'}
+P4 seeded concurrency 7: {'drain': 'committed', 'publish': 'committed', 'takeover': 'conflict'}
+P4 seeded concurrency 8: {'drain': 'committed', 'takeover': 'conflict', 'publish': 'committed'}
+P4 seeded concurrency 9: {'publish': 'conflict', 'drain': 'committed', 'takeover': 'committed'}
+probe=multivolume_guard_probe
+Database created
+{"drain_first_version": 257512, "format_intent_version": 313806, "identity_field": "uuid", "identity_update_version": 406046, "post_publish_drain_version": 163396, "published_version": 160797, "run": 0, "volume": 0}
+{"drain_first_version": 606870, "format_intent_version": 664175, "identity_field": "generation", "identity_update_version": 756775, "post_publish_drain_version": 511510, "published_version": 508902, "run": 1, "volume": 1}
+{"drain_first_version": 965197, "format_intent_version": 1023462, "identity_field": "epoch", "identity_update_version": 1119837, "post_publish_drain_version": 865516, "published_version": 862537, "run": 2, "volume": 2}
+{"drain_first_version": 1333606, "format_intent_version": 1390536, "identity_field": "uuid", "identity_update_version": 1488277, "post_publish_drain_version": 1229157, "published_version": 1225608, "run": 3, "volume": 3}
+{"drain_first_version": 1701291, "format_intent_version": 1759016, "identity_field": "generation", "identity_update_version": 1852423, "post_publish_drain_version": 1595321, "published_version": 1592674, "run": 4, "volume": 4}
+{"drain_first_version": 2083003, "format_intent_version": 2148766, "identity_field": "epoch", "identity_update_version": 2248315, "post_publish_drain_version": 1966524, "published_version": 1963477, "run": 5, "volume": 5}
+{"drain_first_version": 2457857, "format_intent_version": 2516354, "identity_field": "uuid", "identity_update_version": 2615507, "post_publish_drain_version": 2360210, "published_version": 2357111, "run": 6, "volume": 6}
+{"drain_first_version": 2839443, "format_intent_version": 2904535, "identity_field": "generation", "identity_update_version": 3005151, "post_publish_drain_version": 2732582, "published_version": 2729924, "run": 7, "volume": 7}
+{"drain_first_version": 3230059, "format_intent_version": 3291199, "identity_field": "epoch", "identity_update_version": 3388413, "post_publish_drain_version": 3124327, "published_version": 3121446, "run": 8, "volume": 8}
+{"drain_first_version": 3605300, "format_intent_version": 3663202, "identity_field": "uuid", "identity_update_version": 3753555, "post_publish_drain_version": 3506575, "published_version": 3503688, "run": 9, "volume": 9}
+{"drain_first_version": 3963971, "format_intent_version": 4025167, "identity_field": "generation", "identity_update_version": 4124878, "post_publish_drain_version": 3861942, "published_version": 3859336, "run": 10, "volume": 10}
+{"drain_first_version": 4367872, "format_intent_version": 4435974, "identity_field": "epoch", "identity_update_version": 4549783, "post_publish_drain_version": 4240085, "published_version": 4237485, "run": 11, "volume": 11}
+{"drain_first_version": 4766344, "format_intent_version": 4827800, "identity_field": "uuid", "identity_update_version": 4923309, "post_publish_drain_version": 4666589, "published_version": 4663878, "run": 12, "volume": 12}
+{"drain_first_version": 5154139, "format_intent_version": 5216559, "identity_field": "generation", "identity_update_version": 5315356, "post_publish_drain_version": 5051777, "published_version": 5048683, "run": 13, "volume": 13}
+{"drain_first_version": 5524429, "format_intent_version": 5587365, "identity_field": "epoch", "identity_update_version": 5691409, "post_publish_drain_version": 5427168, "published_version": 5424367, "run": 14, "volume": 14}
+{"drain_first_version": 5929344, "format_intent_version": 5995563, "identity_field": "uuid", "identity_update_version": 6101059, "post_publish_drain_version": 5815828, "published_version": 5813260, "run": 15, "volume": 15}
+{"drain_first_version": 6326850, "format_intent_version": 6383930, "identity_field": "generation", "identity_update_version": 6481911, "post_publish_drain_version": 6221667, "published_version": 6219097, "run": 16, "volume": 0}
+{"drain_first_version": 6715344, "format_intent_version": 6772450, "identity_field": "epoch", "identity_update_version": 6884962, "post_publish_drain_version": 6593460, "published_version": 6590896, "run": 17, "volume": 1}
+{"drain_first_version": 7100539, "format_intent_version": 7158729, "identity_field": "uuid", "identity_update_version": 7254713, "post_publish_drain_version": 6998225, "published_version": 6995693, "run": 18, "volume": 2}
+{"drain_first_version": 7490573, "format_intent_version": 7553978, "identity_field": "generation", "identity_update_version": 7661408, "post_publish_drain_version": 7376990, "published_version": 7374440, "run": 19, "volume": 3}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 7778797}, "publish": {"commit_version": 7778797}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 0, "simulated_format_intents": 0, "submission_order": ["drain", "publish", "takeover"], "volume": 12}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 7907896}, "publish": {"commit_version": 7907896}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 1, "simulated_format_intents": 0, "submission_order": ["takeover", "publish", "drain"], "volume": 4}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8050751}, "publish": {"commit_version": 8050751}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 2, "simulated_format_intents": 0, "submission_order": ["takeover", "drain", "publish"], "volume": 1}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8183922}, "publish": {"commit_version": 8183922}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 3, "simulated_format_intents": 0, "submission_order": ["takeover", "publish", "drain"], "volume": 7}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8308403}, "publish": {"commit_version": 8308403}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 4, "simulated_format_intents": 0, "submission_order": ["drain", "publish", "takeover"], "volume": 7}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8428053}, "publish": {"commit_version": 8428053}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 5, "simulated_format_intents": 0, "submission_order": ["publish", "takeover", "drain"], "volume": 8}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8549370}, "publish": {"commit_version": 8549370}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 6, "simulated_format_intents": 0, "submission_order": ["publish", "drain", "takeover"], "volume": 2}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8669438}, "publish": {"commit_version": 8669438}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 7, "simulated_format_intents": 0, "submission_order": ["drain", "takeover", "publish"], "volume": 10}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8805044}, "publish": {"commit_version": 8805044}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 8, "simulated_format_intents": 0, "submission_order": ["publish", "drain", "takeover"], "volume": 7}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 8941092}, "publish": {"commit_version": 8941092}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 9, "simulated_format_intents": 0, "submission_order": ["publish", "takeover", "drain"], "volume": 14}
+{"controlled_lead": "publish", "outcomes": {"drain": {"commit_version": 9087910}, "publish": {"commit_version": 9085271}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 0, "simulated_format_intents": 0, "submission_order": ["drain", "publish", "takeover"], "volume": 12}
+{"controlled_lead": "takeover", "outcomes": {"drain": {"commit_version": 9220398}, "publish": {"error": 1020}, "takeover": {"commit_version": 9217496}}, "retained_attempt_a_refs": 16, "seed": 1, "simulated_format_intents": 0, "submission_order": ["takeover", "publish", "drain"], "volume": 4}
+{"controlled_lead": "drain", "outcomes": {"drain": {"commit_version": 9340651}, "publish": {"error": 1020}, "takeover": {"commit_version": 9343299}}, "retained_attempt_a_refs": 16, "seed": 2, "simulated_format_intents": 0, "submission_order": ["takeover", "drain", "publish"], "volume": 1}
