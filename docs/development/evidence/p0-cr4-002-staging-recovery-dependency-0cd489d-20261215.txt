@@ -1,0 +1,50 @@
+Before fix, with new assertion on native FDB:
+  File "/var/tmp/cryovault-eviction-dr/tests/poc_versions/live_eviction_probe.py", line 253, in exercise_recovery_dependencies
+    expect_conflict(eviction)
+  File "/var/tmp/cryovault-eviction-dr/tests/poc4/fdb_probe.py", line 181, in expect_conflict
+    raise AssertionError("expected conflict but transaction committed")
+AssertionError: expected conflict but transaction committed
+
+node99
+0cd489d6b8016327a1c9c9eb003657902ece7b40
+probe=live_eviction_probe
+Database created
+{"damaged_fallback_blocked": true, "distinct_domains_required": 2, "history_bytes_verified": 45, "post_admission_hold_blocked": true, "recovered_dependency_blocked_before_move": true, "runs_per_race": 20, "shared_cache_preserved": true, "shared_checkpoint_orders_verified": 40, "signed_states_verified": 3}
+probe=live_eviction_recovery_probe
+Database created
+{"child_exit": 70, "phase": "after-rename", "quarantine_retained": true, "receipt_recovered": true, "version_preserved": true}
+{"child_exit": 71, "phase": "after-sync", "quarantine_retained": true, "receipt_recovered": true, "version_preserved": true}
+{"missing_backend_evidence_blocked": true, "same_digest_replacement_preserved": true, "stale_generation_blocked": true}
+{"original_directory_reconciled_once": true, "rebound_after_sync_left_receipt_pending": true, "rebound_directory_blocked_with_original_file": true, "signed_history_remained_readable": true}
+probe=lifecycle_retry_probe
+Database created
+AT-050: 20 current-version expiry races, one marker/event/receipt, historical data and hold intact
+AT-023/050: 20 each: hold/policy or head change rejected stale expiry; late tape reference conflicted; both collectors blocked while existing read pins held
+AT-023/050: 20 per publish/claim ordering; losing transaction conflicted and the live Staging reference was always readable
+AT-050 physical retention: 20 trials per ordering, native 1020 fenced both claim or authorization transactions; old replay could not restore authority after hold and release; no unsafe authorization/accounting records; stable-policy control recorded once
+AT-050 shared recovery dependency: native 1020 for both collectors when one checkpoint won, and for stale checkpoint registration when either collector won; 20 trials per ordering; wrong generation and partial release did not grant collection; metadata authorization recorded once per source after final release
+CR4-002 native 1021 retirement outcomes: {'committed': 25, 'uncommitted': 9} over 1 batches; one matching retirement event, shared holder blocked both collectors, claims idempotent
+AT-050 Staging: shared holder blocked both collectors; native 1020 fenced competing claim and completion; exact owner/operation/generation only; worker exited after scratch unlink, another completed it; missing backend proof stayed isolated
+AT-050 native 1021 Staging claim outcomes: {'committed': 18, 'uncommitted': 8} over 1 batches of 160; every unknown resolved before a single scratch removal
+
+node94
+0cd489d6b8016327a1c9c9eb003657902ece7b40
+probe=live_eviction_probe
+Database created
+{"damaged_fallback_blocked": true, "distinct_domains_required": 2, "history_bytes_verified": 45, "post_admission_hold_blocked": true, "recovered_dependency_blocked_before_move": true, "runs_per_race": 20, "shared_cache_preserved": true, "shared_checkpoint_orders_verified": 40, "signed_states_verified": 3}
+probe=live_eviction_recovery_probe
+Database created
+{"child_exit": 70, "phase": "after-rename", "quarantine_retained": true, "receipt_recovered": true, "version_preserved": true}
+{"child_exit": 71, "phase": "after-sync", "quarantine_retained": true, "receipt_recovered": true, "version_preserved": true}
+{"missing_backend_evidence_blocked": true, "same_digest_replacement_preserved": true, "stale_generation_blocked": true}
+{"original_directory_reconciled_once": true, "rebound_after_sync_left_receipt_pending": true, "rebound_directory_blocked_with_original_file": true, "signed_history_remained_readable": true}
+probe=lifecycle_retry_probe
+Database created
+AT-050: 20 current-version expiry races, one marker/event/receipt, historical data and hold intact
+AT-023/050: 20 each: hold/policy or head change rejected stale expiry; late tape reference conflicted; both collectors blocked while existing read pins held
+AT-023/050: 20 per publish/claim ordering; losing transaction conflicted and the live Staging reference was always readable
+AT-050 physical retention: 20 trials per ordering, native 1020 fenced both claim or authorization transactions; old replay could not restore authority after hold and release; no unsafe authorization/accounting records; stable-policy control recorded once
+AT-050 shared recovery dependency: native 1020 for both collectors when one checkpoint won, and for stale checkpoint registration when either collector won; 20 trials per ordering; wrong generation and partial release did not grant collection; metadata authorization recorded once per source after final release
+CR4-002 native 1021 retirement outcomes: {'committed': 19, 'uncommitted': 5} over 1 batches; one matching retirement event, shared holder blocked both collectors, claims idempotent
+AT-050 Staging: shared holder blocked both collectors; native 1020 fenced competing claim and completion; exact owner/operation/generation only; worker exited after scratch unlink, another completed it; missing backend proof stayed isolated
+AT-050 native 1021 Staging claim outcomes: {'committed': 23, 'uncommitted': 7} over 1 batches of 160; every unknown resolved before a single scratch removal
