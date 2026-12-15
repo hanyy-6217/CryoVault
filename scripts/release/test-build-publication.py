@@ -33,6 +33,45 @@ def fixture(bundle):
 
 
 class BuildPublicationTests(unittest.TestCase):
+    def test_bundle_pin_rejects_a_different_manifest_before_smoke(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle, root = Path(tmp) / "bundle", Path(tmp) / "root"
+            fixture(bundle)
+            DIST.initialize(root)
+            with patch.object(DIST, "smoke") as smoke:
+                with self.assertRaisesRegex(ValueError, "does not match expected release ID"):
+                    DIST.preflight_snapshot(bundle, "0" * 64)
+                with self.assertRaisesRegex(ValueError, "does not match expected release ID"):
+                    DIST.stage(root, bundle, "0" * 64)
+                smoke.assert_not_called()
+            self.assertEqual(list((root / "releases").iterdir()), [])
+
+    def test_preflight_and_stage_verify_the_private_copy_before_smoke(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle, alternate, root = (Path(tmp) / name for name in ("bundle", "alternate", "root"))
+            fixture(bundle)
+            fixture(alternate)
+            manifest_path = alternate / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["source_commit"] = "b" * 40
+            manifest_path.write_text(json.dumps(manifest))
+            DIST.initialize(root)
+            release_id = DIST.load_manifest(bundle)
+            copytree = DIST.shutil.copytree
+
+            def copy_alternate(source, destination, *args, **kwargs):
+                if source == bundle:
+                    source = alternate
+                return copytree(source, destination, *args, **kwargs)
+
+            with patch.object(DIST.shutil, "copytree", side_effect=copy_alternate), patch.object(DIST, "smoke") as smoke:
+                with self.assertRaisesRegex(ValueError, "does not match expected release ID"):
+                    DIST.preflight_snapshot(bundle, None)
+                with self.assertRaisesRegex(ValueError, "does not match expected release ID"):
+                    DIST.stage(root, bundle, release_id)
+                smoke.assert_not_called()
+            self.assertEqual(list((root / "releases").iterdir()), [])
+
     def test_native_preflight_rejects_a_different_client_revision(self):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = Path(tmp) / "native"

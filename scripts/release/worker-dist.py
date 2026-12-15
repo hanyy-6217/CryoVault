@@ -84,7 +84,9 @@ def publish_bundle(bundle, destination):
     sync_path(bundle.parent)
 
 
-def load_manifest(bundle):
+def load_manifest(bundle, expected_release=None):
+    require(expected_release is None or DIGEST.fullmatch(expected_release),
+            "expected release ID must be a lowercase SHA-256 digest")
     require(bundle.is_dir() and not bundle.is_symlink(), f"expected a bundle directory: {bundle}")
     require({path.name for path in bundle.iterdir()} == {"manifest.json", "bin"},
             "bundle requires exactly manifest.json and bin/")
@@ -92,6 +94,9 @@ def load_manifest(bundle):
     require(manifest_path.is_file() and not manifest_path.is_symlink() and manifest_path.stat().st_size <= 16384,
             "invalid manifest file")
     raw_manifest = manifest_path.read_bytes()
+    release_id = hashlib.sha256(raw_manifest).hexdigest()
+    require(expected_release is None or release_id == expected_release,
+            "bundle manifest does not match expected release ID")
     manifest = json.loads(raw_manifest)
     require(isinstance(manifest, dict) and manifest.get("schema") == 1 and
             COMMIT.fullmatch(manifest.get("source_commit", "")), "invalid manifest metadata")
@@ -109,7 +114,7 @@ def load_manifest(bundle):
         require(path.is_file() and not path.is_symlink() and os.access(path, os.X_OK) and
                 not stat.S_IMODE(path.stat().st_mode) & 0o7000, f"invalid binary: {name}")
         require(files[name] == hash_file(path), f"SHA-256 mismatch: {name}")
-    return hashlib.sha256(raw_manifest).hexdigest()
+    return release_id
 
 
 def fixture(root, device_class, local_name, address, kind, wwid):
@@ -178,10 +183,18 @@ def smoke(bundle, env=None):
         require(not sockets[1].exists(), "Changer Worker socket remained after graceful stop")
 
 
-def preflight(bundle, env=None):
-    release_id = load_manifest(bundle)
+def preflight(bundle, env=None, *, expected_release=None):
+    release_id = load_manifest(bundle, expected_release)
     smoke(bundle, env)
     return release_id
+
+
+def preflight_snapshot(bundle, expected_release):
+    release_id = load_manifest(bundle, expected_release)
+    with tempfile.TemporaryDirectory(prefix="cv-preflight-") as name:
+        candidate = Path(name) / "bundle"
+        shutil.copytree(bundle, candidate, symlinks=True)
+        return preflight(candidate, expected_release=release_id)
 
 
 def dependencies(bundle):
@@ -337,8 +350,8 @@ def lock_root(root, mode=fcntl.LOCK_EX):
         os.close(fd)
 
 
-def stage(root, bundle):
-    release_id = load_manifest(bundle)
+def stage(root, bundle, expected_release=None):
+    release_id = load_manifest(bundle, expected_release)
     with lock_root(root) as releases:
         destination = releases / release_id
         if os.path.lexists(destination):
@@ -349,7 +362,7 @@ def stage(root, bundle):
         with tempfile.TemporaryDirectory(prefix=".stage-", dir=releases) as name:
             candidate = Path(name) / "bundle"
             shutil.copytree(bundle, candidate, symlinks=True)
-            require(preflight(candidate) == release_id, "copied bundle differs from preflight ID")
+            preflight(candidate, expected_release=release_id)
             sync_bundle(candidate)
             ensure_new(destination)
             os.rename(candidate, destination)
@@ -416,6 +429,7 @@ def main():
     build.add_argument("--fdb-sdk", type=Path, help="extracted FoundationDB 7.4.8 SDK for the native recovery CLI")
     check = commands.add_parser("preflight", help="verify checksums and run the private mock-sysfs smoke")
     check.add_argument("bundle", type=Path)
+    check.add_argument("--expect-release", help="require this independently verified manifest SHA-256")
     inspect = commands.add_parser("dependencies", help="verify checksums and report direct ELF dependencies")
     inspect.add_argument("bundle", type=Path)
     init = commands.add_parser("init", help="create a new private development installation")
@@ -423,6 +437,7 @@ def main():
     install = commands.add_parser("stage", help="verify and install a version without changing current")
     install.add_argument("root", type=Path)
     install.add_argument("bundle", type=Path)
+    install.add_argument("--expect-release", help="require this independently verified manifest SHA-256")
     state = commands.add_parser("status", help="verify and report the currently selected local bundle")
     state.add_argument("root", type=Path)
     switch = commands.add_parser("activate", help="verify and atomically select an already staged version")
@@ -444,13 +459,13 @@ def main():
     if args.command == "build":
         build_bundle(args.bundle, args.ref, args.image, args.fdb_sdk)
     elif args.command == "preflight":
-        print(preflight(args.bundle))
+        print(preflight_snapshot(args.bundle, args.expect_release))
     elif args.command == "dependencies":
         print(json.dumps(dependencies(args.bundle), sort_keys=True))
     elif args.command == "init":
         initialize(args.root)
     elif args.command == "stage":
-        print(stage(args.root, args.bundle))
+        print(stage(args.root, args.bundle, args.expect_release))
     elif args.command == "status":
         print(json.dumps(status(args.root)))
     elif args.command == "activate":

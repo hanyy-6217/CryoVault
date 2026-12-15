@@ -39,6 +39,15 @@ release_a=$(python3 "$release_tool" stage "$root" "$work/bundle-a")
 python3 "$release_tool" activate "$root" "$release_a" --expect-current none
 ```
 
+跨机交付时，从已核实的发布记录获取预期包摘要，并在目标机的预检与登记中传入同一个值。
+
+```sh
+python3 "$release_tool" preflight "$bundle" --expect-release "$approved_release_id"
+python3 "$release_tool" stage "$root" "$bundle" --expect-release "$approved_release_id"
+```
+
+`approved_release_id` 是经过核实的发布清单原始字节的 SHA-256。两条命令在运行包内程序前核对该值和每个二进制的摘要。预检在私有副本内运行冒烟测试。登记以私有副本作为安装候选，即使省略 `--expect-release`，候选也须匹配初始读取的清单。发布记录的真实性由可信交付渠道提供。
+
 `init` 创建新的当前用户私有安装根。每次 `stage` 在根下先校验复制后的整个包并冒烟，成功后登记不可变版本。已登记的同一版本可重复检查。`activate` 校验目标内容和运行兼容性，再原子切换本地 `current` 指针。指针供后续手动启动选择所需版本，已有进程的生命周期由操作者独立管理。部署路径使用显式版本目录，便于检查或保留上个版本。
 
 准备另一个提交的安装包后，可分批切换和回滚。`status` 在共享锁内核对 `current` 指向和目标包的摘要。尚未切换时 `selected_release_id` 为 `null`。目录越界、摘要不符或目标不存在时返回非零。状态只代表私有安装根选中的版本，进程和服务状态需单独核对。

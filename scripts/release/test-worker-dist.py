@@ -213,6 +213,10 @@ def exercise(bundle_a, bundle_b):
         release_a = run("preflight", bundle_a)
         release_b = run("preflight", bundle_b)
         assert release_a != release_b, "provide bundles from distinct source revisions"
+        assert run("preflight", bundle_a, "--expect-release", release_a) == release_a
+        assert "does not match expected release ID" in run("preflight", bundle_b, "--expect-release", release_a, fail=True)
+        assert "does not match expected release ID" in run("stage", root, bundle_b, "--expect-release", release_a, fail=True)
+        assert not list((root / "releases").iterdir())
 
         broken = work / "broken"
         shutil.copytree(bundle_a, broken)
@@ -227,7 +231,7 @@ def exercise(bundle_a, bundle_b):
         assert not list(unowned.iterdir())
 
         exercise_interrupted_stage(root, bundle_a, release_a)
-        assert run("stage", root, bundle_b) == release_b
+        assert run("stage", root, bundle_b, "--expect-release", release_b) == release_b
         assert not current.exists() and not current.is_symlink()
 
         current.write_text("preexisting file\n")
