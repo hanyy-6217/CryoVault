@@ -227,3 +227,5 @@ node99 的原生备份目录位于 `/var/tmp/cryovault-durable-dr.sMRM66sS/packa
 两个容量服务原运行已成功退出，终态与完整阶段样本见 [AT‑048 记录](ACCEPTANCE.md)。当前无需重复启动。开启亿级实验前先确认独立磁盘可用空间、实际存储拓扑和资源授权。
 
 AT‑048 下一档使用 [容量规划](AT048-CAPACITY.md) 中的只读空间预检。隔离 1 亿样本需要同 profile 已完成的千万档报告与独立临时挂载。现有 /home 实测不足，等获得可用专盘后先重跑预检。生产多域容量和 RTO 单独核对。
+
+原 AT‑030 服务运行期间用模块 `tests.poc_endurance.summarize` 和 `--live-prefix` 核对发布前缀，无需停止或重启。正常退出后用 `--require-duration 604800` 读取完整终态。活动摘要的已验证周期保留量不包含未确认尝试。两类输出见 [AT‑030 取证说明](../../tests/poc_endurance/README.md#活动前缀和连续时长核验)。

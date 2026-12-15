@@ -1,0 +1,29 @@
+AT-030 live prefix and duration checks | code e8b06761308582aa25ad46b6ed21a0b339c01487
+Campaign 42bdf1917f1ce8b321bbc9531a92ed065114679e. Original service state before and after live prefix verification was identical.
+MainPID=2404763
+ExecMainStatus=0
+ActiveState=active
+5b3c0e018312102ef5e8d12203672209a498e55ba79eef9b6dcb827047ea2bb9  /var/tmp/cv-at030-live-audit.7FxklmsW/live.json
+
+node99 isolated tests
+[{"durable_before_resume": 1, "end_time_basis": "observed_after_lock_reacquisition", "fdb_exited_after_killing_only_runner": true, "last_verified_cycle_count": 3, "phase": "before", "rehashed_wrong_volume_rejected": true, "retained_attempt_bytes": 2229006, "verified_objects": 6}, {"durable_before_resume": 2, "end_time_basis": "observed_after_lock_reacquisition", "fdb_exited_after_killing_only_runner": true, "last_verified_cycle_count": 3, "phase": "after", "rehashed_wrong_volume_rejected": null, "retained_attempt_bytes": 2229006, "verified_objects": 6}]
+Database created
+Restore failed: tape manifest mismatch
+Restore failed: ServiceUnavailable
+cycle=1 lanes=2 retained_bytes=140914 faults=3
+cycle=2 lanes=2 retained_bytes=2369920 faults=0
+status=duration_complete completed=2 report=/var/tmp/cv-at030-live-audit.7FxklmsW/short-duration
+endurance report verification failed: no single verified session ran the requested 604800 seconds to completion
+
+node94 first isolated attempt exited before the after-publication crash point.
+
+node94 rerun
+[{"durable_before_resume": 1, "end_time_basis": "observed_after_lock_reacquisition", "fdb_exited_after_killing_only_runner": true, "last_verified_cycle_count": 3, "phase": "before", "rehashed_wrong_volume_rejected": true, "retained_attempt_bytes": 2229006, "verified_objects": 6}, {"durable_before_resume": 2, "end_time_basis": "observed_after_lock_reacquisition", "fdb_exited_after_killing_only_runner": true, "last_verified_cycle_count": 3, "phase": "after", "rehashed_wrong_volume_rejected": null, "retained_attempt_bytes": 2229006, "verified_objects": 6}]
+Database created
+Restore failed: tape manifest mismatch
+Restore failed: ServiceUnavailable
+cycle=1 lanes=2 retained_bytes=140914 faults=3
+cycle=2 lanes=2 retained_bytes=2369920 faults=0
+status=duration_complete completed=2 report=/var/tmp/cv-at030-live-audit.kfexCuDr/short-duration
+endurance report verification failed: no single verified session ran the requested 604800 seconds to completion
+{'completed_cycles': 2, 'verified_objects': 4, 'fault_signals': 3, 'run_window': {'elapsed_seconds': 4.395804802887142, 'lowest_observed_free_bytes': 6403100672, 'max_retained_bytes': 268435456, 'min_free_bytes': 0, 'pause_seconds': 0, 'requested_seconds': 3}}
