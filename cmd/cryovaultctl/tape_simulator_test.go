@@ -153,6 +153,11 @@ func TestTapeSimulatorPreflightDenialsAndUnknownBeforeMove(t *testing.T) {
 	if _, err := tapeTestCommand(t, directory, "import", wrong); err == nil || !strings.Contains(err.Error(), "barcode") {
 		t.Fatalf("wrong source barcode: %v", err)
 	}
+	unconfigured := request
+	unconfigured.Pool = "invalid"
+	if _, err := tapeTestCommand(t, directory, "import", unconfigured); err == nil || !strings.Contains(err.Error(), "configured pool") {
+		t.Fatalf("unconfigured pool: %v", err)
+	}
 	first, err := tapeTestCommand(t, directory, "import", request, "--simulate-interruption", "before-move")
 	if err != nil || first.(tapeTransferRecord).State != operation.Unknown {
 		t.Fatalf("unexpected intent: %+v %v", first, err)
