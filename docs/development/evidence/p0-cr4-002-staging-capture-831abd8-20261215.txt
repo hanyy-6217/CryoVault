@@ -1,0 +1,48 @@
+CR4-002 / AT-050 local Staging backend identity at execution.
+UTC date: 2026-12-15. Tested implementation: 831abd8c17ee6e2e720a81f3feee32b5a707d8e6.
+Scope: test files, independent native FoundationDB 7.4.8 loopback fixtures, simulated collectors.
+Baseline 43488a6: concurrent publication after the first identity check removed the same-content replacement and returned success for the old authorization.
+Four regression commands exited 0. No shared production filesystem or physical tape commands were involved.
+
+--- node99 native lifecycle probe ---
+Database created
+AT-050: 20 current-version expiry races, one marker/event/receipt, historical data and hold intact
+AT-023/050: 20 each: hold/policy or head change rejected stale expiry; late tape reference conflicted; both collectors blocked while existing read pins held
+AT-023/050: 20 per publish/claim ordering; losing transaction conflicted and the live Staging reference was always readable
+AT-050 physical retention: 20 trials per ordering, native 1020 fenced both claim or authorization transactions; old replay could not restore authority after hold and release; no unsafe authorization/accounting records; stable-policy control recorded once
+AT-050 shared recovery dependency: native 1020 for both collectors when one checkpoint won, and for stale checkpoint registration when either collector won; 20 trials per ordering; wrong generation and partial release did not grant collection; metadata authorization recorded once per source after final release
+CR4-002 native 1021 retirement outcomes: {'committed': 24, 'uncommitted': 8} over 1 batches; one matching retirement event, shared holder blocked both collectors, claims idempotent
+AT-050 Staging: shared holder blocked both collectors; native 1020 fenced competing claim and completion; exact owner/operation/generation only; worker exited after scratch unlink, another completed it; missing backend proof stayed isolated
+{"acceptance_response_lost_no_backend_reissue": true, "execution_first": 20, "policy_first": 20, "recovered_dependency_blocked": true, "replaced_same_digest_inode_preserved": true, "symlink_receipt_rejected": true, "takeover_first": 20}
+AT-050 Staging: publication between identity check and capture preserved both inodes; reopen issued no deletion; a rebound backend directory could not reuse the original inode
+AT-050 native 1021 Staging claim outcomes: {'committed': 18, 'uncommitted': 4} over 1 batches of 160; every unknown resolved before a single scratch removal
+
+--- node99 signed S3 version probe ---
+Database created
+CV-014 signed conditional PUT: absent, stale, and current ETags; create after marker; four native conflicts including signed 409; previous version references preserved
+CV-014 signed versioned PUT: new S3 requests created distinct versions; an unknown commit returned its original receipt only when verified, without moving the current head
+ListObjectVersions: signed pagination, retired and advanced markers, grouped UTF-8 keys, stable numeric order, legacy metadata and payload-independent listing passed
+{"case": "list-object-versions-full-page", "delete_markers": 108, "first_page_ms": 173.08, "groups": 1, "page_entries": [1000, 45], "populated_keys": 36, "second_page_ms": 36.58, "version_rows": 1044}
+CR4-002 signed S3: cover/delete marker/history/marker removal/retention; old-head delete conflicted with overwrite; both mock collectors guarded and idempotent
+
+--- node94 native lifecycle probe ---
+host=node94 directory=/var/tmp/cryovault-staging-capture.ANRPFHVk
+Database created
+AT-050: 20 current-version expiry races, one marker/event/receipt, historical data and hold intact
+AT-023/050: 20 each: hold/policy or head change rejected stale expiry; late tape reference conflicted; both collectors blocked while existing read pins held
+AT-023/050: 20 per publish/claim ordering; losing transaction conflicted and the live Staging reference was always readable
+AT-050 physical retention: 20 trials per ordering, native 1020 fenced both claim or authorization transactions; old replay could not restore authority after hold and release; no unsafe authorization/accounting records; stable-policy control recorded once
+AT-050 shared recovery dependency: native 1020 for both collectors when one checkpoint won, and for stale checkpoint registration when either collector won; 20 trials per ordering; wrong generation and partial release did not grant collection; metadata authorization recorded once per source after final release
+CR4-002 native 1021 retirement outcomes: {'committed': 19, 'uncommitted': 4} over 1 batches; one matching retirement event, shared holder blocked both collectors, claims idempotent
+AT-050 Staging: shared holder blocked both collectors; native 1020 fenced competing claim and completion; exact owner/operation/generation only; worker exited after scratch unlink, another completed it; missing backend proof stayed isolated
+{"acceptance_response_lost_no_backend_reissue": true, "execution_first": 20, "policy_first": 20, "recovered_dependency_blocked": true, "replaced_same_digest_inode_preserved": true, "symlink_receipt_rejected": true, "takeover_first": 20}
+AT-050 Staging: publication between identity check and capture preserved both inodes; reopen issued no deletion; a rebound backend directory could not reuse the original inode
+AT-050 native 1021 Staging claim outcomes: {'committed': 26, 'uncommitted': 4} over 1 batches of 160; every unknown resolved before a single scratch removal
+
+--- node94 signed S3 version probe ---
+Database created
+CV-014 signed conditional PUT: absent, stale, and current ETags; create after marker; four native conflicts including signed 409; previous version references preserved
+CV-014 signed versioned PUT: new S3 requests created distinct versions; an unknown commit returned its original receipt only when verified, without moving the current head
+ListObjectVersions: signed pagination, retired and advanced markers, grouped UTF-8 keys, stable numeric order, legacy metadata and payload-independent listing passed
+{"case": "list-object-versions-full-page", "delete_markers": 108, "first_page_ms": 365.12, "groups": 1, "page_entries": [1000, 45], "populated_keys": 36, "second_page_ms": 22.54, "version_rows": 1044}
+CR4-002 signed S3: cover/delete marker/history/marker removal/retention; old-head delete conflicted with overwrite; both mock collectors guarded and idempotent
