@@ -228,19 +228,11 @@ func TestTapeSimulatorFormatPreflightAndStatusOnlyRead(t *testing.T) {
 		UnknownOperations: tapeFixtureField(uint64(0)), RetentionClear: true, RecoveryPathsSafe: true,
 		Authorization: &request,
 	}}
-	fixture.FormatOps = make(map[string]tapeFormatObservation)
-	for index, status := range []string{"UNKNOWN", "COMPLETION_CANDIDATE", "VERIFIED_NO_EFFECT"} {
-		operation := request
-		operation.ID = "format-" + strings.ToLower(status)
-		observation := tapeFormatObservation{Request: operation, ObservedVolume: request.Volume,
-			ObservedGeneration: request.Generation, RemountVerified: true, OriginalIntact: index != 1}
-		if index == 1 {
-			observation.ObservedGeneration++
-			observation.ObservedOperation = operation.ID
-		}
-		observation.VerifiedNoExecution = index == 2
-		fixture.FormatOps[operation.ID] = observation
-	}
+	fixture.FormatOps = map[string]tapeFormatObservation{request.ID: {
+		Request: request, ObservedBarcode: request.Barcode, ObservedVolume: request.Volume,
+		ObservedMoveRevision: tapeFixtureField(uint64(1)),
+		ObservedGeneration:   request.Generation + 1, ObservedOperation: tapeFixtureField(request.ID), RemountVerified: true,
+	}}
 	directory := setupTapeTest(t, fixture)
 	if _, err := tapeTestCommand(t, directory, "import", testImportRequest()); err != nil {
 		t.Fatal(err)
@@ -260,15 +252,106 @@ func TestTapeSimulatorFormatPreflightAndStatusOnlyRead(t *testing.T) {
 	if err != nil || result.(tapeFormatReport).State != "BLOCKED" {
 		t.Fatalf("stale generation preflight: %+v %v", result, err)
 	}
-	for _, status := range []string{"UNKNOWN", "COMPLETION_CANDIDATE", "VERIFIED_NO_EFFECT"} {
-		result, err := tapeTestCommand(t, directory, "format-status", nil, "--id", "format-"+strings.ToLower(status))
-		if err != nil || result.(tapeFormatReport).State != status {
-			t.Fatalf("expected format observation %s: %+v %v", status, result, err)
-		}
+	result, err = tapeTestCommand(t, directory, "format-status", nil, "--id", request.ID)
+	if err != nil || result.(tapeFormatReport).State != "COMPLETION_CANDIDATE" {
+		t.Fatalf("simulated format completion: %+v %v", result, err)
 	}
 	after, err := os.ReadFile(stateFile)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("read-only format commands changed simulator state")
+	}
+
+	transfer := testImportRequest()
+	transfer.ID, transfer.Source, transfer.Target = "export-1", transfer.Target, transfer.Source
+	transfer.Target.Address = 21
+	if _, err := tapeTestCommand(t, directory, "export", transfer, "--simulate-interruption", "before-move"); err != nil {
+		t.Fatal(err)
+	}
+	result, err = tapeTestCommand(t, directory, "format-status", nil, "--id", request.ID)
+	if err != nil || result.(tapeFormatReport).State != "UNKNOWN" {
+		t.Fatalf("pending export left the old format observation eligible: %+v %v", result, err)
+	}
+	if _, err := tapeTestCommand(t, directory, "reconcile", nil, "--id", transfer.ID); err != nil {
+		t.Fatal(err)
+	}
+	transfer.ID = "export-2"
+	if _, err := tapeTestCommand(t, directory, "export", transfer); err != nil {
+		t.Fatal(err)
+	}
+	result, err = tapeTestCommand(t, directory, "format-status", nil, "--id", request.ID)
+	if err != nil || result.(tapeFormatReport).State != "UNKNOWN" {
+		t.Fatalf("completed export left the old format observation eligible: %+v %v", result, err)
+	}
+	reimport := testImportRequest()
+	reimport.ID, reimport.Source = "reimport-1", transfer.Target
+	if _, err := tapeTestCommand(t, directory, "import", reimport); err != nil {
+		t.Fatal(err)
+	}
+	result, err = tapeTestCommand(t, directory, "format-status", nil, "--id", request.ID)
+	if err != nil || result.(tapeFormatReport).State != "UNKNOWN" {
+		t.Fatalf("returning to the same slot made stale evidence eligible: %+v %v", result, err)
+	}
+}
+
+func TestTapeSimulatorFormatStatusRequiresIndependentEvidence(t *testing.T) {
+	request := tapeFormatRequest{ID: "format-1", Actor: "test", Barcode: "TEST001", Volume: "uuid-test", Generation: 3}
+	proveNoEffect := func(o *tapeFormatObservation, marker *string) {
+		o.ObservedGeneration = request.Generation
+		o.ObservedOperation = marker
+		o.OriginalIntact = true
+		o.VerifiedNoExecution = true
+	}
+	tests := []struct {
+		name string
+		want string
+		edit func(*tapeFormatEvidence, *tapeFormatObservation)
+	}{
+		{"wrong actor", "UNKNOWN", func(_ *tapeFormatEvidence, o *tapeFormatObservation) { o.Request.Actor = "another" }},
+		{"wrong request barcode", "UNKNOWN", func(_ *tapeFormatEvidence, o *tapeFormatObservation) { o.Request.Barcode = "TEST002" }},
+		{"wrong observed barcode", "UNKNOWN", func(_ *tapeFormatEvidence, o *tapeFormatObservation) { o.ObservedBarcode = "TEST002" }},
+		{"missing observed barcode", "UNKNOWN", func(_ *tapeFormatEvidence, o *tapeFormatObservation) { o.ObservedBarcode = "" }},
+		{"missing move revision", "UNKNOWN", func(_ *tapeFormatEvidence, o *tapeFormatObservation) { o.ObservedMoveRevision = nil }},
+		{"wrong observed UUID", "UNKNOWN", func(_ *tapeFormatEvidence, o *tapeFormatObservation) { o.ObservedVolume = "another" }},
+		{"stale authorized generation", "UNKNOWN", func(e *tapeFormatEvidence, _ *tapeFormatObservation) { e.Generation++ }},
+		{"missing authorization", "UNKNOWN", func(e *tapeFormatEvidence, _ *tapeFormatObservation) { e.Authorization = nil }},
+		{"matching prior marker", "VERIFIED_NO_EFFECT", func(e *tapeFormatEvidence, o *tapeFormatObservation) {
+			proveNoEffect(o, e.PreviousOperation)
+		}},
+		{"known empty prior marker", "VERIFIED_NO_EFFECT", func(e *tapeFormatEvidence, o *tapeFormatObservation) {
+			e.PreviousOperation = tapeFixtureField("")
+			proveNoEffect(o, tapeFixtureField(""))
+		}},
+		{"conflicting prior marker", "UNKNOWN", func(_ *tapeFormatEvidence, o *tapeFormatObservation) {
+			proveNoEffect(o, tapeFixtureField("different-operation"))
+		}},
+		{"missing prior marker", "UNKNOWN", func(e *tapeFormatEvidence, o *tapeFormatObservation) {
+			proveNoEffect(o, e.PreviousOperation)
+			e.PreviousOperation = nil
+		}},
+		{"missing observed marker", "UNKNOWN", func(_ *tapeFormatEvidence, o *tapeFormatObservation) {
+			proveNoEffect(o, nil)
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := testTapeSimulatorFixture(t)
+			evidence := tapeFormatEvidence{Volume: request.Volume, Generation: request.Generation, Authorization: &request,
+				PreviousOperation: tapeFixtureField("prior-format")}
+			observation := tapeFormatObservation{Request: request, ObservedBarcode: request.Barcode, ObservedVolume: request.Volume,
+				ObservedMoveRevision: tapeFixtureField(uint64(1)),
+				ObservedGeneration:   request.Generation + 1, ObservedOperation: tapeFixtureField(request.ID), RemountVerified: true}
+			test.edit(&evidence, &observation)
+			fixture.Format = map[string]tapeFormatEvidence{request.Barcode: evidence}
+			fixture.FormatOps = map[string]tapeFormatObservation{request.ID: observation}
+			directory := setupTapeTest(t, fixture)
+			if _, err := tapeTestCommand(t, directory, "import", testImportRequest()); err != nil {
+				t.Fatal(err)
+			}
+			result, err := tapeTestCommand(t, directory, "format-status", nil, "--id", request.ID)
+			if err != nil || result.(tapeFormatReport).State != test.want {
+				t.Fatalf("expected %s: %+v %v", test.want, result, err)
+			}
+		})
 	}
 }
 

@@ -18,6 +18,7 @@ type tapeFormatRequest struct {
 type tapeFormatEvidence struct {
 	Volume            string             `json:"volume_uuid"`
 	Generation        uint64             `json:"generation"`
+	PreviousOperation *string            `json:"previous_format_id,omitempty"`
 	DedicatedOwner    bool               `json:"dedicated_owner"`
 	AdmissionClosed   bool               `json:"admission_closed"`
 	WorkerDrained     bool               `json:"worker_drained"`
@@ -29,13 +30,15 @@ type tapeFormatEvidence struct {
 }
 
 type tapeFormatObservation struct {
-	Request             tapeFormatRequest `json:"request"`
-	ObservedVolume      string            `json:"observed_volume_uuid"`
-	ObservedGeneration  uint64            `json:"observed_generation"`
-	ObservedOperation   string            `json:"observed_format_id"`
-	RemountVerified     bool              `json:"remount_verified"`
-	OriginalIntact      bool              `json:"original_intact"`
-	VerifiedNoExecution bool              `json:"verified_no_execution"`
+	Request              tapeFormatRequest `json:"request"`
+	ObservedBarcode      string            `json:"observed_barcode"`
+	ObservedMoveRevision *uint64           `json:"observed_move_revision"`
+	ObservedVolume       string            `json:"observed_volume_uuid"`
+	ObservedGeneration   uint64            `json:"observed_generation"`
+	ObservedOperation    *string           `json:"observed_format_id"`
+	RemountVerified      bool              `json:"remount_verified"`
+	OriginalIntact       bool              `json:"original_intact"`
+	VerifiedNoExecution  bool              `json:"verified_no_execution"`
 }
 
 type tapeFormatReport struct {
@@ -45,25 +48,34 @@ type tapeFormatReport struct {
 	Blockers  []string          `json:"blockers,omitempty"`
 }
 
+func (evidence tapeFormatEvidence) matchesVolume(request tapeFormatRequest) bool {
+	return request.Volume == evidence.Volume && request.Generation == evidence.Generation &&
+		tapeOperationID.MatchString(request.ID) && tapeOperationID.MatchString(request.Actor) &&
+		tapeOperationID.MatchString(request.Barcode) && tapeOperationID.MatchString(request.Volume) &&
+		request.Generation != 0 && request.Generation != math.MaxUint64
+}
+
+func (store *tapeSimulationStore) formatStorageMatched(barcode string) bool {
+	projection, err := resource.ReconcileTopology(store.data.Fixture.Topology)
+	if err != nil {
+		return false
+	}
+	for _, row := range projection {
+		if row.Barcode == barcode && row.State == "matched" && row.Observed != nil && row.Observed.Kind == resource.StorageElement {
+			return true
+		}
+	}
+	return false
+}
+
 func (store *tapeSimulationStore) formatPreflight(request tapeFormatRequest) tapeFormatReport {
 	report := tapeFormatReport{Simulated: true, Request: request, State: "BLOCKED"}
 	evidence, found := store.data.Fixture.Format[request.Barcode]
-	if !found || request.Volume != evidence.Volume || request.Generation != evidence.Generation ||
-		!tapeOperationID.MatchString(request.ID) || !tapeOperationID.MatchString(request.Actor) ||
-		!tapeOperationID.MatchString(request.Barcode) || !tapeOperationID.MatchString(request.Volume) ||
-		request.Generation == 0 || request.Generation == math.MaxUint64 {
+	if !found || !evidence.matchesVolume(request) {
 		report.Blockers = append(report.Blockers, "volume identity, generation or request is unverified")
 		return report
 	}
-	topology := store.data.Fixture.Topology
-	projection, err := resource.ReconcileTopology(topology)
-	knownPosition := false
-	for _, row := range projection {
-		if row.Barcode == request.Barcode && row.State == "matched" && row.Observed != nil && row.Observed.Kind == resource.StorageElement {
-			knownPosition = true
-		}
-	}
-	if err != nil || !knownPosition {
+	if !store.formatStorageMatched(request.Barcode) {
 		report.Blockers = append(report.Blockers, "volume is not matched to its registered storage element")
 	}
 	if store.data.PendingID != "" || !evidence.DedicatedOwner || !evidence.AdmissionClosed || !evidence.WorkerDrained {
@@ -92,13 +104,21 @@ func (store *tapeSimulationStore) formatStatus(id string) (tapeFormatReport, err
 		return tapeFormatReport{}, fmt.Errorf("no consistent simulated format observation for %q", id)
 	}
 	report := tapeFormatReport{Simulated: true, Request: request, State: "UNKNOWN"}
-	if observation.ObservedVolume == request.Volume && observation.RemountVerified {
+	evidence, volumeFound := store.data.Fixture.Format[request.Barcode]
+	if volumeFound && evidence.matchesVolume(request) && evidence.Authorization != nil &&
+		*evidence.Authorization == request && store.data.PendingID == "" && store.formatStorageMatched(request.Barcode) &&
+		observation.ObservedMoveRevision != nil && *observation.ObservedMoveRevision == store.data.Revision &&
+		observation.ObservedBarcode == request.Barcode && observation.ObservedVolume == request.Volume &&
+		observation.RemountVerified && observation.ObservedOperation != nil {
+		marker := *observation.ObservedOperation
 		switch {
 		case observation.ObservedGeneration == request.Generation+1 &&
-			observation.ObservedOperation == id && !observation.VerifiedNoExecution && !observation.OriginalIntact:
+			marker == id && !observation.VerifiedNoExecution && !observation.OriginalIntact:
 			report.State = "COMPLETION_CANDIDATE"
 		case observation.ObservedGeneration == request.Generation &&
-			observation.VerifiedNoExecution && observation.OriginalIntact && observation.ObservedOperation != id:
+			observation.VerifiedNoExecution && observation.OriginalIntact && marker != id &&
+			(marker == "" || tapeOperationID.MatchString(marker)) &&
+			evidence.PreviousOperation != nil && marker == *evidence.PreviousOperation:
 			report.State = "VERIFIED_NO_EFFECT"
 		}
 	}

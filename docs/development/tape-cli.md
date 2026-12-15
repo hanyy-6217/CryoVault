@@ -36,7 +36,9 @@ cryovaultctl tape export --simulator /path/to/new-sim < export.json
 
 运行 `cryovaultctl tape format-preflight --simulator DIR < format.json` 时，按条码读取测试夹具中的 format_evidence。请求包含 id、actor、barcode、volume_uuid 和 generation。符合模拟准入时返回 SIMULATION_PREFLIGHT_PASSED。卷代次不符、引用或命令未知、恢复或保留证明缺失、独立许可不匹配，均报告 BLOCKED。预检不创建格式化意图。
 
-运行 `cryovaultctl tape format-status --simulator DIR --id ID` 时，只读检查测试夹具的 format_observations。未知证据保持 UNKNOWN；目标新代次、原操作 ID 和重挂验证匹配时报告 COMPLETION_CANDIDATE；旧代次、原内容完整、独立未执行证明同时满足时报告 VERIFIED_NO_EFFECT。命令不修改介质、状态或代次。[格式化只读验收](../../cmd/cryovaultctl/tape_simulator_test.go)
+运行 `cryovaultctl tape format-status --simulator DIR --id ID` 时，只读检查测试夹具的 format_observations。查询要求原请求与授权的操作 ID、操作者、条码、UUID 和代次完全一致，且当前盘点匹配登记槽、没有待对账搬运。重挂证据须单独提供 `observed_barcode`、`observed_volume_uuid`、`observed_move_revision` 和 `observed_format_id`。搬运修订号必须与当前模拟状态一致，卷返回同槽也须重新取证。
+
+下一代次上的标记等于原操作 ID 时报告 COMPLETION_CANDIDATE。原代次须同时证明内容完整、命令未执行，并且观察标记与基线 `previous_format_id` 一致，才报告 VERIFIED_NO_EFFECT。基线标记和观察标记均接受显式空字符串来表示已验证无标记。缺失、冲突或过期证据保持 UNKNOWN。命令只查询证据，结果用于模拟对账。[格式化只读验收](../../cmd/cryovaultctl/tape_simulator_test.go)
 
 | 真实执行边界 | 拟定契约与验收 |
 | --- | --- |
