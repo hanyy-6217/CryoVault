@@ -10,12 +10,12 @@ import re
 import stat
 import subprocess
 import sys
+from unittest.mock import patch
 
 import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import commit, expect_conflict
-from tests.poc_s3.s3_flow import save_exclusive
 from tests.poc_versions.s3_version_probe import DATA, SOURCES, VersionFlow
 
 UNKNOWN = 1021
@@ -65,11 +65,17 @@ class Collector:
     def backend_receipt(self, ticket):
         return self.root / ("removed-" + sha256(ticket.identity()).hexdigest())
 
+    def capture_path(self, ticket):
+        return self.root / ("capture-" + sha256(ticket.identity()).hexdigest())
+
     def seed(self, *, shared=False):
         self.root.mkdir()
         self.payload(CLAIM).write_bytes(BODY)
+        parent = self.root.stat()
         identity = self.payload(CLAIM).stat()
-        self.flow.database[self.backend_identity] = tuples.pack((identity.st_dev, identity.st_ino))
+        self.flow.database[self.backend_identity] = tuples.pack(
+            (parent.st_dev, parent.st_ino, identity.st_dev, identity.st_ino)
+        )
         self.flow.database[self.policy] = tuples.pack((1, False))
         self.flow.database[self.generation] = tuples.pack((CLAIM.generation,))
         self.flow.database[self.flow.key("policy")] = b"policy-1"
@@ -143,9 +149,9 @@ class Collector:
         return tr, accepted
 
     @staticmethod
-    def open_regular(path):
+    def open_regular(directory, name):
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
         except OSError as error:
             if error.errno in (errno.ENOENT, errno.ELOOP):
                 return None, None
@@ -157,22 +163,95 @@ class Collector:
             return None, None
         return stream, info
 
-    def verified_receipt(self, ticket, accepted):
-        if os.path.lexists(self.payload(ticket)):
-            return False
-        receipt, _ = self.open_regular(self.backend_receipt(ticket))
-        if receipt is None:
-            return False
-        with receipt:
-            return receipt.read(len(accepted) + 1) == accepted
+    def open_backend(self, expected):
+        try:
+            directory = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                return None
+            raise
+        info = os.fstat(directory)
+        if (info.st_dev, info.st_ino) != expected:
+            os.close(directory)
+            return None
+        return directory
 
-    def matches_payload(self, ticket, expected):
-        source, info = self.open_regular(self.payload(ticket))
+    @staticmethod
+    def entry_exists(directory, name):
+        try:
+            os.stat(name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def verified_receipt(self, ticket, accepted):
+        _, _, backend = tuples.unpack(accepted)
+        directory = self.open_backend(tuples.unpack(backend)[:2])
+        if directory is None:
+            return False
+        try:
+            if (self.entry_exists(directory, self.payload(ticket).name)
+                    or self.entry_exists(directory, self.capture_path(ticket).name)):
+                return False
+            receipt, _ = self.open_regular(directory, self.backend_receipt(ticket).name)
+            if receipt is None:
+                return False
+            with receipt:
+                return receipt.read(len(accepted) + 1) == accepted
+        finally:
+            os.close(directory)
+
+    def matches_payload(self, directory, name, ticket, expected):
+        source, info = self.open_regular(directory, name)
         if source is None:
             return False
         with source:
             return ((info.st_dev, info.st_ino) == expected
                     and sha256(source.read(len(BODY) + 1)).hexdigest() == ticket.blob)
+
+    def execute_local_removal(self, ticket, accepted):
+        _, _, packed_backend = tuples.unpack(accepted)
+        backend = tuples.unpack(packed_backend)
+        directory = self.open_backend(backend[:2])
+        if directory is None:
+            return "unknown"
+        source = self.payload(ticket).name
+        receipt = self.backend_receipt(ticket).name
+        capture = self.capture_path(ticket).name
+        try:
+            if (self.entry_exists(directory, receipt)
+                    or not self.matches_payload(directory, source, ticket, backend[2:])):
+                return "unknown"
+            try:
+                os.mkdir(capture, 0o700, dir_fd=directory)
+            except FileExistsError:
+                return "unknown"
+            isolated = os.open(capture, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            try:
+                try:
+                    os.rename(source, "payload", src_dir_fd=directory, dst_dir_fd=isolated)
+                except FileNotFoundError:
+                    return "unknown"
+                os.fsync(isolated)
+                os.fsync(directory)
+                # Check the object actually captured by rename before destroying it.
+                if not self.matches_payload(isolated, "payload", ticket, backend[2:]):
+                    return "unknown"
+                os.unlink("payload", dir_fd=isolated)
+                os.fsync(isolated)
+            finally:
+                os.close(isolated)
+            os.rmdir(capture, dir_fd=directory)
+            os.fsync(directory)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+            with os.fdopen(os.open(receipt, flags, 0o600, dir_fd=directory), "wb") as result:
+                result.write(accepted)
+                result.flush()
+                os.fsync(result.fileno())
+            os.fsync(directory)
+            return "removed" if self.verified_receipt(ticket, accepted) else "unknown"
+        finally:
+            os.close(directory)
 
     def remove(self, ticket, *, accept=commit):
         tr = self.flow.transaction()
@@ -192,13 +271,7 @@ class Collector:
                 raise
             # If acceptance itself is unknown, never send a backend command.
             return "unknown"
-        _, _, backend = tuples.unpack(accepted)
-        if (os.path.lexists(self.backend_receipt(ticket))
-                or not self.matches_payload(ticket, tuples.unpack(backend))):
-            return "unknown"
-        self.payload(ticket).unlink()
-        save_exclusive(self.backend_receipt(ticket), accepted, durable=True)
-        return "removed"
+        return self.execute_local_removal(ticket, accepted)
 
     def prepare_complete(self, ticket):
         tr = self.flow.transaction()
@@ -383,6 +456,49 @@ def exercise_execution_fences(db, root):
                       "recovered_dependency_blocked": True, "acceptance_response_lost_no_backend_reissue": True}, sort_keys=True), flush=True)
 
 
+def exercise_backend_capture(db, root):
+    raced = Collector(db, root, "execution-publish-after-check")
+    raced.seed()
+    commit(raced.prepare(CLAIM))
+    original = raced.root / "original"
+    live = raced.payload(CLAIM)
+    original_inode = live.stat().st_ino
+    replacement = raced.root / "newly-published"
+    replacement.write_bytes(BODY)
+    replacement_inode = replacement.stat().st_ino
+    check = raced.matches_payload
+
+    def publish_after_check(directory, name, ticket, expected):
+        matched = check(directory, name, ticket, expected)
+        if name == live.name:
+            assert matched
+            live.rename(original)
+            replacement.rename(live)
+        return matched
+
+    with patch.object(raced, "matches_payload", side_effect=publish_after_check):
+        assert raced.remove(CLAIM) == "unknown"
+    captured = raced.capture_path(CLAIM) / "payload"
+    assert original.stat().st_ino == original_inode and captured.stat().st_ino == replacement_inode
+    assert original.read_bytes() == captured.read_bytes() == BODY
+    reopened = Collector(db, root, "execution-publish-after-check")
+    assert reopened.remove(CLAIM) == "unknown" and reopened.prepare_complete(CLAIM) is None
+    assert captured.stat().st_ino == replacement_inode and not reopened.backend_receipt(CLAIM).exists()
+
+    rebound = Collector(db, root, "execution-rebound-directory")
+    rebound.seed()
+    commit(rebound.prepare(CLAIM))
+    previous = rebound.root.with_suffix(".previous")
+    rebound.root.rename(previous)
+    rebound.root.mkdir()
+    same = rebound.payload(CLAIM)
+    (previous / same.name).rename(same)
+    assert rebound.remove(CLAIM) == "unknown" and rebound.prepare_complete(CLAIM) is None
+    assert same.read_bytes() == BODY and not rebound.capture_path(CLAIM).exists()
+    print("AT-050 Staging: publication between identity check and capture preserved both inodes; "
+          "reopen issued no deletion; a rebound backend directory could not reuse the original inode", flush=True)
+
+
 def require_loopback(cluster_file):
     if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:\d+\n", Path(cluster_file).read_text()):
         raise ValueError("expected a disposable loopback cluster")
@@ -421,6 +537,7 @@ def exercise(db, root, server):
     cluster_file = server.args[server.args.index("-C") + 1]
     deterministic(db, root, cluster_file)
     exercise_execution_fences(db, root)
+    exercise_backend_capture(db, root)
     outcomes = {"committed": 0, "uncommitted": 0}
     for batch in range(MAX_BATCHES):
         first = batch * TRIALS
