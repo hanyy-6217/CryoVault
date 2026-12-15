@@ -237,3 +237,5 @@ python3.11 -u -m tests.poc3.capacity_calibration /path/to/fdb \
 ```sh
 python3.11 -u -m tests.poc3.capacity_commit_probe /path/to/fdb
 ```
+
+全量读回发生短时读取超时、读版本过旧或请求了未来版本时，从当前游标发起新页事务，并在原试验期限内有界重试。只有收到的完整页才进入内容校验与摘要，最后还要验证空尾页。报告包含读回重试的错误码与次数。进程终止后的数据保留仍取决于隔离 FDB 的生命周期。

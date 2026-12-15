@@ -1,0 +1,31 @@
+Capacity page retry | FDB 7.4.8, API 740, Python 3.11 | source cdfe94441a54ac8792674e9cfee4a0cde907d55c
+Native timeout 1031; controlled injections 1007 and 1009; both tests and calibration runs exited zero.
+
+node99
+Database created
+{"committed_mutations": 4, "late_conflict_code": 1020, "late_original_won": true, "noncontiguous_batch_rejected": true, "post_commit_timeout_reconciled": true, "post_commit_unknown_reconciled": true, "pre_commit_timeout_retried": true}
+{"attempt_limit": 6, "content_sha256": "e98ab2a3716faebd50353103be85a8c596881e6b6198e36e6e93877e0514f4a3", "corruption_rejected": true, "injected_read_errors": [1007, 1009], "native_read_timeout": 1031, "retried_errors": {"1007": 1, "1009": 1, "1031": 1}, "verified_rows": 2475}
+Database created
+phase=baseline 3x4 objects=0 keys=0 encoded=0 storage_steady=True tlog_steady=True allocated=209854464 observed_peak=209854464
+phase=append 3x4 objects=48 keys=2640 encoded=281609 storage_steady=True tlog_steady=True allocated=211083264 observed_peak=211083264
+phase=append 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212430848 observed_peak=212430848
+phase=same_size_rewrite 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212430848 observed_peak=212430848
+full_readback 3x4 objects=128 keys=7040 encoded=751049 seconds=0.110 sha256=6947e6d12421c310665c8da4a56d8110ccb710de24b3b7e18836e3c4f8673c69
+phase=retention_trim 3x4 objects=128 keys=6272 encoded=664917 storage_steady=True tlog_steady=True allocated=212430848 observed_peak=212430848
+phase=retention_refill 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212430848 observed_peak=212430848
+
+node94 /var/tmp/cv-read-retry.vfMI0Uxw
+Database created
+{"committed_mutations": 4, "late_conflict_code": 1020, "late_original_won": true, "noncontiguous_batch_rejected": true, "post_commit_timeout_reconciled": true, "post_commit_unknown_reconciled": true, "pre_commit_timeout_retried": true}
+{"attempt_limit": 6, "content_sha256": "e98ab2a3716faebd50353103be85a8c596881e6b6198e36e6e93877e0514f4a3", "corruption_rejected": true, "injected_read_errors": [1007, 1009], "native_read_timeout": 1031, "retried_errors": {"1007": 1, "1009": 1, "1031": 1}, "verified_rows": 2475}
+Database created
+phase=baseline 3x4 objects=0 keys=0 encoded=0 storage_steady=True tlog_steady=True allocated=209854464 observed_peak=209854464
+phase=append 3x4 objects=48 keys=2640 encoded=281609 storage_steady=True tlog_steady=True allocated=211058688 observed_peak=211058688
+phase=append 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212389888 observed_peak=212389888
+phase=same_size_rewrite 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212389888 observed_peak=212389888
+full_readback 3x4 objects=128 keys=7040 encoded=751049 seconds=0.202 sha256=6947e6d12421c310665c8da4a56d8110ccb710de24b3b7e18836e3c4f8673c69
+phase=retention_trim 3x4 objects=128 keys=6272 encoded=664917 storage_steady=True tlog_steady=True allocated=212389888 observed_peak=212389888
+phase=retention_refill 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212389888 observed_peak=212389888
+cf01c2fe1d858bddf3c84d7bae828b74d74834ed72eb930ab6fa83428d58070d  batch.log
+a18ab70ea81ebe444d86e2349037721f8b3cd4debdfd64eeb3229a6549000cb1  calibration.log
+149d6b847e15cfb1d6e6098d6c16c81e3d82007caf983494b22e4fb110586645  readback.jsonl
