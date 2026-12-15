@@ -21,7 +21,7 @@ from tests.poc4.fdb_probe import local_cluster
 from tests.poc_s3 import acceptance, at007_corpus
 from tests.poc_s3.multipart import Multipart, MultipartHandler
 from tests.poc_s3.s3_flow import BUCKET, MAX_DATA, encoded, gateway, save_exclusive, sha256, sync_directory
-from tests.poc_s3.tape import Tape
+from tests.poc_s3.tape import Tape, cartridge_at_home
 
 PART_BLOCKS = MAX_DATA // at007_corpus.BLOCK_BYTES
 CI_SIZES = (4 << 10, 1 << 20, (64 << 20) + 211)
@@ -122,10 +122,12 @@ def receipt_file_digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def verify_receipts(work, corpus, result):
+def verify_receipts(work, corpus, result, volume):
     archive_path = work / "archived.jsonl"
     recall_path = work / "recalled.jsonl"
     aggregate = hashlib.sha256(b"cryovault-at007-v1-readback:" + bytes.fromhex(corpus.identity))
+    archive_digest = hashlib.sha256()
+    recall_digest = hashlib.sha256()
     size = count = 0
     with archive_path.open("rb") as archives, recall_path.open("rb") as recalls:
         for ordinal, (raw_archive, raw_recall) in enumerate(zip(archives, recalls, strict=True)):
@@ -136,7 +138,8 @@ def verify_receipts(work, corpus, result):
             obj, placement = archive["object"], archive["placement"]
             key = corpus.key(ordinal)
             if (archive["ordinal"] != ordinal or archive["key"] != key or archive["corpus_id"] != corpus.identity
-                    or placement["state"] != "COMMITTED" or f'"{obj["etag"]}"' != archive["etag"]
+                    or archive["volume"] != volume or placement["state"] != "COMMITTED"
+                    or f'"{obj["etag"]}"' != archive["etag"]
                     or obj["size"] != corpus.length(ordinal)):
                 raise ValueError(f"invalid archive evidence at ordinal {ordinal}")
             expected = recall_evidence(corpus, ordinal, key, obj, placement, archive["volume"],
@@ -146,12 +149,14 @@ def verify_receipts(work, corpus, result):
             size += recall["size"]
             count += 1
             aggregate.update(recall["size"].to_bytes(8, "big") + bytes.fromhex(recall["sha256"]))
+            archive_digest.update(raw_archive)
+            recall_digest.update(raw_recall)
     if ((count, size, aggregate.hexdigest()) !=
             (result["verified_objects"], result["verified_bytes"], result["ordered_readback_sha256"])
             or (count, size) != (corpus.count, corpus.total_bytes)):
         raise ValueError("persisted receipts do not cover the verified corpus")
-    return {"archive_receipts_sha256": receipt_file_digest(archive_path),
-            "recall_receipts_sha256": receipt_file_digest(recall_path)}
+    return {"archive_receipts_sha256": archive_digest.hexdigest(),
+            "recall_receipts_sha256": recall_digest.hexdigest()}
 
 
 def recall_evidence(corpus, ordinal, key, obj, location, volume, archive_digest, length, digest):
@@ -160,11 +165,21 @@ def recall_evidence(corpus, ordinal, key, obj, location, volume, archive_digest,
             "sha256": digest, "archive_receipt_sha256": archive_digest, "cold_get_denied": True}
 
 
-def media_phase(path, phase, corpus, tape, *, mount=None):
-    row = {"phase": phase, "corpus_id": corpus.identity, "media": "ltfs" if tape else "simulated"}
+def media_identity(corpus, tape):
+    identity = {"corpus_id": corpus.identity, "media": "ltfs" if tape else "simulated",
+                "volume": tape.barcode if tape else "mock"}
     if tape:
-        row.update({"volume": tape.barcode, "drive_wwid": tape.drive_wwid,
-                    "changer_wwid": tape.changer_wwid, "slot": tape.slot})
+        identity.update({"drive_wwid": tape.drive_wwid, "changer_wwid": tape.changer_wwid, "slot": tape.slot})
+    return identity
+
+
+def media_phase(path, phase, corpus, tape, *, mount=None, archive_sha=None, recall_sha=None):
+    row = {"phase": phase, **media_identity(corpus, tape)}
+    if archive_sha is not None:
+        row["archive_receipts_sha256"] = archive_sha
+    if recall_sha is not None:
+        row["recall_receipts_sha256"] = recall_sha
+    if tape:
         if mount is None:
             row["home_inventory"] = tape.verify_at_home()
         else:
@@ -172,6 +187,37 @@ def media_phase(path, phase, corpus, tape, *, mount=None):
     with path.open("a", encoding="utf-8", newline="\n") as journal:
         persist_receipt(journal, row)
     sync_directory(path.parent)
+
+
+def verify_media_phases(path, corpus, tape, evidence):
+    archive = {"archive_receipts_sha256": evidence["archive_receipts_sha256"]}
+    checkpoints = (
+        ("archive_open", "write", {}),
+        ("archive_released", None, archive),
+        ("recall_open", "read", archive),
+        ("recall_released", None, evidence),
+    )
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for phase, mount_type, receipts in checkpoints:
+            raw = source.readline()
+            if not raw.endswith(b"\n"):
+                raise ValueError(f"incomplete media evidence for {phase}")
+            row = json.loads(raw)
+            expected = {"phase": phase, **media_identity(corpus, tape), **receipts}
+            if tape and mount_type:
+                expected["mount"] = str(tape.work / f"{mount_type}-mount" / tape.barcode)
+            elif tape:
+                inventory = row.pop("home_inventory", None)
+                if (not isinstance(inventory, str) or not cartridge_at_home(inventory, tape.slot, tape.barcode)
+                        or re.search(r"^Data Transfer Element 0:Empty\s*$", inventory, re.M) is None):
+                    raise ValueError(f"test cartridge or empty drive unverified at {phase}")
+            if row != expected:
+                raise ValueError(f"media evidence identity, sequence or receipt mismatch at {phase}")
+            digest.update(raw)
+        if source.read(1):
+            raise ValueError("unexpected extra media phase evidence")
+    return digest.hexdigest()
 
 
 def archive_corpus(flow, client, media, corpus, sync, receipts):
@@ -250,8 +296,10 @@ def exercise(db, work, corpus, tape, io_timeout):
     if tape is None:
         media.mkdir()
     auth = ("at007-" + secrets.token_hex(8), secrets.token_hex(32))
+    phases = work / "media-phases.jsonl"
     flow = Multipart(db, work, volume=volume, **limits)
     with tape.mounted(read_only=False) if tape else nullcontext(media) as target:
+        media_phase(phases, "archive_open", corpus, tape, mount=target)
         with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=io_timeout)) as client:
             with (work / "archived.jsonl").open("x") as receipts:
                 sync_directory(work)
@@ -259,20 +307,22 @@ def exercise(db, work, corpus, tape, io_timeout):
                     flow, client, target, corpus, tape.sync if tape else lambda: sync_media(media), receipts,
                 )
 
-    phases = work / "media-phases.jsonl"
-    media_phase(phases, "archive_released", corpus, tape)
+    archive_sha = receipt_file_digest(work / "archived.jsonl")
+    media_phase(phases, "archive_released", corpus, tape, archive_sha=archive_sha)
     flow = Multipart(db, work, volume=volume, **limits)
     with tape.mounted(read_only=True) if tape else nullcontext(media) as target:
-        media_phase(phases, "recall_open", corpus, tape, mount=target)
+        media_phase(phases, "recall_open", corpus, tape, mount=target, archive_sha=archive_sha)
         flow.restore_volume = target
         flow.restore_gate.set()
         with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=io_timeout)) as client:
             with (work / "recalled.jsonl").open("x") as receipts:
                 sync_directory(work)
                 result = recall_corpus(flow, client, corpus, archived, io_timeout, receipts)
-    media_phase(phases, "recall_released", corpus, tape)
-    evidence = verify_receipts(work, corpus, result)
-    return {**result, **evidence, "media_phases_sha256": receipt_file_digest(phases), "archive_events": len(archived), "fixture_parts_retired": parts_retired,
+    recall_sha = receipt_file_digest(work / "recalled.jsonl")
+    media_phase(phases, "recall_released", corpus, tape, archive_sha=archive_sha, recall_sha=recall_sha)
+    evidence = verify_receipts(work, corpus, result, volume)
+    media_sha = verify_media_phases(phases, corpus, tape, evidence)
+    return {**result, **evidence, "media_phases_sha256": media_sha, "archive_events": len(archived), "fixture_parts_retired": parts_retired,
             "media": "ltfs" if tape else "simulated", "volume": volume}
 
 

@@ -14,6 +14,12 @@ TOOLS = Path("/opt/ibm/ltfsle/bin")
 HUMIDITY_ALERT = "23h"
 
 
+def cartridge_at_home(inventory, slot, barcode):
+    return re.search(
+        rf"^\s+Storage Element {slot}:Full :VolumeTag={re.escape(barcode)}\s*$", inventory, re.M
+    ) is not None
+
+
 class Tape:
     def __init__(self, work, args):
         self.work = work
@@ -58,9 +64,7 @@ class Tape:
         return result == 0
 
     def at_home(self, inventory):
-        return re.search(
-            rf"^\s+Storage Element {self.slot}:Full :VolumeTag={self.barcode}\s*$", inventory, re.M
-        ) is not None
+        return cartridge_at_home(inventory, self.slot, self.barcode)
 
     def verify_clear(self):
         self.verify_bindings()

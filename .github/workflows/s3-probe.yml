@@ -165,7 +165,7 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/cryovault-fdb"
           export LD_LIBRARY_PATH="$dir"
-          python -m unittest -v tests.poc_s3.test_at007_corpus
+          python -m unittest -v tests.poc_s3.test_at007_corpus tests.poc_s3.test_at007_media_evidence
           python -u -m tests.poc_s3.at007_s3_smoke "$dir"
           python -u -m tests.poc_s3.at007_multipart_smoke "$dir"
           python -u -m tests.poc_s3.at007_fixture_sources_probe "$dir"
