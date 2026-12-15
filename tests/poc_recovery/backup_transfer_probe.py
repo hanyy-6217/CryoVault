@@ -1,0 +1,146 @@
+"""Export and restore a disposable recovery fixture on independent hosts."""
+
+import argparse
+from pathlib import Path
+import hashlib
+import json
+import re
+import shutil
+import socket
+import stat
+import tempfile
+import time
+
+import fdb
+import fdb.tuple as tuples
+
+from tests.poc4.fdb_probe import Probe, commit, local_cluster
+from tests.poc_recovery.backup_replay_probe import (
+    END, LOST_TAIL, MEDIA_NAMES, OFFLINE_BYTES, RUN, SOURCE_LOST, SourceCommit, TimeBracket,
+    capture_post_backup_events, capture_source_backup, persist, prepare_source, print_time_rpo,
+    record_lost_tail, replay, verify_lost_tail, verify_source_offline,
+)
+from tests.poc_recovery.backup_restore_probe import agent, backup_tools, isolated_config, keyspace_digest, run_cli, snapshot
+from tests.poc_recovery.replay_probe import Batch, Event
+
+
+def package_digest(root):
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("expected a recovery package directory")
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        mode = path.lstat().st_mode
+        if stat.S_ISDIR(mode):
+            continue
+        if not stat.S_ISREG(mode):
+            raise ValueError(f"unexpected recovery package entry: {path}")
+        with path.open("rb") as stream:
+            member = hashlib.file_digest(stream, "sha256").digest()
+        digest.update(tuples.pack((path.relative_to(root).as_posix(), member)))
+    return digest.hexdigest()
+
+
+def export_package(release, tools, package):
+    backup_cli, _, agent_binary = tools
+    package.mkdir(mode=0o700)
+    with local_cluster(release, with_process=True, storage_engine="ssd") as (db, server):
+        source = Probe(db, RUN)
+        root, offsite, staging = prepare_source(source, package)
+        config = isolated_config(server)
+        with agent(agent_binary, config, package.with_name(package.name + "-source-agent.log")):
+            backup, checkpoint, initial = capture_source_backup(source, backup_cli, config, root)
+            versions, batches, pages, observed = capture_post_backup_events(source, checkpoint, offsite, staging)
+            _, final = snapshot(db)
+            _, scope_digest, deletion = record_lost_tail(source, package, checkpoint, versions[-1])
+        assert (staging / "only-local").is_file()
+        staging.rename(package.with_name(package.name + "-source-only-staging"))
+        requested = time.monotonic_ns()
+        server.terminate()
+        server.wait(timeout=10)
+        cut = TimeBracket(requested, time.monotonic_ns())
+        verify_source_offline(source)
+
+    events = tuple((batch.predecessor, batch.end, batch.events[0].operation, batch.events[0].version,
+                    batch.events[0].page_digest, batch.events_digest) for batch in batches)
+    clocks = tuple((item.sequence, item.version, item.clock.start_ns, item.clock.end_ns)
+                   for item in (*observed, deletion))
+    metadata = tuples.pack((socket.gethostname(), backup.relative_to(package).as_posix(), checkpoint,
+                            keyspace_digest(initial), events, tuple(pages.items()), tuple(final.items()),
+                            scope_digest, clocks, (cut.start_ns, cut.end_ns)))
+    persist(package / "replay", metadata)
+    print(json.dumps({"source": socket.gethostname(), "checkpoint": checkpoint, "source_offline_verified": True,
+                      "package_sha256": package_digest(package)}, sort_keys=True), flush=True)
+
+
+def restore_package(release, tools, package, expected, work):
+    _, restore_cli, agent_binary = tools
+    if package_digest(package) != expected:
+        raise ValueError("recovery package does not match the pinned source digest")
+    staged = work / "received"
+    shutil.copytree(package, staged, symlinks=True)
+    if package_digest(staged) != expected:
+        raise ValueError("private recovery copy does not match the pinned source digest")
+    with (staged / "replay").open("rb") as stream:
+        metadata = stream.read((1 << 20) + 1)
+    if len(metadata) > 1 << 20:
+        raise ValueError("recovery metadata exceeds the probe limit")
+    origin, backup, checkpoint, checkpoint_digest, events, pages, final, scope_digest, clocks, cut = tuples.unpack(metadata)
+    if not re.fullmatch(r"backup/backup-[a-zA-Z0-9_.:-]+", backup):
+        raise ValueError("unexpected backup container path")
+    assert not (staged / "source-staging").exists()
+    batches = tuple(Batch(previous, end, (Event(end, operation, name, page),), fingerprint)
+                    for previous, end, operation, name, page, fingerprint in events)
+    observed = [SourceCommit(sequence, version, TimeBracket(start, finish)) for sequence, version, start, finish in clocks]
+    offsite = staged / "offsite-media"
+    with local_cluster(release, with_process=True, storage_engine="ssd") as (db, server):
+        config = isolated_config(server)
+        assert not snapshot(db)[1]
+        started = time.monotonic_ns()
+        with agent(agent_binary, config, work / "target-agent.log"):
+            run_cli(restore_cli, "start", "--dest-cluster-file", str(config), "-r", (staged / backup).as_uri(),
+                    "-v", str(checkpoint), "--user-data", "-w")
+        _, restored = snapshot(db)
+        assert keyspace_digest(restored) == checkpoint_digest
+        restored_ns = time.monotonic_ns()
+        target = Probe(db, RUN)
+        gap, complete = replay(target, dict(final), checkpoint, batches, dict(pages), offsite)
+        quarantine = target.transaction()
+        quarantine[target.key("recovery-source-status")] = SOURCE_LOST
+        quarantine[target.key("unresolved-source-suffix")] = tuples.pack((RUN, checkpoint, END, LOST_TAIL))
+        commit(quarantine)
+        unavailable = work / "offline.bundle"
+        (offsite / MEDIA_NAMES[b"offline/2"]).rename(unavailable)
+        verify_lost_tail(target, checkpoint, offsite, staged / "independent-scope", scope_digest, observed[-1].version)
+        assert unavailable.read_bytes() == OFFLINE_BYTES
+        end_ns = time.monotonic_ns()
+    print_time_rpo(observed, TimeBracket(*cut), gap, complete)
+    print(json.dumps({"source": origin, "target": socket.gethostname(), "checkpoint": checkpoint,
+                      "restored_keys": len(restored), "checkpoint_sha256": checkpoint_digest,
+                      "logical_watermark": complete.logical, "byte_watermark": complete.readable_bytes,
+                      "pre_replay_restore_ms": (restored_ns - started) / 1e6,
+                      "target_reconciliation_ms": (end_ns - restored_ns) / 1e6,
+                      "package_sha256": expected, "write_unlock": False}, sort_keys=True), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("export", "restore"))
+    parser.add_argument("release", type=Path)
+    parser.add_argument("client_root", type=Path)
+    parser.add_argument("package", type=Path)
+    parser.add_argument("--expected-sha256")
+    args = parser.parse_args()
+    if not __debug__ or (args.mode == "restore" and not re.fullmatch(r"[0-9a-f]{64}", args.expected_sha256 or "")):
+        parser.error("restore requires assertions and the source's independently pinned package SHA-256")
+    release, package = args.release.resolve(), args.package.absolute()
+    tools = backup_tools(release, args.client_root.resolve())
+    fdb.api_version(740)
+    if args.mode == "export":
+        export_package(release, tools, package)
+    else:
+        with tempfile.TemporaryDirectory(prefix="cryovault-backup-transfer-") as temporary:
+            restore_package(release, tools, package, args.expected_sha256, Path(temporary))
+
+
+if __name__ == "__main__":
+    main()

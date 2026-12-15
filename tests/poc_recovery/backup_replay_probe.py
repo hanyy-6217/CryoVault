@@ -275,7 +275,7 @@ def replay_prefix(target, watermark, events, batches, pages):
         assert prepare_apply(target, event, predecessor[event.sequence], pages) is None
 
 
-def replay(target, source, checkpoint, batches, pages, offsite):
+def replay(target, source_final, checkpoint, batches, pages, offsite):
     begin_recovery(target, checkpoint)
     # A restored historical LIVE row is not known to be safe while the
     # authoritative end is ahead of the confirmed and applied cursors.
@@ -340,7 +340,8 @@ def replay(target, source, checkpoint, batches, pages, offsite):
     assert target.db[target.key("location", "survivor")] == b"cold/7"
     for name in ("old", "survivor", "staging-only", "unaffected", "offline"):
         for category in ("version", "location"):
-            assert target.db[target.key(category, name)] == source.db[source.key(category, name)]
+            key = target.key(category, name)
+            assert target.db[key] == source_final.get(key)
     receipts = tuples.range(target.prefix + ("applied",))
     actual = [row.value for row in target.db.get_range(receipts.start, receipts.stop)]
     assert actual == [replay_identity(batch.events[0], batch.predecessor) for batch in batches]
@@ -474,10 +475,7 @@ def verify_visibility_receipts(target, media, boundary_name):
           flush=True)
 
 
-def verify_lost_tail(source, target, checkpoint, media, evidence, evidence_digest, delete_version):
-    loss = tuples.pack((RUN, checkpoint, END, LOST_TAIL))
-    assert target.db[target.key("unresolved-source-suffix")] == loss
-    assert public_recovery_view(target, media) == ({}, set())
+def verify_source_offline(source):
     unavailable = source.transaction()
     unavailable.options.set_timeout(700)
     try:
@@ -486,6 +484,12 @@ def verify_lost_tail(source, target, checkpoint, media, evidence, evidence_diges
         assert error.code == 1031, error
     else:
         raise AssertionError("isolated source should be unavailable")
+
+
+def verify_lost_tail(target, checkpoint, media, evidence, evidence_digest, delete_version):
+    loss = tuples.pack((RUN, checkpoint, END, LOST_TAIL))
+    assert target.db[target.key("unresolved-source-suffix")] == loss
+    assert public_recovery_view(target, media) == ({}, set())
     baseline = tuple(target.db[target.key(key)] for key in ("cursor", "confirmed", "mode"))
     assert baseline == (tuples.pack((END,)), tuples.pack((END,)), READONLY)
     for key in ("confirmed-event", "applied"):
@@ -555,12 +559,54 @@ def verify_lost_tail(source, target, checkpoint, media, evidence, evidence_diges
     commit(tr)
     assert prepare_unlock(target) is None
     assert public_recovery_view(target, media) == ({"unaffected": UNAFFECTED_BYTES}, {"offline"})
-    print(f"AT-045 native restore: scope unknown after source loss, source 1031, "
+    print(f"AT-045 native restore: scope unknown after source loss, "
           f"offsite confirmed/applied={END}, acknowledged delete={LOST_TAIL} "
           f"(source FDB commit version {delete_version}) absent; "
           "valid old bytes denied globally, then only reconciled unaffected bytes exposed; "
           "unpinned, changed, duplicate or stale scope denied; absent watermarks or missing loss markers denied; "
           "valid reappearing offline bytes denied and write unlock remained blocked", flush=True)
+
+
+def prepare_source(source, work):
+    tr = source.transaction()
+    for key, value in INITIAL.items():
+        tr[source.key(*key)] = value
+    commit(tr)
+    root, offsite, staging = (work / name for name in ("backup", "offsite-media", "source-staging"))
+    for directory in (root, offsite, staging):
+        directory.mkdir()
+    for location, data in ((b"old/retire-1", OLD_BYTES), (b"old/1", SURVIVOR_BYTES),
+                           (b"safe/1", UNAFFECTED_BYTES), (b"offline/2", OFFLINE_BYTES)):
+        persist(offsite / MEDIA_NAMES[location], data)
+    return root, offsite, staging
+
+
+def capture_source_backup(source, backup_cli, source_config, root):
+    start_version, initial = snapshot(source.db)
+    run_cli(backup_cli, "start", "-C", str(source_config), "-d", root.as_uri(), "-w")
+    entries = [path for path in root.iterdir() if path.is_dir() and not path.is_symlink()]
+    backup, = entries
+    checkpoint = checkpoint_version(backup_cli, backup.as_uri(), source_config)
+    assert checkpoint >= start_version and snapshot(source.db)[1] == initial
+    return backup, checkpoint, initial
+
+
+def capture_post_backup_events(source, checkpoint, offsite, staging):
+    observed = [
+        record_event(source, CHECKPOINT, 11, "retire", "old", b"confirmed-delete"),
+        record_event(source, 11, 13, "archive", "old", b"stale-post-backup-location"),
+    ]
+    persist(offsite / MEDIA_NAMES[b"cold/7"], SURVIVOR_BYTES)
+    observed.append(record_event(
+        source, 13, 16, "migrate", "survivor", tuples.pack((b"old/1", b"cold/7"))))
+    persist(staging / "only-local", STAGING_BYTES)
+    observed.append(record_event(source, 16, END, "accept", "staging-only", b"local-staging"))
+    versions, batches, pages = export_post_checkpoint(source, checkpoint)
+    assert len(batches) == len(pages) == 4
+    assert list(zip(versions, (batch.end for batch in batches))) == [
+        (event.version, event.sequence) for event in observed
+    ]
+    return versions, batches, pages, observed
 
 
 def exercise(release, tools, work):
@@ -572,43 +618,11 @@ def exercise(release, tools, work):
         assert source_config != target_config and source_config.read_bytes() != target_config.read_bytes()
         assert not snapshot(source_db)[1] and not snapshot(target_db)[1]
         source, target = Probe(source_db, RUN), Probe(target_db, RUN)
-        tr = source.transaction()
-        for key, value in INITIAL.items():
-            tr[source.key(*key)] = value
-        commit(tr)
-        start_version, initial = snapshot(source_db)
-
-        root = work / "backup"
-        root.mkdir()
-        offsite, staging = work / "offsite-media", work / "source-staging"
-        offsite.mkdir()
-        staging.mkdir()
-        persist(offsite / MEDIA_NAMES[b"old/retire-1"], OLD_BYTES)
-        persist(offsite / MEDIA_NAMES[b"old/1"], SURVIVOR_BYTES)
-        persist(offsite / MEDIA_NAMES[b"safe/1"], UNAFFECTED_BYTES)
-        persist(offsite / MEDIA_NAMES[b"offline/2"], OFFLINE_BYTES)
+        root, offsite, staging = prepare_source(source, work)
         with (agent(agent_binary, source_config, work / "source-agent.log"),
               agent(agent_binary, target_config, work / "target-agent.log")):
-            run_cli(backup_cli, "start", "-C", str(source_config), "-d", root.as_uri(), "-w")
-            entries = [path for path in root.iterdir() if path.is_dir() and not path.is_symlink()]
-            backup, = entries
-            checkpoint = checkpoint_version(backup_cli, backup.as_uri(), source_config)
-            assert checkpoint >= start_version and snapshot(source_db)[1] == initial
-
-            observed = [
-                record_event(source, CHECKPOINT, 11, "retire", "old", b"confirmed-delete"),
-                record_event(source, 11, 13, "archive", "old", b"stale-post-backup-location"),
-            ]
-            persist(offsite / MEDIA_NAMES[b"cold/7"], SURVIVOR_BYTES)
-            observed.append(record_event(
-                source, 13, 16, "migrate", "survivor", tuples.pack((b"old/1", b"cold/7"))))
-            persist(staging / "only-local", STAGING_BYTES)
-            observed.append(record_event(source, 16, END, "accept", "staging-only", b"local-staging"))
-            versions, batches, pages = export_post_checkpoint(source, checkpoint)
-            assert len(batches) == len(pages) == 4
-            assert list(zip(versions, (batch.end for batch in batches))) == [
-                (event.version, event.sequence) for event in observed
-            ]
+            backup, checkpoint, initial = capture_source_backup(source, backup_cli, source_config, root)
+            versions, batches, pages, observed = capture_post_backup_events(source, checkpoint, offsite, staging)
             _, source_final = snapshot(source_db)
 
             run_cli(restore_cli, "start", "--dest-cluster-file", str(target_config),
@@ -618,7 +632,7 @@ def exercise(release, tools, work):
             print(f"FDB {VERSION}: native restored {len(restored)} user keys at {checkpoint}; "
                   f"post-backup event commit versions={versions}; checkpoint SHA-256 {keyspace_digest(restored)}",
                   flush=True)
-            gap_points, complete_points = replay(target, source, checkpoint, batches, pages, offsite)
+            gap_points, complete_points = replay(target, source_final, checkpoint, batches, pages, offsite)
             assert (staging / "only-local").read_bytes() == STAGING_BYTES
             assert snapshot(source_db)[1] == source_final
             route = target_db[target.key("location", "survivor")]
@@ -640,10 +654,11 @@ def exercise(release, tools, work):
         source_server.terminate()
         source_server.wait(timeout=10)
         cut = TimeBracket(stop_requested, time.monotonic_ns())
+        verify_source_offline(source)
         print_time_rpo(observed, cut, gap_points, complete_points)
         unavailable_media = work / "offline.bundle"
         (offsite / MEDIA_NAMES[b"offline/2"]).rename(unavailable_media)
-        verify_lost_tail(source, target, checkpoint, offsite, evidence, evidence_digest, deletion.version)
+        verify_lost_tail(target, checkpoint, offsite, evidence, evidence_digest, deletion.version)
         assert unavailable_media.read_bytes() == OFFLINE_BYTES
 
 
