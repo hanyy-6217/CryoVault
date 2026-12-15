@@ -15,6 +15,7 @@ from pathlib import Path
 import platform
 import re
 import secrets
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -34,7 +35,8 @@ SIZES = (4096, 64 * 1024, 1024 * 1024)
 DEFAULT_CAP = 256 * 1024 * 1024
 FAULT_SIGNALS = ["failed_media_sync", "corrupt_media_manifest", "corrupt_media_payload"]
 LATENCY_OPERATIONS = ["PUT", "HEAD", "GET", "RANGE", "ARCHIVE", "RESTORE_REQUEST", "GET_RESTORED"]
-FINISHED_SESSIONS = {"cycle_limit", "duration_complete", "artifact_cap", "interrupted", "failed", "owner_lost"}
+FINISHED_SESSIONS = {"cycle_limit", "duration_complete", "artifact_cap", "filesystem_reserve",
+                     "interrupted", "failed", "owner_lost"}
 
 
 def utc():
@@ -446,12 +448,16 @@ def run(args):
         status = "cycle_limit"
         last_error = None
         last_attempt = None
+        window = {"requested_seconds": args.run_seconds, "pause_seconds": args.pause,
+                  "max_retained_bytes": args.max_bytes, "min_free_bytes": args.min_free_bytes,
+                  "elapsed_seconds": None, "lowest_observed_free_bytes": None}
         write_json(session, {"started_utc": started, "status": "running", "first_cycle": count,
-                             "source_commit": commit_id})
+                             "source_commit": commit_id, "run_window": window})
         try:
             with fdb_probe.local_cluster(args.release, with_process=True,
                                          wrap_command=parent_exec.parent_bound_command) as (db, server):
-                deadline = time.monotonic() + args.run_seconds if args.run_seconds else None
+                ready = time.monotonic()
+                deadline = ready + args.run_seconds if args.run_seconds else None
                 while args.cycles is None or count < args.cycles:
                     if deadline is not None and time.monotonic() >= deadline:
                         status = "duration_complete"
@@ -461,6 +467,12 @@ def run(args):
                     cycle_budget = sum(2 * per_lane_size(count, n) for n in range(args.workers)) + 64 * 1024
                     if usage["bytes"] + cycle_budget > args.max_bytes:
                         status = "artifact_cap"
+                        break
+                    free = min(shutil.disk_usage(root).free, shutil.disk_usage(tempfile.gettempdir()).free)
+                    previous_free = window["lowest_observed_free_bytes"]
+                    window["lowest_observed_free_bytes"] = free if previous_free is None else min(free, previous_free)
+                    if free < args.min_free_bytes + cycle_budget:
+                        status = "filesystem_reserve"
                         break
                     attempt = Path(tempfile.mkdtemp(prefix=f"cycle-{count:08d}-", dir=root / "attempts"))
                     last_attempt = str(attempt.relative_to(root))
@@ -474,6 +486,7 @@ def run(args):
                           f"faults={len(report['fault_signals'])}", flush=True)
                     if args.pause:
                         time.sleep(min(args.pause, max(0, deadline - time.monotonic())) if deadline else args.pause)
+                window["elapsed_seconds"] = time.monotonic() - ready
         except BaseException as error:
             status = "interrupted" if isinstance(error, KeyboardInterrupt) else "failed"
             last_error = f"{type(error).__name__}: {error}"
@@ -483,7 +496,7 @@ def run(args):
                 "started_utc": started, "ended_utc": utc(), "first_cycle": start_cycle, "completed_cycles": count,
                 "status": status, "error": last_error, "last_attempt": last_attempt, "source_commit": commit_id,
                 "platform": platform.platform(), "fdb_topology": "single process, memory engine, loopback",
-                "artifact_usage": artifact_usage(root / "attempts"),
+                "artifact_usage": artifact_usage(root / "attempts"), "run_window": window,
             })
         print(f"status={status} completed={count} report={root}", flush=True)
         return status
@@ -500,10 +513,11 @@ def main():
     parser.add_argument("--seed", type=int, default=20261212)
     parser.add_argument("--fault-every", type=int, default=2)
     parser.add_argument("--max-bytes", type=int, default=DEFAULT_CAP, help="cap retained synthetic artifacts")
+    parser.add_argument("--min-free-bytes", type=int, default=0, help="keep this filesystem space available")
     parser.add_argument("--pause", type=float, default=0, help="seconds to pause between cycles")
     args = parser.parse_args()
     if (not __debug__ or not 1 <= args.workers <= 8 or args.fault_every < 1 or
-            not math.isfinite(args.pause) or args.pause < 0 or args.max_bytes < 1):
+            not math.isfinite(args.pause) or args.pause < 0 or args.max_bytes < 1 or args.min_free_bytes < 0):
         parser.error("enable assertions and use valid bounded workload settings")
     if (args.cycles is not None and args.cycles < 1) or (args.run_seconds is not None and args.run_seconds < 1):
         parser.error("cycle and elapsed time limits must be positive")
@@ -511,7 +525,7 @@ def main():
         args.cycles = 3
     os.environ["no_proxy"] = "127.0.0.1"
     fdb.api_version(740)
-    if run(args) == "artifact_cap":
+    if run(args) in {"artifact_cap", "filesystem_reserve"}:
         raise SystemExit(2)
 
 

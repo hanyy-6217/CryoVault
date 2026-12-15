@@ -40,6 +40,15 @@ def summarize_session(root, rows, start, end, name, session, args):
               "verified_objects": 0, "verified_payload_bytes": 0, "fault_signals": 0,
               "archive_events": 0, "duplicate_archive_denials": 0, "cold_read_denials": 0,
               "resources": {}, "resource_windows": windows, "latency_ms": {}}
+    if "run_window" in session:
+        window = session["run_window"]
+        elapsed, requested = window["elapsed_seconds"], window["requested_seconds"]
+        if ((requested is not None and (not number(requested, integer=True) or requested == 0))
+                or (elapsed is not None and not number(elapsed))
+                or (session["status"] == "duration_complete" and
+                    (requested is None or elapsed is None or elapsed < requested))):
+            raise ValueError(f"invalid run window in session {name}")
+        result["run_window"] = window
     samples = {operation: [] for operation in LATENCY_OPERATIONS}
     for index in range(start, end):
         path = rows[index]

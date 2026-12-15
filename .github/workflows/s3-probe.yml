@@ -173,7 +173,24 @@ jobs:
           report="$RUNNER_TEMP/cryovault-endurance"
           python -u -m tests.poc_endurance.runner "$dir" "$report" --workers 3 --cycles 1
           python -u -m tests.poc_endurance.runner "$dir" "$report" --resume --workers 3 --cycles 2
+          set +e
+          python -u -m tests.poc_endurance.runner "$dir" "$report" --resume --workers 3 --cycles 3 \
+            --min-free-bytes 1000000000000000
+          reserve_status=$?
+          set -e
+          test "$reserve_status" -eq 2
           python -m tests.poc_endurance.summarize "$report" > "$RUNNER_TEMP/endurance-summary.json"
+          python - "$RUNNER_TEMP/endurance-summary.json" <<'PYRESERVE'
+          import json
+          import sys
+
+          with open(sys.argv[1]) as report:
+              summary = json.load(report)
+          assert summary["verified_cycles"] == 2
+          reserve, = (session for session in summary["sessions"] if session["status"] == "filesystem_reserve")
+          assert reserve["completed_cycles"] == 0
+          assert reserve["run_window"]["lowest_observed_free_bytes"] < reserve["run_window"]["min_free_bytes"]
+          PYRESERVE
           python -u -m tests.poc_endurance.crash_probe "$dir"
           python - "$report" <<'PYTEST'
           import json
