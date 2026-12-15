@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import ExitStack
-from hashlib import shake_256
+from hashlib import sha256, shake_256
 from pathlib import Path
 import subprocess
 import tempfile
@@ -19,6 +19,7 @@ from tests.poc3.fdb_zone_probe import MINIMA
 CLASSES = ("stateless", "log", "log", "commit_proxy", "grv_proxy", "resolution")
 SIZE = 8192
 BATCH = 48
+STEADY_SAMPLES = 3
 
 
 def sample_key(index):
@@ -38,7 +39,9 @@ def seed(db, rows):
         tr.commit().wait()
 
 
-def verify_seed(db, rows):
+def verify_seed(db, rows, stores=None):
+    placement = sha256()
+    expected_addresses = None if stores is None else sorted(address.encode() for address in stores)
     for first in range(0, rows, BATCH):
         tr = db.create_transaction()
         tr.options.set_timeout(5000)
@@ -46,38 +49,66 @@ def verify_seed(db, rows):
         expected = [(sample_key(index), sample_bytes(index)) for index in range(first, stop)]
         observed = [(row.key, row.value) for row in tr.get_range(sample_key(first), sample_key(stop))]
         assert observed == expected, f"seed range mismatch at {first}"
+        if expected_addresses is not None:
+            locations = [(key, fdb.locality.get_addresses_for_key(tr, key)) for key, _ in expected]
+            for key, future in locations:
+                addresses = sorted(future.wait())
+                if addresses != expected_addresses:
+                    raise AssertionError(f"seed placement mismatch for {key!r}: {addresses!r}")
+                placement.update(b":".join((key, *addresses)) + b"\n")
+    return placement.hexdigest() if stores is not None else None
 
 
 def storage_report(cluster):
     result = {}
     for process in cluster.get("processes", {}).values():
         for role in process.get("roles", ()):
-            if role.get("role") == "storage":
+            if role.get("role") == "storage" and not role.get("tss"):
                 result[process["address"]] = role.get("stored_bytes", 0)
     return result
 
 
-def wait_distribution(release, cluster_file, expected, smallest, wait, removed=None):
+def moving_bytes(cluster):
+    moving = cluster.get("data", {}).get("moving_data", {})
+    values = (moving.get("in_flight_bytes"), moving.get("in_queue_bytes"))
+    return values if all(type(value) is int and value >= 0 for value in values) else None
+
+
+def settled_distribution(cluster, observed, expected, smallest):
+    state = data_state(cluster)
+    return (cluster.get("database_available") is True and state.get("healthy") is True
+            and type(state.get("min_replicas_remaining")) is int and state["min_replicas_remaining"] >= 3
+            and moving_bytes(cluster) == (0, 0) and observed.keys() == set(expected)
+            and all(type(value) is int and value >= smallest for value in observed.values()))
+
+
+def wait_distribution(release, cluster_file, expected, smallest, wait):
     until = time.monotonic() + wait
     previous = {}
     moving_peak = 0
+    consecutive = 0
     while time.monotonic() < until:
         cluster = status(release, cluster_file)
         observed = storage_report(cluster)
         if observed:
             previous = observed
-        moving = cluster.get("data", {}).get("moving_data", {})
-        moving_peak = max(moving_peak, moving.get("in_flight_bytes", 0), moving.get("in_queue_bytes", 0))
-        # In this fixture only the three named processes have the storage
-        # class. Require all three actual placements, not merely recruitment.
-        state = data_state(cluster)
-        if (cluster.get("database_available") is not False and state.get("healthy") is True
-                and state.get("min_replicas_remaining", 0) >= 3
-                and (removed is None or observed.get(removed, 0) == 0)
-                and all(observed.get(address, 0) >= smallest for address in expected)):
+        moving = moving_bytes(cluster)
+        if moving is not None:
+            moving_peak = max(moving_peak, sum(moving))
+        # Losing telemetry also breaks the proof of continuous placement.
+        consecutive = consecutive + 1 if settled_distribution(cluster, observed, expected, smallest) else 0
+        if consecutive >= STEADY_SAMPLES:
             return time.monotonic(), observed, moving_peak
-        time.sleep(0.25)
+        time.sleep(0.4)
     raise TimeoutError(f"storage placement did not converge: expected={expected}, observed={previous}")
+
+
+def availability_during_rebuild(acks, started, stopped, finished):
+    confirmed = sorted(ack.acknowledged for ack in acks
+                       if ack.started >= stopped and ack.acknowledged <= finished)
+    points = [started, *confirmed, finished]
+    return {"first_delay": confirmed[0] - started if confirmed else None, "post_fault_confirmed": len(confirmed),
+            "longest_gap": max(end - start for start, end in zip(points, points[1:]))}
 
 
 def exclude_failed(release, cluster_file, address):
@@ -129,31 +160,39 @@ def exercise(release, rows):
         # readback checks every byte, and cluster health requires three live
         # replicas before any placement is reported as rebuilt.
         floor = payload_bytes * 9 // 10
-        _, before, _ = wait_distribution(release, cluster_file, [s.address for s in stores[:3]], floor, 60)
+        baseline_stores = [s.address for s in stores[:3]]
+        _, before, _ = wait_distribution(release, cluster_file, baseline_stores, floor, 60)
+        baseline_placement_digest = verify_seed(db, rows, baseline_stores)
         print(f"baseline_rows={rows} payload_bytes={payload_bytes} placed_storage_bytes={before}", flush=True)
         target, newcomer = stores[0], stores[3]
         with Workload(db) as traffic:
             assert traffic.wait_for(lambda acks: len(acks) >= 20, 15)
-            target.inject_failure()
             fault = time.monotonic()
+            target.inject_failure()
+            stopped = time.monotonic()
             # Only the process just lost from this disposable triple cluster
             # is marked failed. Do not bypass the server's exclusion checks.
             start(newcomer)
             excluded = exclude_failed(release, cluster_file, target.address)
-            rebuilt, after, moving = wait_distribution(
-                release, cluster_file, [s.address for s in stores[1:]], floor, 105, target.address,
-            )
+            replacement_stores = [s.address for s in stores[1:]]
+            rebuilt, after, moving = wait_distribution(release, cluster_file, replacement_stores, floor, 120)
+            replacement_placement_digest = verify_seed(db, rows, replacement_stores)
+            completed = time.monotonic()
         acks, failures = traffic.snapshot()
-        first = min((ack.acknowledged for ack in acks if ack.started >= fault), default=None)
-        delay = first - fault if first is not None else None
-        verify_seed(db, rows)
+        availability = availability_during_rebuild(acks, fault, stopped, completed)
         verify_acks(db, acks)
-        print(f"new_request_first_ack_s={seconds(delay)} exclusion_accepted_s={excluded - fault:.3f} "
-              f"placement_rebuilt_s={rebuilt - fault:.3f} "
-              f"new_storage_bytes={after[newcomer.address]} moving_bytes_sample_max={moving} "
+        print(f"new_request_first_ack_s={seconds(availability['first_delay'])} "
+              f"longest_confirmation_gap_s={seconds(availability['longest_gap'])} "
+              f"post_fault_confirmed={availability['post_fault_confirmed']} exclusion_accepted_s={excluded - fault:.3f} "
+              f"placement_rebuilt_s={rebuilt - fault:.3f} placement_verified_s={completed - fault:.3f} "
+              f"steady_samples={STEADY_SAMPLES} new_storage_bytes={after[newcomer.address]} "
+              f"moving_bytes_sample_max={moving} removed_address={target.address} "
+              f"seed_baseline_addresses={sorted(baseline_stores)} seed_final_addresses={sorted(replacement_stores)} "
+              f"baseline_placement_sha256={baseline_placement_digest} "
+              f"replacement_placement_sha256={replacement_placement_digest} "
               f"terminal_failures={[exc_path(error) for _, error in failures]} "
               "all_seed_rows_verified=yes", flush=True)
-        return delay is not None and delay <= 5 and not failures
+        return (availability["first_delay"] is not None and availability["longest_gap"] <= 5 and not failures)
 
 
 def main():
