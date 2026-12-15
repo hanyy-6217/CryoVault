@@ -547,22 +547,25 @@ class Flow:
         key = self.key("restore", obj["id"])
         pending_key = self.key("restore_pending", obj["id"])
         for attempt in range(RESTORE_COMMIT_RECHECKS):
-            tr = self.transaction()
-            # A completed or replaced slot ends this worker's write authority.
-            if tr[key].value != intent:
-                return
-            if (tr[self.key("archive", obj["id"])].value != encoded(archive) or
-                    tr[self.key("bnd", archive["attempt"])].value != b"COMMITTED"):
-                return
-            if attempt == RESTORE_COMMIT_RECHECKS - 1:
-                raise fdb.FDBError(1021)
-            tr[key] = result
-            if tr[pending_key].value == intent:
-                del tr[pending_key]
+            final_check = attempt == RESTORE_COMMIT_RECHECKS - 1
             try:
+                tr = self.transaction()
+                # A completed or replaced slot ends this worker's write authority.
+                if tr[key].value != intent:
+                    return
+                if (tr[self.key("archive", obj["id"])].value != encoded(archive) or
+                        tr[self.key("bnd", archive["attempt"])].value != b"COMMITTED"):
+                    return
+                if final_check:
+                    raise fdb.FDBError(1021)
+                tr[key] = result
+                if tr[pending_key].value == intent:
+                    del tr[pending_key]
                 self.commit_restore_result(tr)
             except fdb.FDBError as error:
-                if error.code not in (1020, 1021, 1031):
+                # Authority reads can expire too. Use a fresh transaction to
+                # recheck the same task and location without repeating media I/O.
+                if final_check or error.code not in (1007, 1009, 1020, 1021, 1031):
                     raise
             else:
                 return

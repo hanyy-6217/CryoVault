@@ -13,7 +13,7 @@ from tests.poc_s3.acceptance import sdk
 from tests.poc_s3.at007_corpus import Corpus, DEFAULT_SEED
 from tests.poc_s3.at007_multipart_smoke import archive_corpus, exercise as full_cycle, retire_fixture_sources, sync_media, verify_receipts
 from tests.poc_s3.multipart import MIN_PART, Multipart, MultipartHandler
-from tests.poc_s3.s3_flow import gateway
+from tests.poc_s3.s3_flow import BUCKET, gateway
 
 
 def staged_multipart(flow, key):
@@ -133,6 +133,64 @@ def exercise_recall_receipts(db, root):
           flush=True)
 
 
+class ExpiredReadFlow(Multipart):
+    def __init__(self, db, root):
+        super().__init__(db, root)
+        self.expire_result_read = False
+        self.expired_reads = 0
+        self.media_reads = 0
+
+    def materialize_restore(self, obj, archive, job):
+        self.media_reads += 1
+        return super().materialize_restore(obj, archive, job)
+
+    def publish_restore_result(self, obj, archive, intent, result):
+        self.expire_result_read = True
+        super().publish_restore_result(obj, archive, intent, result)
+
+    def transaction(self):
+        tr = super().transaction()
+        if self.expire_result_read:
+            self.expire_result_read = False
+            # Obtain the real error from the isolated server rather than
+            # replacing the result publication logic or commit.
+            tr.set_read_version(1)
+            try:
+                tr[self.key("expired-read-probe")].wait()
+            except fdb.FDBError as error:
+                assert error.code == 1007
+                self.expired_reads += 1
+                raise
+            raise AssertionError("the server accepted a detached read version")
+        return tr
+
+
+def exercise_expired_result_read(db, root):
+    root.mkdir()
+    media = root / "media"
+    media.mkdir()
+    flow = ExpiredReadFlow(db, root)
+    flow.restore_volume = media
+    data = b"restore result publishes with a fresh read version"
+    credentials = ("isolated-at007-stale-read", "synthetic-fixture-only")
+    request = {"Bucket": BUCKET, "Key": "native-expired-result"}
+    with gateway(flow, credentials, MultipartHandler) as endpoint, closing(sdk(endpoint, credentials)) as client:
+        client.put_object(**request, Body=data)
+        flow.archive(request["Key"], media, lambda: sync_media(media))
+        obj, _, _ = flow.state(request["Key"])
+        (root / "staging" / obj["id"]).unlink()
+        flow.restore_gate.set()
+        assert client.restore_object(**request, RestoreRequest={"Days": 1})["ResponseMetadata"]["HTTPStatusCode"] == 202
+        flow.restore_thread.join(15)
+        assert not flow.restore_thread.is_alive()
+        assert flow.expired_reads == 1 and flow.media_reads == 1
+        assert flow.state(request["Key"])[2]["state"] == "READY"
+        assert flow.database[flow.key("restore_pending", obj["id"])] is None
+        with closing(client.get_object(**request)["Body"]) as body:
+            assert body.read() == data
+    print("AT-007 restore publication recovered from real FDB 1007 using one verified media read", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
@@ -145,6 +203,7 @@ def main():
         exercise_receipt_failure(db, Path(work) / 'receipt-failure')
     with tempfile.TemporaryDirectory(prefix="cv-at007-receipt-test-") as work, local_cluster(args.release.resolve()) as db:
         exercise_recall_receipts(db, Path(work) / "recall-evidence")
+        exercise_expired_result_read(db, Path(work) / "expired-read")
 
 
 if __name__ == "__main__":
