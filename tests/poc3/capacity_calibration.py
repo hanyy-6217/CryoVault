@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from shutil import disk_usage
 from stat import S_ISREG
+import sys
 import time
 
 import fdb
@@ -23,6 +24,7 @@ from tests.poc4.fdb_probe import commit, local_cluster
 
 WINDOW_SAMPLES = 3
 PHYSICAL_INTERVAL = 0.25
+PROGRESS_INTERVAL = 30
 VERIFY_PAGE_SIZE = 1000
 CHURN_FAMILIES = frozenset(("event", "idempotency", "q_arc", "q_rep"))
 STORAGE_FILES = ("storage_db", "storage_wal")
@@ -127,6 +129,7 @@ def write_phase(db, data_dir, start, stop, versions, chunks, phase, args):
     phase_start = time.monotonic()
     deadline = phase_start + args.write_seconds
     next_sample = phase_start
+    next_progress = phase_start + PROGRESS_INTERVAL
     last_commit = 0
     for first in range(start, stop, args.batch_objects):
         if time.monotonic() >= deadline:
@@ -160,6 +163,10 @@ def write_phase(db, data_dir, start, stop, versions, chunks, phase, args):
             peak = {name: max(old, allocation[name]) for name, old in peak.items()}
             peak_total = max(peak_total, sum(allocation.values()))
             next_sample = now + PHYSICAL_INTERVAL
+        if now >= next_progress:
+            print(f"{phase} {versions}x{chunks}: {min(first + args.batch_objects, stop)} of {stop} objects "
+                  f"committed, last FDB version {last_commit}", file=sys.stderr, flush=True)
+            next_progress = now + PROGRESS_INTERVAL
     return {"keys_by_family": dict(keys), "encoded_bytes_by_family": dict(encoded),
             "seconds": time.monotonic() - phase_start, "last_commit_version": last_commit,
             "batch_objects": args.batch_objects, "commits": len(commit_times),
@@ -183,17 +190,19 @@ def verify_spread(db, count, versions, chunks, phase):
 
 def expected_rows(count, versions, chunks, *, trimmed=0, refilled=0):
     schema = (
-        [(family, size, (range(count), range(versions))) for family, size in VERSION_VALUES]
-        + [(family, size, (range(count), range(versions), range(chunks))) for family, size in CHUNK_VALUES]
-        + [(CURRENT_VALUE[0], CURRENT_VALUE[1], (range(count),))]
+        [(family, size, (range(versions),)) for family, size in VERSION_VALUES]
+        + [(family, size, (range(versions), range(chunks))) for family, size in CHUNK_VALUES]
+        + [(CURRENT_VALUE[0], CURRENT_VALUE[1], ())]
     )
     for family, size, indices in sorted(schema):
-        for suffix in product(*indices):
-            if family in CHURN_FAMILIES and suffix[0] < trimmed:
-                continue
-            key = tuples.pack(PREFIX + (family,) + suffix)
-            phase = "retention_refill" if suffix[0] < refilled else "same_size_rewrite"
-            yield key, stored_value(family, key, shake_256(key).digest(size), phase)
+        # product keeps its input pools materialized. Limit that to the
+        # version/Chunk suffix instead of allocating the entire object range.
+        tails = tuple(product(*indices))
+        for object_id in range(trimmed if family in CHURN_FAMILIES else 0, count):
+            phase = "retention_refill" if object_id < refilled else "same_size_rewrite"
+            for tail in tails:
+                key = tuples.pack(PREFIX + (family, object_id) + tail)
+                yield key, stored_value(family, key, shake_256(key).digest(size), phase)
 
 
 def verify_full(db, count, versions, chunks, seconds, *, trimmed=0, refilled=0):
@@ -205,9 +214,15 @@ def verify_full(db, count, versions, chunks, seconds, *, trimmed=0, refilled=0):
     checked = encoded = 0
     digest = sha256()
     start = time.monotonic()
+    next_progress = start + PROGRESS_INTERVAL
     while True:
-        if time.monotonic() - start >= seconds:
+        now = time.monotonic()
+        if now - start >= seconds:
             raise TimeoutError("full metadata readback exceeded its bounded read time")
+        if now >= next_progress:
+            print(f"readback {versions}x{chunks}: {checked} rows and {encoded} encoded bytes verified so far",
+                  file=sys.stderr, flush=True)
+            next_progress = now + PROGRESS_INTERVAL
         tr = db.create_transaction()
         tr.options.set_timeout(4000)
         rows = list(tr.get_range(cursor, bounds.stop, limit=VERIFY_PAGE_SIZE))
@@ -329,7 +344,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
     parser.add_argument("--objects", type=int, nargs="+", default=[1024, 4096],
-                        help="increasing cumulative object counts (up to 1,000,000)")
+                        help="increasing cumulative object counts (up to 10,000,000)")
     parser.add_argument("--profile", type=parse_profile, action="append", help="repeat for multiple version/Chunk profiles")
     parser.add_argument("--report", type=Path, help="exclusive JSON Lines report path")
     parser.add_argument("--sample-seconds", type=float, default=2)
@@ -344,10 +359,10 @@ def main():
     parser.add_argument("--tolerance-bytes", type=int, default=256 * 1024)
     args = parser.parse_args()
     if (not __debug__ or not 2 <= len(args.objects) <= 5 or args.objects != sorted(set(args.objects))
-            or not 1 <= args.objects[0] <= args.objects[-1] <= 1000000
+            or not 1 <= args.objects[0] <= args.objects[-1] <= 10000000
             or not 0.5 <= args.sample_seconds <= 10
             or not 2 * args.sample_seconds < args.settle_seconds <= 120
-            or not 1 <= args.write_seconds <= 3600 or not 1 <= args.verify_seconds <= 3600
+            or not 1 <= args.write_seconds <= 14400 or not 1 <= args.verify_seconds <= 14400
             or not 1 <= args.batch_objects <= 200 or not 1 <= args.min_free_gib <= 100
             or not 0 <= args.tolerance_bytes <= 1048576):
         parser.error("expected assertions and bounded workloads, timing and tolerance")
