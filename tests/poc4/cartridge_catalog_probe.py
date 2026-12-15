@@ -24,10 +24,11 @@ def read_catalog(db):
     return tr[KEY].value
 
 
-def run_allocator(binary, run, label, snapshot, misclassified, next_snapshot=None):
+def run_allocator(binary, run, label, snapshot, misclassified, next_snapshot=None, *, missing_health=False):
     fixture = run / f"{label}.json"
     input_data = json.loads(snapshot) if snapshot is not None else {"Revision": 0, "Catalog": None}
     input_data["Misclassified"] = misclassified
+    input_data["MissingHealth"] = missing_health
     if next_snapshot is not None:
         next_record = json.loads(next_snapshot)
         input_data.update(NextCatalog=next_record["Catalog"], NextRevision=next_record["Revision"])
@@ -52,6 +53,7 @@ def exercise(db, server, run, binary):
     assert first == content
     outcomes = [run_allocator(binary, run, "baseline", first, False)]
     outcomes.append(run_allocator(binary, run, "contradictory_first_inventory", read_catalog(db), True))
+    outcomes.append(run_allocator(binary, run, "missing_first_tapealert", read_catalog(db), False, missing_health=True))
 
     # Only the fdbserver started by this fixture is paused.
     server.send_signal(signal.SIGSTOP)

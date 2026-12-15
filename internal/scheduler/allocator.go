@@ -147,7 +147,8 @@ const (
 // NewWithCartridgeCatalog bootstraps an allocator with the authoritative
 // cartridge types keyed by verified volume identity. A nil catalog means
 // authority is unavailable. Unlisted identities cannot be admitted from
-// inventory alone. The allocator owns a copy of the supplied bindings.
+// inventory alone. Every drive also requires an explicit health observation
+// before it can dispatch. The allocator owns a copy of the supplied bindings.
 func NewWithCartridgeCatalog(policy Policy, revision uint64, catalog map[string]CartridgeType) (*Allocator, error) {
 	a, err := New(policy)
 	if err != nil {
@@ -234,7 +235,7 @@ func (a *Allocator) UpdateInventory(observation InventoryObservation, revision u
 		case Drive:
 			if state.TapeHealth != TapeHealthUnmanaged {
 				a.managedTape[resource] = true
-			} else if a.managedTape[resource] {
+			} else if a.catalogRevision != 0 || a.managedTape[resource] {
 				state.TapeHealth = TapeHealthIsolated
 			}
 		case Volume:

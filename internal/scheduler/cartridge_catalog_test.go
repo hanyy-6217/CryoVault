@@ -68,6 +68,60 @@ func TestCartridgeCatalogActivationRetainsRunningAndUnreconciledClaims(t *testin
 	})
 }
 
+func TestCartridgeCatalogRequiresFirstHealthObservation(t *testing.T) {
+	verifyCatalogStartupHealth(t, 3, map[string]scheduler.CartridgeType{
+		"cleaner": scheduler.CleaningCartridge, "resident": scheduler.DataCartridge,
+	})
+}
+
+func verifyCatalogStartupHealth(t *testing.T, revision uint64, catalog map[string]scheduler.CartridgeType) {
+	t.Helper()
+	a, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, revision, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := cartridgeStartupInventory(false)
+	drive := resource(scheduler.Drive, "d2")
+	current := inventory[drive]
+	missing := current
+	missing.TapeHealth = scheduler.TapeHealthUnmanaged
+	inventory[drive] = missing
+	observe := func(rev uint64) {
+		t.Helper()
+		if !a.UpdateInventory(a.BeginInventoryObservation(), rev, inventory) {
+			t.Fatalf("inventory revision %d was rejected", rev)
+		}
+	}
+	observe(1)
+	work := plan("read-resident", "d2", "resident", "")
+	work.CatalogRevision = revision
+	read := request("resident", scheduler.Recall, base, work)
+	if a.Dispatch(base, []scheduler.Request{read}) != nil {
+		t.Fatal("resident recall dispatched before the first health observation")
+	}
+	clean := plan("clean-other-drive", "d1", "cleaner", "c1")
+	clean.CatalogRevision = revision
+	clean.Cleaning = true
+	claim := a.Dispatch(base, []scheduler.Request{request("maintenance", scheduler.Maintenance, base, clean)})
+	if claim == nil || !a.Complete(claim) {
+		t.Fatal("a missing health sample blocked independently authorized maintenance")
+	}
+	alert := current
+	alert.TapeHealth = scheduler.AssessTapeAlerts([]string{"23h"})
+	inventory[drive] = alert
+	observe(2)
+	read.Plans[0].InventoryRevision = 2
+	if a.Dispatch(base, []scheduler.Request{read}) != nil {
+		t.Fatal("active humidity alert permitted resident recall")
+	}
+	inventory[drive] = current
+	observe(3)
+	read.Plans[0].InventoryRevision = 3
+	if a.Dispatch(base, []scheduler.Request{read}) == nil {
+		t.Fatal("a new healthy sample did not enable independent resident recall")
+	}
+}
+
 func TestCartridgeCatalogActivationRacesOldResidentDispatch(t *testing.T) {
 	catalog := map[string]scheduler.CartridgeType{"resident": scheduler.DataCartridge}
 	a, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, 1, catalog)
@@ -184,8 +238,9 @@ func verifyCatalogActivation(t *testing.T, first, second uint64, original, repla
 
 func cartridgeStartupInventory(misclassified bool) map[scheduler.Resource]scheduler.ResourceState {
 	return map[scheduler.Resource]scheduler.ResourceState{
-		resource(scheduler.Drive, "d1"):   {Available: true, TapeHealth: scheduler.TapeHealthCleanSoon},
-		resource(scheduler.Drive, "d2"):   {Available: true, ResidentVolume: "resident", ResidentSince: base},
+		resource(scheduler.Drive, "d1"): {Available: true, TapeHealth: scheduler.TapeHealthCleanSoon},
+		resource(scheduler.Drive, "d2"): {Available: true, ResidentVolume: "resident", ResidentSince: base,
+			TapeHealth: scheduler.TapeHealthReady},
 		resource(scheduler.Changer, "c1"): {Available: true},
 		resource(scheduler.Volume, "data"): {
 			Available: true, CleaningCartridge: misclassified, CleaningUsesRemaining: 4,
@@ -211,6 +266,7 @@ func TestCartridgeCatalogBootstrapProcess(t *testing.T) {
 		NextCatalog   map[string]scheduler.CartridgeType
 		NextRevision  uint64
 		Misclassified bool
+		MissingHealth bool
 	}
 	var input bootstrap
 	data, err := os.ReadFile(path)
@@ -222,6 +278,10 @@ func TestCartridgeCatalogBootstrapProcess(t *testing.T) {
 	}
 	if input.NextCatalog != nil {
 		verifyCatalogActivation(t, input.Revision, input.NextRevision, input.Catalog, input.NextCatalog)
+		return
+	}
+	if input.MissingHealth {
+		verifyCatalogStartupHealth(t, input.Revision, input.Catalog)
 		return
 	}
 	a, err := scheduler.NewWithCartridgeCatalog(catalogPolicy, input.Revision, input.Catalog)
