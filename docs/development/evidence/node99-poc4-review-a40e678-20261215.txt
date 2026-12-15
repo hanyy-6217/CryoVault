@@ -1,0 +1,187 @@
+CryoVault POC-4 | node99 | isolated loopback FDB 7.4.8, API 740, Python 3.11.13
+Source: a40e6789d2871aee93778bebe7e63d9dd8fe3236
+Ten public probe entry points exited zero. Physical I/O and device receipts were modeled.
+The shell returned 1 when it subsequently invoked the private read_handoff client without its arguments.
+That client is exercised by the passing lifecycle_probe, which supplies the cluster and trial index.
+
+701ad1547ab4cd605074aa009ae544c4afbf35afdcc1b2ad460a8064b87b6b6a  fdb_probe.log
+Database created
+P4-01/09: volumes=1 members_verified=1 bytes=1083 snapshot_before=92594 commit=97814 publish_ms=3.5
+P4-01/09: volumes=1 members_verified=1000 bytes=1083 snapshot_before=240795 commit=245689 publish_ms=2.3
+P4-01/09: volumes=1 members_verified=10000 bytes=1083 snapshot_before=1498373 commit=1503360 publish_ms=2.5
+P4-01/09: volumes=1 members_verified=50000 bytes=1083 snapshot_before=8697593 commit=8703485 publish_ms=2.5
+P4-01/09: volumes=2 members_verified=1 bytes=1343 snapshot_before=9075357 commit=9081681 publish_ms=4.6
+P4-01/09: volumes=2 members_verified=1000 bytes=1343 snapshot_before=9316257 commit=9321379 publish_ms=2.9
+P4-01/09: volumes=2 members_verified=10000 bytes=1343 snapshot_before=10943696 commit=10949371 publish_ms=2.7
+P4-01/09: volumes=2 members_verified=50000 bytes=1343 snapshot_before=18744301 commit=18774431 publish_ms=9.1
+P4-01/09: volumes=16 members_verified=1 bytes=4983 snapshot_before=19138682 commit=19154081 publish_ms=14.1
+P4-01/09: volumes=16 members_verified=1000 bytes=4983 snapshot_before=19353510 commit=19413319 publish_ms=53.0
+P4-01/09: volumes=16 members_verified=10000 bytes=4983 snapshot_before=21057563 commit=21066662 publish_ms=6.8
+P4-01/09: volumes=16 members_verified=50000 bytes=4983 snapshot_before=28925610 commit=28938880 publish_ms=9.8
+P4-03/04/06/07 subset: 20 repetitions per ordering passed
+P4-06: 20 pre-commit interruptions and handoffs preserved the winner; atomic batch progress and foreign directory quarantine passed
+P4-11 subset: 20 repetitions per HELD-to-RUNNING/close ordering passed
+P4-13/14 subset: commit-order events respect the snapshot boundary
+P4-13 source window: native 1007 after 5.74s; fresh page transactions kept the frozen bound, resumed between same-commit events, and refused changed stream/trim gap without cursor advance
+
+c57c4ec40c99c8771398270ed6397d65e15b98bb8711a6f8ad5e9d808d3ecb7b  fault_probe.log
+Database created
+P4-03: stopped isolated FDB during commit and reconciliation; both returned 1031; first recovered read='pending', one winner and event
+P4-03: late original committed after the pinned read and fenced the prepared retry; one event
+P4-03: native FDB 1021 after batch 1: {'committed': 18, 'pending': 6}
+P4-02/04/12: replay, conflicting/missing batch, six invalid manifest fields, late write, eight bad receipt fields, missing volume and stale device fence; B reused A's coordinates
+P4-05: 20 trials per publish order; current version stays new; both historical and current positions resolve; competing slot claims conflict
+P4-09: oversized batch returned FDB 2101, zero partial writes; six 9 KiB keys/90,000-byte values accepted in three batches without publication
+P4 seeded concurrency 0: {'publish': 'committed', 'drain': 'committed', 'takeover': 'conflict'}
+P4 seeded concurrency 1: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 2: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 3: {'takeover': 'conflict', 'drain': 'committed', 'publish': 'committed'}
+P4 seeded concurrency 4: {'drain': 'committed', 'takeover': 'committed', 'publish': 'conflict'}
+P4 seeded concurrency 5: {'publish': 'committed', 'takeover': 'conflict', 'drain': 'committed'}
+P4 seeded concurrency 6: {'takeover': 'conflict', 'publish': 'committed', 'drain': 'committed'}
+P4 seeded concurrency 7: {'drain': 'committed', 'publish': 'committed', 'takeover': 'conflict'}
+P4 seeded concurrency 8: {'drain': 'committed', 'takeover': 'conflict', 'publish': 'committed'}
+P4 seeded concurrency 9: {'publish': 'conflict', 'drain': 'committed', 'takeover': 'committed'}
+
+79426bed31519375e401be1ffb907cd1ebfa63e28729f821e5ed266d78187434  concurrent_publication_probe.log
+Database created
+P4-01 concurrent 16 volumes/50000 members: 1000 prewrite commits, stage samples={'empty': 5, 'partial': 4627, 'midpoint': 14, 'prewritten': 5, 'sealed': 14, 'published': 4}, distinct FDB read versions=998, final bytes=4908, pinned GRV=14968948, commit=15002237, fresh GRV=15002237
+
+a244945bb6b34fc32090b0bf1355ace109401045a9c68f6c104ee01c6b410982  chunk_budget_probe.log
+Database created
+{"changed_keys": ["archive", "bnd", "event"], "chunks": 1000, "commit_version": 218948, "fresh_read_version": 218948, "max_committed_batch_bytes": 68200, "max_committed_batch_keys": 300, "max_oversized_candidate_bytes": 0, "objects": 1000, "pinned_read_version": 213460, "prewrite_commits": 10, "prewrite_ms": {"max": 10.654, "p50": 4.077, "p95": 10.654, "p99": 10.654}, "prewritten_keys": 3000, "profile": "single", "publish_affected_bytes": 993, "publish_ms": 3.926, "split_oversized_batches": 0, "volumes": 1}
+{"changed_keys": ["archive", "bnd", "event"], "chunks": 3997, "commit_version": 541884, "fresh_read_version": 541884, "max_committed_batch_bytes": 70376, "max_committed_batch_keys": 300, "max_oversized_candidate_bytes": 0, "objects": 1000, "pinned_read_version": 530593, "prewrite_commits": 30, "prewrite_ms": {"max": 9.042, "p50": 4.298, "p95": 8.419, "p99": 9.042}, "prewritten_keys": 8994, "profile": "mixed", "publish_affected_bytes": 993, "publish_ms": 7.605, "split_oversized_batches": 0, "volumes": 1}
+{"changed_keys": ["archive", "bnd", "event"], "chunks": 3997, "commit_version": 993297, "fresh_read_version": 993297, "max_committed_batch_bytes": 237272, "max_committed_batch_keys": 300, "max_oversized_candidate_bytes": 774831, "objects": 1000, "pinned_read_version": 988699, "prewrite_commits": 35, "prewrite_ms": {"max": 7.313, "p50": 4.498, "p95": 5.989, "p99": 7.313}, "prewritten_keys": 8994, "profile": "wide", "publish_affected_bytes": 993, "publish_ms": 3.464, "split_oversized_batches": 5, "volumes": 1}
+{"changed_keys": ["archive", "bnd", "event"], "chunks": 1000, "commit_version": 1205109, "fresh_read_version": 1205109, "max_committed_batch_bytes": 68250, "max_committed_batch_keys": 300, "max_oversized_candidate_bytes": 0, "objects": 1000, "pinned_read_version": 1199547, "prewrite_commits": 10, "prewrite_ms": {"max": 17.336, "p50": 4.999, "p95": 17.336, "p99": 17.336}, "prewritten_keys": 3000, "profile": "single", "publish_affected_bytes": 1229, "publish_ms": 4.609, "split_oversized_batches": 0, "volumes": 2}
+{"changed_keys": ["archive", "bnd", "event"], "chunks": 3997, "commit_version": 1592246, "fresh_read_version": 1592246, "max_committed_batch_bytes": 70444, "max_committed_batch_keys": 300, "max_oversized_candidate_bytes": 0, "objects": 1000, "pinned_read_version": 1584158, "prewrite_commits": 30, "prewrite_ms": {"max": 8.807, "p50": 4.802, "p95": 8.571, "p99": 8.807}, "prewritten_keys": 8994, "profile": "mixed", "publish_affected_bytes": 1229, "publish_ms": 6.056, "split_oversized_batches": 0, "volumes": 2}
+{"changed_keys": ["archive", "bnd", "event"], "chunks": 3997, "commit_version": 1959519, "fresh_read_version": 1959519, "max_committed_batch_bytes": 237274, "max_committed_batch_keys": 300, "max_oversized_candidate_bytes": 774896, "objects": 1000, "pinned_read_version": 1950124, "prewrite_commits": 35, "prewrite_ms": {"max": 6.36, "p50": 4.327, "p95": 6.079, "p99": 6.36}, "prewritten_keys": 8994, "profile": "wide", "publish_affected_bytes": 1229, "publish_ms": 6.046, "split_oversized_batches": 5, "volumes": 2}
+{"changed_keys": ["archive", "bnd", "event"], "chunks": 1000, "commit_version": 2155323, "fresh_read_version": 2155323, "max_committed_batch_bytes": 68294, "max_committed_batch_keys": 300, "max_oversized_candidate_bytes": 0, "objects": 1000, "pinned_read_version": 2141404, "prewrite_commits": 10, "prewrite_ms": {"max": 7.655, "p50": 5.185, "p95": 7.655, "p99": 7.655}, "prewritten_keys": 3000, "profile": "single", "publish_affected_bytes": 4533, "publish_ms": 12.768, "split_oversized_batches": 0, "volumes": 16}
+{"changed_keys": ["archive", "bnd", "event"], "chunks": 3997, "commit_version": 2529471, "fresh_read_version": 2529471, "max_committed_batch_bytes": 70502, "max_committed_batch_keys": 300, "max_oversized_candidate_bytes": 0, "objects": 1000, "pinned_read_version": 2516163, "prewrite_commits": 30, "prewrite_ms": {"max": 9.682, "p50": 5.543, "p95": 9.126, "p99": 9.682}, "prewritten_keys": 8994, "profile": "mixed", "publish_affected_bytes": 4533, "publish_ms": 12.062, "split_oversized_batches": 0, "volumes": 16}
+{"changed_keys": ["archive", "bnd", "event"], "chunks": 3997, "commit_version": 2909359, "fresh_read_version": 2909359, "max_committed_batch_bytes": 237276, "max_committed_batch_keys": 300, "max_oversized_candidate_bytes": 774955, "objects": 1000, "pinned_read_version": 2895560, "prewrite_commits": 35, "prewrite_ms": {"max": 6.071, "p50": 4.264, "p95": 5.861, "p99": 6.071}, "prewritten_keys": 8994, "profile": "wide", "publish_affected_bytes": 4533, "publish_ms": 12.841, "split_oversized_batches": 5, "volumes": 16}
+
+c7beb7f40a758371f815dc87763b955f3511a41efec6d3cadc3e7dfb04576e07  signed_overwrite_probe.log
+Database created
+{"case": "old-first", "commit_versions": [507516, 531840, 551808], "pinned_reads": [250266, 250266], "published_order": ["1", "2", "3"], "run": 0}
+{"case": "old-first", "commit_versions": [996600, 1015214, 1031612], "pinned_reads": [666731, 666731], "published_order": ["1", "2", "3"], "run": 1}
+{"case": "old-first", "commit_versions": [1536361, 1550196, 1561913], "pinned_reads": [1150500, 1150500], "published_order": ["1", "2", "3"], "run": 2}
+{"case": "old-first", "commit_versions": [2041901, 2056328, 2068599], "pinned_reads": [1675708, 1675708], "published_order": ["1", "2", "3"], "run": 3}
+{"case": "old-first", "commit_versions": [2463548, 2477387, 2491493], "pinned_reads": [2164509, 2164509], "published_order": ["1", "2", "3"], "run": 4}
+{"case": "old-first", "commit_versions": [3082153, 3100048, 3116164], "pinned_reads": [2604664, 2604664], "published_order": ["1", "2", "3"], "run": 5}
+{"case": "old-first", "commit_versions": [3647299, 3667978, 3683924], "pinned_reads": [3252927, 3252927], "published_order": ["1", "2", "3"], "run": 6}
+{"case": "old-first", "commit_versions": [4162148, 4180187, 4206055], "pinned_reads": [3790441, 3790441], "published_order": ["1", "2", "3"], "run": 7}
+{"case": "old-first", "commit_versions": [4767829, 4784439, 4798115], "pinned_reads": [4337462, 4337462], "published_order": ["1", "2", "3"], "run": 8}
+{"case": "old-first", "commit_versions": [5181817, 5196825, 5210264], "pinned_reads": [4909897, 4909897], "published_order": ["1", "2", "3"], "run": 9}
+{"case": "old-first", "commit_versions": [5848895, 5868784, 5886865], "pinned_reads": [5339775, 5339775], "published_order": ["1", "2", "3"], "run": 10}
+{"case": "old-first", "commit_versions": [6427513, 6440012, 6450274], "pinned_reads": [6015625, 6015625], "published_order": ["1", "2", "3"], "run": 11}
+{"case": "old-first", "commit_versions": [7069441, 7087680, 7105888], "pinned_reads": [6572043, 6572043], "published_order": ["1", "2", "3"], "run": 12}
+{"case": "old-first", "commit_versions": [7573641, 7589226, 7609465], "pinned_reads": [7237986, 7237986], "published_order": ["1", "2", "3"], "run": 13}
+{"case": "old-first", "commit_versions": [8178877, 8195213, 8212542], "pinned_reads": [7729851, 7729851], "published_order": ["1", "2", "3"], "run": 14}
+{"case": "old-first", "commit_versions": [8779676, 8794325, 8809072], "pinned_reads": [8323469, 8323469], "published_order": ["1", "2", "3"], "run": 15}
+{"case": "old-first", "commit_versions": [9319675, 9337865, 9351710], "pinned_reads": [8924685, 8924685], "published_order": ["1", "2", "3"], "run": 16}
+{"case": "old-first", "commit_versions": [9780673, 9797134, 9812580], "pinned_reads": [9473716, 9473716], "published_order": ["1", "2", "3"], "run": 17}
+{"case": "old-first", "commit_versions": [10381025, 10398135, 10414750], "pinned_reads": [10023776, 10023776], "published_order": ["1", "2", "3"], "run": 18}
+{"case": "old-first", "commit_versions": [10981179, 11001816, 11019573], "pinned_reads": [10531548, 10531548], "published_order": ["1", "2", "3"], "run": 19}
+{"case": "new-first", "commit_versions": [11628416, 11646725, 11663223], "pinned_reads": [11145638, 11145638], "published_order": ["3", "2", "1"], "run": 0}
+{"case": "new-first", "commit_versions": [12075538, 12092448, 12109136], "pinned_reads": [11769824, 11769824], "published_order": ["3", "2", "1"], "run": 1}
+{"case": "new-first", "commit_versions": [12708433, 12723910, 12737858], "pinned_reads": [12235233, 12235233], "published_order": ["3", "2", "1"], "run": 2}
+{"case": "new-first", "commit_versions": [13223437, 13235907, 13247720], "pinned_reads": [12827260, 12827260], "published_order": ["3", "2", "1"], "run": 3}
+{"case": "new-first", "commit_versions": [13779742, 13797448, 13813233], "pinned_reads": [13366868, 13366868], "published_order": ["3", "2", "1"], "run": 4}
+{"case": "new-first", "commit_versions": [14213706, 14227122, 14242061], "pinned_reads": [13935136, 13935136], "published_order": ["3", "2", "1"], "run": 5}
+{"case": "new-first", "commit_versions": [14818820, 14837711, 14850624], "pinned_reads": [14338414, 14338414], "published_order": ["3", "2", "1"], "run": 6}
+{"case": "new-first", "commit_versions": [15377303, 15395415, 15411877], "pinned_reads": [14962648, 14962648], "published_order": ["3", "2", "1"], "run": 7}
+{"case": "new-first", "commit_versions": [15962476, 15977715, 15998053], "pinned_reads": [15538600, 15538600], "published_order": ["3", "2", "1"], "run": 8}
+{"case": "new-first", "commit_versions": [16408461, 16421748, 16440009], "pinned_reads": [16114485, 16114485], "published_order": ["3", "2", "1"], "run": 9}
+{"case": "new-first", "commit_versions": [17072781, 17089444, 17105568], "pinned_reads": [16561147, 16561147], "published_order": ["3", "2", "1"], "run": 10}
+{"case": "new-first", "commit_versions": [17594068, 17611622, 17625699], "pinned_reads": [17197797, 17197797], "published_order": ["3", "2", "1"], "run": 11}
+{"case": "new-first", "commit_versions": [18153962, 18167603, 18178872], "pinned_reads": [17737132, 17737132], "published_order": ["3", "2", "1"], "run": 12}
+{"case": "new-first", "commit_versions": [18720274, 18735148, 18748085], "pinned_reads": [18292779, 18292779], "published_order": ["3", "2", "1"], "run": 13}
+{"case": "new-first", "commit_versions": [19166559, 19185503, 19202079], "pinned_reads": [18862665, 18862665], "published_order": ["3", "2", "1"], "run": 14}
+{"case": "new-first", "commit_versions": [19780222, 19793029, 19805577], "pinned_reads": [19310615, 19310615], "published_order": ["3", "2", "1"], "run": 15}
+{"case": "new-first", "commit_versions": [20341476, 20358943, 20378994], "pinned_reads": [20030569, 20030569], "published_order": ["3", "2", "1"], "run": 16}
+{"case": "new-first", "commit_versions": [20959166, 20975339, 20996107], "pinned_reads": [20495619, 20495619], "published_order": ["3", "2", "1"], "run": 17}
+{"case": "new-first", "commit_versions": [21407209, 21424535, 21439998], "pinned_reads": [21104746, 21104746], "published_order": ["3", "2", "1"], "run": 18}
+{"case": "new-first", "commit_versions": [22058720, 22076675, 22095489], "pinned_reads": [21542076, 21542076], "published_order": ["3", "2", "1"], "run": 19}
+
+b74f366b4feafb649411e3a24feebc0c57aa2cc7b1b20d5006e62176a09458c3  paged_gc_probe.log
+Database created
+P4-06 paged: 20 x 125 candidates; 80 reaper commits, max 242 changed keys and 85002 bytes; pre/post-commit handoffs, zero winning/shared key changes; residual directory, pin and I/O blocked finalization
+P4-06: published A and ambiguous winner refused GC; late foreign directory/value caused quarantine and zero deletions
+P4-06 native 1021 reaper page outcomes in 160 attempts: {'committed': 17, 'uncommitted': 9}; receipts reconciled, no false acknowledgment or extra deletions
+
+671eae0e3070bee5fcf5f1794bdde3da781ee102d397596447947aedf76f7d9e  multivolume_gc_probe.log
+Database created
+{"finalization_version": 580419, "max_page_bytes": 97035, "publish_first_version": 119120, "revoke_version": 177660, "run": 0, "winner_version": 225835}
+{"finalization_version": 1103276, "max_page_bytes": 97035, "publish_first_version": 633203, "revoke_version": 686934, "run": 1, "winner_version": 728246}
+{"finalization_version": 1685750, "max_page_bytes": 97035, "publish_first_version": 1156807, "revoke_version": 1214017, "run": 2, "winner_version": 1271185}
+{"finalization_version": 2253819, "max_page_bytes": 97035, "publish_first_version": 1744447, "revoke_version": 1810548, "run": 3, "winner_version": 1870584}
+{"finalization_version": 2804516, "max_page_bytes": 97035, "publish_first_version": 2307855, "revoke_version": 2376074, "run": 4, "winner_version": 2425367}
+{"finalization_version": 3334127, "max_page_bytes": 97035, "publish_first_version": 2861056, "revoke_version": 2913728, "run": 5, "winner_version": 2953772}
+{"finalization_version": 3913263, "max_page_bytes": 97035, "publish_first_version": 3389773, "revoke_version": 3440140, "run": 6, "winner_version": 3486502}
+{"finalization_version": 4498237, "max_page_bytes": 97035, "publish_first_version": 3966379, "revoke_version": 4022666, "run": 7, "winner_version": 4071262}
+{"finalization_version": 5074908, "max_page_bytes": 97035, "publish_first_version": 4556189, "revoke_version": 4622318, "run": 8, "winner_version": 4674139}
+{"finalization_version": 5549374, "max_page_bytes": 97035, "publish_first_version": 5123843, "revoke_version": 5186810, "run": 9, "winner_version": 5236099}
+{"finalization_version": 6104735, "max_page_bytes": 98529, "publish_first_version": 5592836, "revoke_version": 5650580, "run": 10, "winner_version": 5698847}
+{"finalization_version": 6599397, "max_page_bytes": 98529, "publish_first_version": 6160115, "revoke_version": 6217913, "run": 11, "winner_version": 6261952}
+{"finalization_version": 7099212, "max_page_bytes": 98529, "publish_first_version": 6646324, "revoke_version": 6697073, "run": 12, "winner_version": 6740997}
+{"finalization_version": 7676709, "max_page_bytes": 98529, "publish_first_version": 7152470, "revoke_version": 7197649, "run": 13, "winner_version": 7231986}
+{"finalization_version": 8183076, "max_page_bytes": 98529, "publish_first_version": 7731510, "revoke_version": 7789933, "run": 14, "winner_version": 7840279}
+{"finalization_version": 8745269, "max_page_bytes": 98529, "publish_first_version": 8234665, "revoke_version": 8283641, "run": 15, "winner_version": 8338666}
+{"finalization_version": 9318942, "max_page_bytes": 98529, "publish_first_version": 8815152, "revoke_version": 8871427, "run": 16, "winner_version": 8919846}
+{"finalization_version": 9916527, "max_page_bytes": 98529, "publish_first_version": 9369741, "revoke_version": 9432241, "run": 17, "winner_version": 9491322}
+{"finalization_version": 10458775, "max_page_bytes": 98529, "publish_first_version": 9977326, "revoke_version": 10031889, "run": 18, "winner_version": 10088547}
+{"finalization_version": 11018660, "max_page_bytes": 98529, "publish_first_version": 10516651, "revoke_version": 10583162, "run": 19, "winner_version": 10633870}
+{"finalized_attempt_rejects_late_io": true, "foreign_volume_quarantined": true, "members": 64, "runs_per_order": 20, "unknown_attempt_io_blocks_finalization": true, "volumes": 16, "winner_io_preserved": true}
+
+83c6d32eac311b2d962ebdff2d3c8de7626efc2edd6bcdee0438ba06a6673607  multivolume_guard_probe.log
+Database created
+{"drain_first_version": 175441, "format_intent_version": 224499, "identity_field": "uuid", "identity_update_version": 268848, "post_publish_drain_version": 130713, "published_version": 129105, "run": 0, "volume": 0}
+{"drain_first_version": 360512, "format_intent_version": 422646, "identity_field": "generation", "identity_update_version": 468979, "post_publish_drain_version": 319445, "published_version": 318432, "run": 1, "volume": 1}
+{"drain_first_version": 611043, "format_intent_version": 666556, "identity_field": "epoch", "identity_update_version": 702283, "post_publish_drain_version": 544504, "published_version": 541583, "run": 2, "volume": 2}
+{"drain_first_version": 806350, "format_intent_version": 852004, "identity_field": "uuid", "identity_update_version": 913458, "post_publish_drain_version": 760327, "published_version": 758678, "run": 3, "volume": 3}
+{"drain_first_version": 1028171, "format_intent_version": 1102531, "identity_field": "generation", "identity_update_version": 1143366, "post_publish_drain_version": 975679, "published_version": 974660, "run": 4, "volume": 4}
+{"drain_first_version": 1240943, "format_intent_version": 1298473, "identity_field": "epoch", "identity_update_version": 1347023, "post_publish_drain_version": 1195150, "published_version": 1192509, "run": 5, "volume": 5}
+{"drain_first_version": 1466354, "format_intent_version": 1526202, "identity_field": "uuid", "identity_update_version": 1584838, "post_publish_drain_version": 1422430, "published_version": 1420775, "run": 6, "volume": 6}
+{"drain_first_version": 1686745, "format_intent_version": 1738891, "identity_field": "generation", "identity_update_version": 1781959, "post_publish_drain_version": 1645175, "published_version": 1643558, "run": 7, "volume": 7}
+{"drain_first_version": 1876993, "format_intent_version": 1934049, "identity_field": "epoch", "identity_update_version": 1980023, "post_publish_drain_version": 1837184, "published_version": 1836150, "run": 8, "volume": 8}
+{"drain_first_version": 2119520, "format_intent_version": 2176314, "identity_field": "uuid", "identity_update_version": 2230250, "post_publish_drain_version": 2068213, "published_version": 2065540, "run": 9, "volume": 9}
+{"drain_first_version": 2347272, "format_intent_version": 2406856, "identity_field": "generation", "identity_update_version": 2462758, "post_publish_drain_version": 2295597, "published_version": 2294594, "run": 10, "volume": 10}
+{"drain_first_version": 2584139, "format_intent_version": 2646408, "identity_field": "epoch", "identity_update_version": 2684536, "post_publish_drain_version": 2529097, "published_version": 2527186, "run": 11, "volume": 11}
+{"drain_first_version": 2794922, "format_intent_version": 2859260, "identity_field": "uuid", "identity_update_version": 2903439, "post_publish_drain_version": 2741883, "published_version": 2739794, "run": 12, "volume": 12}
+{"drain_first_version": 3006562, "format_intent_version": 3073757, "identity_field": "generation", "identity_update_version": 3121902, "post_publish_drain_version": 2959692, "published_version": 2958184, "run": 13, "volume": 13}
+{"drain_first_version": 3227021, "format_intent_version": 3282493, "identity_field": "epoch", "identity_update_version": 3317546, "post_publish_drain_version": 3185432, "published_version": 3184432, "run": 14, "volume": 14}
+{"drain_first_version": 3415497, "format_intent_version": 3473975, "identity_field": "uuid", "identity_update_version": 3516027, "post_publish_drain_version": 3378992, "published_version": 3377962, "run": 15, "volume": 15}
+{"drain_first_version": 3609404, "format_intent_version": 3665552, "identity_field": "generation", "identity_update_version": 3710218, "post_publish_drain_version": 3567450, "published_version": 3566429, "run": 16, "volume": 0}
+{"drain_first_version": 3854505, "format_intent_version": 3918536, "identity_field": "epoch", "identity_update_version": 3971219, "post_publish_drain_version": 3774018, "published_version": 3770943, "run": 17, "volume": 1}
+{"drain_first_version": 4092237, "format_intent_version": 4149725, "identity_field": "uuid", "identity_update_version": 4204041, "post_publish_drain_version": 4034524, "published_version": 4033521, "run": 18, "volume": 2}
+{"drain_first_version": 4322766, "format_intent_version": 4379422, "identity_field": "generation", "identity_update_version": 4431345, "post_publish_drain_version": 4271860, "published_version": 4270838, "run": 19, "volume": 3}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 4505318}, "publish": {"commit_version": 4505318}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 0, "simulated_format_intents": 0, "submission_order": ["drain", "publish", "takeover"], "volume": 12}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 4588006}, "publish": {"commit_version": 4588006}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 1, "simulated_format_intents": 0, "submission_order": ["takeover", "publish", "drain"], "volume": 4}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 4667705}, "publish": {"commit_version": 4667705}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 2, "simulated_format_intents": 0, "submission_order": ["takeover", "drain", "publish"], "volume": 1}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 4751042}, "publish": {"commit_version": 4751042}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 3, "simulated_format_intents": 0, "submission_order": ["takeover", "publish", "drain"], "volume": 7}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 4832687}, "publish": {"commit_version": 4832687}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 4, "simulated_format_intents": 0, "submission_order": ["drain", "publish", "takeover"], "volume": 7}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 4902966}, "publish": {"commit_version": 4902966}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 5, "simulated_format_intents": 0, "submission_order": ["publish", "takeover", "drain"], "volume": 8}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 4987451}, "publish": {"commit_version": 4987451}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 6, "simulated_format_intents": 0, "submission_order": ["publish", "drain", "takeover"], "volume": 2}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 5074986}, "publish": {"commit_version": 5074986}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 7, "simulated_format_intents": 0, "submission_order": ["drain", "takeover", "publish"], "volume": 10}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 5154899}, "publish": {"commit_version": 5154899}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 8, "simulated_format_intents": 0, "submission_order": ["publish", "drain", "takeover"], "volume": 7}
+{"controlled_lead": null, "outcomes": {"drain": {"commit_version": 5232965}, "publish": {"commit_version": 5232965}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 9, "simulated_format_intents": 0, "submission_order": ["publish", "takeover", "drain"], "volume": 14}
+{"controlled_lead": "publish", "outcomes": {"drain": {"commit_version": 5318626}, "publish": {"commit_version": 5316431}, "takeover": {"error": 1020}}, "retained_attempt_a_refs": 16, "seed": 0, "simulated_format_intents": 0, "submission_order": ["drain", "publish", "takeover"], "volume": 12}
+{"controlled_lead": "takeover", "outcomes": {"drain": {"commit_version": 5398072}, "publish": {"error": 1020}, "takeover": {"commit_version": 5395915}}, "retained_attempt_a_refs": 16, "seed": 1, "simulated_format_intents": 0, "submission_order": ["takeover", "publish", "drain"], "volume": 4}
+{"controlled_lead": "drain", "outcomes": {"drain": {"commit_version": 5468506}, "publish": {"error": 1020}, "takeover": {"commit_version": 5470459}}, "retained_attempt_a_refs": 16, "seed": 2, "simulated_format_intents": 0, "submission_order": ["takeover", "drain", "publish"], "volume": 1}
+
+16f6fa3a9865ee3017c44f6e3ab5d30bc186cdb56bc0736bec5e5bbd5f049cb0  seal_recovery_probe.log
+Database created
+{"damaged_batch_shapes": 4, "deterministic_cases": 20, "fence_conflicts": 20}
+{"attempts": 160, "confirmed": 30, "missing": 6, "native_error": 1021, "phase": "batch"}
+{"attempts": 160, "confirmed": 16, "missing": 10, "native_error": 1021, "phase": "seal"}
+
+292e750bcfba4044f9678823180b825cf2c898a047da100455c7e5c57abe31fe  lifecycle_probe.log
+Database created
+P4-10: cache removal, expiry, four independent retention fences and terminal tombstone
+P4-07/11 model: slot race x20 per order; wrong UUID/generation, stale worker and expired lease blocked; format lock followed fenced queue proof
+AT-034: native 1020 blocked slot-only change and old admission/delivery at takeover; old pin survived unknown/wrong isolation proof; one new-slot command with a fresh read ID
+AT-034 native 1021 read admission: {'committed': 15, 'uncommitted': 4} in 1 batches of 160; zero old-slot duplicate commands after handoff
+P4-08/13/14: out-of-order/duplicate delivery, missing/corrupt pages, committed consumer conflict and pre-commit interruption, old copy change caused native 1020; superseded event recorded with no task, current task applied once, guarded trimming and stale cursor
+P4-13 two pages/three members: missing or corrupt second page and bad root/counts left zero tasks/progress; native 1020 fenced concurrent page commit; partial page survived reopening consumer without cursor advance; obsolete verdict durable
+P4-13 native 1021, attempts per phase={'first-member': 120, 'event-completion': 120}: {'first-member': {'committed': 14, 'uncommitted': 4}, 'event-completion': {'committed': 10, 'uncommitted': 7}}; all resumed with two stable task records and cursor fenced until completion
+Database created
+Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed

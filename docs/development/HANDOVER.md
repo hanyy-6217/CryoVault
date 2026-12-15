@@ -192,3 +192,9 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 仍按 80 对象一批，隔离 SSD、三版四 Chunk，十万后增量至百万并全量读回。
 从服务状态和 `million-multi.jsonl` 核对进度、回执次数与终态，前两次失败日志
 保留，批次回执来自本次独立 FDB，未复用旧进程数据。
+
+## CR4‑001 联审及真实 HAL 准备
+
+主送审索引为 [POC4-REVIEW](POC4-REVIEW.md)。全套 node99 日志记录源提交和每项哈希，P4‑10 的新扩展在两机用 `tests.poc4.lifecycle_probe` 验证。该入口自带调用原生读准入探针所需的参数；直接以无参数启动其内部客户端会退出。实机介质、设备拥有权和实际命令取证按索引的运行条件恢复。
+
+node99 千万样本追加阶段的前三条原始记录已归档，重写和全量读回须继续在原服务内核对。node94 只读发现的 PR 和湿度证据已记录到 [BLOCKERS](BLOCKERS.md)，重新装带前按原操作查证。

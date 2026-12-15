@@ -1,0 +1,30 @@
+CryoVault P4-10/11/13/14 lifecycle recheck | FDB 7.4.8, API 740, Python 3.11
+Source: 63cb83484d2d780a3d7eba9baf00b28bb628d66b. Both lifecycle commands exited zero.
+Command: python3.11 -u -m tests.poc4.lifecycle_probe "$release"
+
+node99
+Database created
+P4-10: cache removal and expiry; four late dependency writes and concurrent retirement caused native 1020; exact location retired, independent history and original event preserved
+P4-07/11 model: slot race x20 per order; wrong UUID/generation, stale worker and expired lease blocked; format lock followed fenced queue proof
+AT-034: native 1020 blocked slot-only change and old admission/delivery at takeover; old pin survived unknown/wrong isolation proof; one new-slot command with a fresh read ID
+AT-034 native 1021 read admission: {'committed': 21, 'uncommitted': 10} in 1 batches of 160; zero old-slot duplicate commands after handoff
+P4-08/13/14: out-of-order/duplicate delivery, missing/corrupt pages, committed consumer conflict and pre-commit interruption, old copy change caused native 1020; superseded event recorded with no task, current task applied once, guarded trimming and stale cursor
+P4-13 two pages/three members: missing or corrupt second page and bad root/counts left zero tasks/progress; native 1020 fenced concurrent page commit; partial page survived reopening consumer without cursor advance; obsolete verdict durable
+P4-13 native 1021, attempts per phase={'first-member': 120, 'event-completion': 120}: {'first-member': {'committed': 16, 'uncommitted': 6}, 'event-completion': {'committed': 19, 'uncommitted': 2}}; all resumed with two stable task records and cursor fenced until completion
+Database created
+Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed
+
+node94 | /var/tmp/cv-p4-retirement.aKeLwaCV
+2026-12-15T03:21:07Z
+Database created
+P4-10: cache removal and expiry; four late dependency writes and concurrent retirement caused native 1020; exact location retired, independent history and original event preserved
+P4-07/11 model: slot race x20 per order; wrong UUID/generation, stale worker and expired lease blocked; format lock followed fenced queue proof
+AT-034: native 1020 blocked slot-only change and old admission/delivery at takeover; old pin survived unknown/wrong isolation proof; one new-slot command with a fresh read ID
+AT-034 native 1021 read admission: {'committed': 20, 'uncommitted': 5} in 1 batches of 160; zero old-slot duplicate commands after handoff
+P4-08/13/14: out-of-order/duplicate delivery, missing/corrupt pages, committed consumer conflict and pre-commit interruption, old copy change caused native 1020; superseded event recorded with no task, current task applied once, guarded trimming and stale cursor
+P4-13 two pages/three members: missing or corrupt second page and bad root/counts left zero tasks/progress; native 1020 fenced concurrent page commit; partial page survived reopening consumer without cursor advance; obsolete verdict durable
+P4-13 native 1021, attempts per phase={'first-member': 120, 'event-completion': 120}: {'first-member': {'committed': 22, 'uncommitted': 3}, 'event-completion': {'committed': 15, 'uncommitted': 4}}; all resumed with two stable task records and cursor fenced until completion
+Database created
+Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed
+2026-12-15T03:22:06Z
+e0fdf29e2afec7404e335521f7e1ebc5796a3250759cbf5409239e06fbe62c6d  lifecycle.log

@@ -1,0 +1,61 @@
+{
+  "authorized_test_cartridge": {
+    "barcode": "RC0018L9",
+    "slot": 7
+  },
+  "changer_pr_holder": {
+    "generation": "0x2c",
+    "operation_identity": null,
+    "port": "0x100070b7e44081c1",
+    "port_matches_local_host": "host3",
+    "type": "Exclusive Access"
+  },
+  "drive_empty": true,
+  "drive_pr_full_status": {
+    "descriptors": 0,
+    "generation": "0x97"
+  },
+  "first_pr_in_attempt": {
+    "additional_sense": "Mode parameters changed",
+    "sense": "Unit Attention"
+  },
+  "node": "node94",
+  "preflight_log_sha256": "1e810d2abb30a70c735f1cf2bd27d3ffc080c15e00ef9706351e0120d97368a0",
+  "readings": [
+    {
+      "alert_codes": [
+        "23h"
+      ],
+      "device": "/dev/sg5",
+      "environment": {
+        "component_temperatures_c": {
+          "0010h": 77
+        },
+        "deck_relative_humidity_pct": 2,
+        "deck_temperature_c": 37
+      },
+      "observed_at": "2026-12-15T03:18:43+00:00",
+      "scsi_address": "3:0:2:0",
+      "wwid": "naa.5000e111eb4a80f1"
+    },
+    {
+      "alert_codes": [
+        "23h"
+      ],
+      "device": "/dev/sg9",
+      "environment": {
+        "component_temperatures_c": {
+          "0010h": 77
+        },
+        "deck_relative_humidity_pct": 2,
+        "deck_temperature_c": 37
+      },
+      "observed_at": "2026-12-15T03:18:43+00:00",
+      "scsi_address": "3:0:3:0",
+      "wwid": "naa.5000e111eb4a80f1"
+    }
+  ],
+  "scope": "read-only LOG SENSE, PR IN, and changer inventory",
+  "source": "a40e6789d2871aee93778bebe7e63d9dd8fe3236",
+  "source_path": "/var/tmp/cryovault-p4-review.UO8O53jn/node94-readonly.log"
+}
