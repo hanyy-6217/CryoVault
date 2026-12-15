@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -13,6 +14,16 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
+
+// Keep the simulator wire limits aligned with worker/agent/command_gate.cc.
+// Reject impossible commands before a durable intent can become UNKNOWN.
+const maxSimulationMillis int64 = 2000
+
+var simulationOperationLabel = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+
+func validSimulationCommand(operationID string, millis int64) bool {
+	return millis >= 1 && millis <= maxSimulationMillis && simulationOperationLabel.MatchString(operationID)
+}
 
 type simulationRPC interface {
 	Health(context.Context, *workerpb.HealthRequest, ...grpc.CallOption) (*workerpb.HealthResponse, error)
@@ -154,7 +165,7 @@ func (s *SimulationSession) checkAdmission(ctx context.Context, control register
 func (s *SimulationSession) Invoke(ctx context.Context, control registeredAdmission, mirror safety.Reader,
 	admission safety.Admission, duration time.Duration) error {
 	ms := duration.Milliseconds()
-	if ms <= 0 || ms > int64(^uint32(0)) || control == nil || mirror == nil {
+	if !validSimulationCommand(admission.OperationID, ms) || control == nil || mirror == nil {
 		return safety.ErrDenied
 	}
 	if err := s.checkAdmission(ctx, control, mirror, admission); err != nil {

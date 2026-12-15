@@ -43,6 +43,9 @@ func (s *SimulationSession) InvokeJournaled(ctx context.Context, journal operati
 	if !errors.Is(err, operation.ErrAbsent) {
 		return priorSimulationOutcome(outcome, err)
 	}
+	if !validSimulationCommand(admission.OperationID, ms) {
+		return operation.Outcome{}, safety.ErrDenied
+	}
 	if err := s.checkAdmission(ctx, control, mirror, admission); err != nil {
 		return operation.Outcome{}, err
 	}

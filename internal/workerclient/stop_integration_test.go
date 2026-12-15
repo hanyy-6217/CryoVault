@@ -419,6 +419,29 @@ func exerciseJournaledInvocation(t *testing.T, ctx context.Context, bins string,
 	log := operation.Journal{Directory: t.TempDir()}
 	request := safety.Admission{OperationID: "journal-confirmed", Action: safety.Write,
 		Fence: fence, Deadline: time.Now().Add(8 * time.Second)}
+	for _, invalid := range []struct {
+		id       string
+		duration time.Duration
+	}{
+		{"too-long-for-worker", 2001 * time.Millisecond},
+		{"journal.valid:worker.invalid", 10 * time.Millisecond},
+	} {
+		bad := request
+		bad.OperationID = invalid.id
+		if err := worker.Invoke(ctx, control, mirror, bad, invalid.duration); !errors.Is(err, safety.ErrDenied) {
+			t.Fatalf("invalid simulator command reached direct dispatch: %v", err)
+		}
+		if outcome, err := worker.InvokeJournaled(ctx, log, control, mirror, bad, invalid.duration); !errors.Is(err, safety.ErrDenied) || outcome != (operation.Outcome{}) {
+			t.Fatalf("invalid simulator command acquired an intent: %+v, %v", outcome, err)
+		}
+	}
+	if entries, err := os.ReadDir(log.Directory); err != nil || len(entries) != 0 {
+		t.Fatalf("client-side dispatch rejections left journal records: %v, %v", entries, err)
+	}
+	if status, err := worker.Status(ctx); err != nil || status.InFlight != 0 || status.EntranceClosed {
+		t.Fatalf("invalid commands changed the queue: %+v, %v", status, err)
+	}
+	t.Log("Go HAL preflight rejected overlong commands and unsupported IDs before dispatch or journaling")
 	first, err := worker.InvokeJournaled(ctx, log, control, mirror, request, 10*time.Millisecond)
 	if err != nil || first.State != operation.Succeeded {
 		t.Fatalf("record acknowledged Worker command: %+v, %v", first, err)

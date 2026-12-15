@@ -97,6 +97,11 @@ void verify_simulator(Stub& client, const wire::HealthResponse& state, const std
     oversized.set_duration_ms(2001);
     require(simulate(client, oversized, 1s).error_code() == grpc::StatusCode::INVALID_ARGUMENT,
             "overlong simulated command accepted");
+    auto invalid_id = command;
+    invalid_id.set_operation_id("journal.valid:worker.invalid");
+    require(simulate(client, invalid_id, 1s).error_code() == grpc::StatusCode::INVALID_ARGUMENT,
+            "simulated command accepted an unsupported operation ID");
+    require(health(client).in_flight() == 0, "rejected commands entered the worker");
 
     auto original = std::async(std::launch::async, [&] { return simulate(client, command, 500ms); });
     wait_health(client, [](const wire::HealthResponse& observed) { return observed.in_flight() == 1; });
