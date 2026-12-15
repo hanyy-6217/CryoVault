@@ -1,0 +1,31 @@
+CryoVault tape simulator CLI | node99 and node94 | synthetic fixture, private directories
+Code revision: 0551277f25d31ab01f7e1a97faa2e555bd133d9d
+Build: CGO_ENABLED=0 go build ./cmd/cryovaultctl. Both complete CLI runs exited zero.
+CLI sequence: simulate-init, import --check, import --simulate-interruption after-move, import replay, reconcile, format-preflight, format-status, export, export replay.
+node94 run directory: /var/tmp/cv-tape-cli-checked.vsUXlJbd. No library or device endpoint was used.
+
+node99
+4509b5e203c05c3300473f0cf77b1735c18994754ad775722219b349c4efad1e  /var/tmp/cryovault-tape-cli-checked.afZOFHWm/node99.log
+Host: node99
+ec6ff00fcaa1d322b352613985acb798a28c55a40b33e49da9dfddd9105e424d  cryovaultctl
+87d329bcdaffc7a922d18fc0fc86c6ec4002d6885195ae3adb6ba6ff3a751e57  fixture.json
+init {"mode": "cryovault-tape-simulator-v1", "pools": ["archive"]}
+preflight {"direction": "import", "ready": true, "request": {"actor": "qa", "barcode": "TEST001", "id": "import-1", "pool": "archive", "source": {"address": 20, "kind": "import_export", "library_wwid": "sim-library"}, "target": {"address": 10, "kind": "storage", "library_wwid": "sim-library"}}, "revision": 0, "simulated": true}
+interrupted {"direction": "import", "move_revision": 1, "request": {"actor": "qa", "barcode": "TEST001", "id": "import-1", "pool": "archive", "source": {"address": 20, "kind": "import_export", "library_wwid": "sim-library"}, "target": {"address": 10, "kind": "storage", "library_wwid": "sim-library"}}, "simulated": true, "start_revision": 0, "started_at": "2026-12-15T03:46:23.139366376Z", "state": "UNKNOWN"}
+reconciled {"completed_at": "2026-12-15T03:46:23.161369407Z", "direction": "import", "move_revision": 1, "placement": "IN_POOL", "request": {"actor": "qa", "barcode": "TEST001", "id": "import-1", "pool": "archive", "source": {"address": 20, "kind": "import_export", "library_wwid": "sim-library"}, "target": {"address": 10, "kind": "storage", "library_wwid": "sim-library"}}, "simulated": true, "start_revision": 0, "started_at": "2026-12-15T03:46:23.139366376Z", "state": "SUCCEEDED"}
+format-check {"request": {"actor": "qa", "barcode": "TEST001", "generation": 1, "id": "format-1", "volume_uuid": "volume-sim"}, "simulated": true, "state": "SIMULATION_PREFLIGHT_PASSED"}
+format-status {"blockers": ["format outcome requires matching independent evidence"], "request": {"actor": "qa", "barcode": "TEST001", "generation": 1, "id": "format-1", "volume_uuid": "volume-sim"}, "simulated": true, "state": "UNKNOWN"}
+exported {"completed_at": "2026-12-15T03:46:23.193434291Z", "direction": "export", "move_revision": 2, "placement": "AT_EXPORT_SLOT", "protection": "PROTECTED", "request": {"actor": "qa", "barcode": "TEST001", "id": "export-1", "pool": "archive", "source": {"address": 10, "kind": "storage", "library_wwid": "sim-library"}, "target": {"address": 21, "kind": "import_export", "library_wwid": "sim-library"}}, "simulated": true, "start_revision": 1, "started_at": "2026-12-15T03:46:23.19108844Z", "state": "SUCCEEDED"}
+
+node94
+dc9062b217a5cc9068c35b6b5fb6a7db5cdee42ef8a25b2ae3307731fe77d432  /var/tmp/cryovault-tape-cli-checked.afZOFHWm/node94.log
+Host: node94
+ec6ff00fcaa1d322b352613985acb798a28c55a40b33e49da9dfddd9105e424d  cryovaultctl
+87d329bcdaffc7a922d18fc0fc86c6ec4002d6885195ae3adb6ba6ff3a751e57  fixture.json
+init {"mode": "cryovault-tape-simulator-v1", "pools": ["archive"]}
+preflight {"direction": "import", "ready": true, "request": {"actor": "qa", "barcode": "TEST001", "id": "import-1", "pool": "archive", "source": {"address": 20, "kind": "import_export", "library_wwid": "sim-library"}, "target": {"address": 10, "kind": "storage", "library_wwid": "sim-library"}}, "revision": 0, "simulated": true}
+interrupted {"direction": "import", "move_revision": 1, "request": {"actor": "qa", "barcode": "TEST001", "id": "import-1", "pool": "archive", "source": {"address": 20, "kind": "import_export", "library_wwid": "sim-library"}, "target": {"address": 10, "kind": "storage", "library_wwid": "sim-library"}}, "simulated": true, "start_revision": 0, "started_at": "2026-12-15T03:45:39.266592346Z", "state": "UNKNOWN"}
+reconciled {"completed_at": "2026-12-15T03:45:39.28713441Z", "direction": "import", "move_revision": 1, "placement": "IN_POOL", "request": {"actor": "qa", "barcode": "TEST001", "id": "import-1", "pool": "archive", "source": {"address": 20, "kind": "import_export", "library_wwid": "sim-library"}, "target": {"address": 10, "kind": "storage", "library_wwid": "sim-library"}}, "simulated": true, "start_revision": 0, "started_at": "2026-12-15T03:45:39.266592346Z", "state": "SUCCEEDED"}
+format-check {"request": {"actor": "qa", "barcode": "TEST001", "generation": 1, "id": "format-1", "volume_uuid": "volume-sim"}, "simulated": true, "state": "SIMULATION_PREFLIGHT_PASSED"}
+format-status {"blockers": ["format outcome requires matching independent evidence"], "request": {"actor": "qa", "barcode": "TEST001", "generation": 1, "id": "format-1", "volume_uuid": "volume-sim"}, "simulated": true, "state": "UNKNOWN"}
+exported {"completed_at": "2026-12-15T03:45:39.337537189Z", "direction": "export", "move_revision": 2, "placement": "AT_EXPORT_SLOT", "protection": "PROTECTED", "request": {"actor": "qa", "barcode": "TEST001", "id": "export-1", "pool": "archive", "source": {"address": 10, "kind": "storage", "library_wwid": "sim-library"}, "target": {"address": 21, "kind": "import_export", "library_wwid": "sim-library"}}, "simulated": true, "start_revision": 1, "started_at": "2026-12-15T03:45:39.312423526Z", "state": "SUCCEEDED"}
