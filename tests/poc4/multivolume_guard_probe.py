@@ -10,7 +10,9 @@ from threading import Barrier, Event
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc4.fault_probe import PLAN, PREPARING, expected_receipts, prepared_media_publish, seal, try_batch
+from tests.poc4.fault_probe import (
+    PLAN, PREPARING, bind_attempt_fences, expected_receipts, prepared_media_publish, seal, try_batch,
+)
 from tests.poc4.fdb_probe import (
     ABANDONED, ACTIVE, COMMITTED, CONFLICT, DRAINING, PENDING, SEALED, VOLUMES,
     Probe, commit, expect_conflict, local_cluster,
@@ -38,6 +40,7 @@ class GuardedBundle(Probe):
         tr[self.key("bnd", b"A")] = PREPARING
         for volume in self.volumes:
             tr[self.key("fence", volume)] = identity(volume)
+        bind_attempt_fences(self, tr, b"A")
         commit(tr)
         for index, row in enumerate(PLAN):
             commit(try_batch(self, b"A", 1, index, row))

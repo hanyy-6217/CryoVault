@@ -178,6 +178,26 @@ def batch_status(tr, probe, attempt, number, row):
     return "confirmed" if observed == [payload] * len(observed) else "mismatch"
 
 
+def bind_attempt_fences(probe, tr, attempt):
+    for volume in probe.volumes:
+        admission = probe.key("attempt-fence", attempt, volume)
+        live = tr[probe.key("fence", volume)].value
+        assert live and tr[admission].value is None
+        assert tr[probe.key("guard", volume)].value == ACTIVE
+        assert tr[probe.key("vol_ref", volume, attempt)].value == b"media-01"
+        tr[admission] = live
+
+
+def attempt_fences_match(probe, tr, attempt):
+    for volume in probe.volumes:
+        bound = tr[probe.key("attempt-fence", attempt, volume)].value
+        if (not bound or tr[probe.key("fence", volume)].value != bound
+                or tr[probe.key("guard", volume)].value != ACTIVE
+                or tr[probe.key("vol_ref", volume, attempt)].value != b"media-01"):
+            return False
+    return True
+
+
 def try_batch(probe, attempt, epoch, number, row):
     if not 0 <= number < len(PLAN) or row != PLAN[number]:
         return None
@@ -185,6 +205,8 @@ def try_batch(probe, attempt, epoch, number, row):
     if tr[probe.key("archive")].value != tuples.pack((PENDING, attempt, epoch)):
         return None
     if tr[probe.key("bnd", attempt)].value != PREPARING:
+        return None
+    if not attempt_fences_match(probe, tr, attempt):
         return None
     status = batch_status(tr, probe, attempt, number, row)
     if status != "missing":
@@ -201,7 +223,7 @@ def seal(probe, attempt, epoch, receipts):
         return None
     if tr[probe.key("bnd", attempt)].value != PREPARING:
         return None
-    if set(receipts) != set(probe.volumes):
+    if set(receipts) != set(probe.volumes) or not attempt_fences_match(probe, tr, attempt):
         return None
     if any(batch_status(tr, probe, attempt, number, row) != "confirmed" for number, row in enumerate(PLAN)):
         return None
@@ -228,6 +250,8 @@ def prepared_media_publish(probe, attempt, epoch):
     tr = probe.prepared_publish(attempt, epoch)
     if tr is None or isinstance(tr, bytes):
         return tr
+    if not attempt_fences_match(probe, tr, attempt):
+        return None
     receipts = expected_receipts(tr, probe, attempt, epoch)
     if tr[probe.key("seal-proof", attempt)].value != seal_proof(probe, receipts):
         return None
@@ -240,9 +264,12 @@ def prepared_media_publish(probe, attempt, epoch):
 def exercise_batches_and_receipts(db):
     probe = Probe(db, "batches-receipts", 2)
     probe.begin_attempt()
-    db[probe.key("bnd", b"A")] = PREPARING
+    tr = probe.transaction()
+    tr[probe.key("bnd", b"A")] = PREPARING
     for volume in probe.volumes:
-        db[probe.key("fence", volume)] = b"drive-9/media-generation-1/owner-1"
+        tr[probe.key("fence", volume)] = b"drive-9/media-generation-1/owner-1"
+    bind_attempt_fences(probe, tr, b"A")
+    commit(tr)
     digest = sha256(b"".join(map(tuples.pack, PLAN))).digest()
     good = {v: (b"A", 1, v, db[probe.key("fence", v)], b"synced", digest, 2, 8192)
             for v in probe.volumes}
@@ -273,8 +300,10 @@ def exercise_batches_and_receipts(db):
     assert prepared_media_publish(probe, b"A", 1) is None
     assert not probe.events()
 
-    commit(probe.prepared_takeover())
-    db[probe.key("bnd", b"B")] = PREPARING
+    takeover = probe.prepared_takeover()
+    takeover[probe.key("bnd", b"B")] = PREPARING
+    bind_attempt_fences(probe, takeover, b"B")
+    commit(takeover)
     for n, row in enumerate(PLAN):
         assert try_batch(probe, b"A", 1, n, row) is None
         commit(try_batch(probe, b"B", 2, n, row))

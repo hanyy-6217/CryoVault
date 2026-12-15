@@ -11,10 +11,10 @@ import fdb
 import fdb.tuple as tuples
 
 from tests.poc4.fault_probe import (
-    PLAN, PREPARING, UNKNOWN, batch_keys, batch_status, expected_receipts, prepared_media_publish,
+    PLAN, PREPARING, UNKNOWN, batch_keys, batch_status, bind_attempt_fences, expected_receipts, prepared_media_publish,
     seal, seal_proof, try_batch,
 )
-from tests.poc4.fdb_probe import CONFLICT, PENDING, SEALED, Probe, commit, expect_conflict, local_cluster
+from tests.poc4.fdb_probe import CONFLICT, DRAINING, PENDING, SEALED, Probe, commit, expect_conflict, local_cluster
 
 TRIALS = 160
 ROUNDS = 5
@@ -31,6 +31,7 @@ def seed(probe, phase):
     tr[probe.key("bnd", b"A")] = PREPARING
     for volume in probe.volumes:
         tr[probe.key("fence", volume)] = f"volume/{volume}/owner/1".encode()
+    bind_attempt_fences(probe, tr, b"A")
     commit(tr)
     if phase == "seal":
         for index, row in enumerate(PLAN):
@@ -139,6 +140,42 @@ def native_unknown(db, cluster_file, phase):
     return {"phase": phase, "attempts": start + TRIALS, "native_error": UNKNOWN, **observed}
 
 
+def prewrite_fence_races(db):
+    changes = (("guard", DRAINING), ("fence", b"volume/1/owner/2"), ("vol_ref", None))
+    for run in range(20):
+        for facet, value in changes:
+            early = Probe(db, f"prewrite-{facet}-first-{run}", volumes=2)
+            seed(early, "batch")
+            prepared = try_batch(early, b"A", 1, 0, PLAN[0])
+            changed = early.key(facet, 1, b"A") if facet == "vol_ref" else early.key(facet, 1)
+            if value is None:
+                del db[changed]
+            else:
+                db[changed] = value
+            expect_conflict(prepared)
+            assert try_batch(early, b"A", 1, 0, PLAN[0]) is None
+            assert batch_status(early.transaction(), early, b"A", 0, PLAN[0]) == "missing"
+            assert not early.events()
+
+            late = Probe(db, f"prewrite-{facet}-second-{run}", volumes=2)
+            seed(late, "seal")
+            proof = receipts(late)
+            scheduled = seal(late, b"A", 1, proof)
+            changed = late.key(facet, 1, b"A") if facet == "vol_ref" else late.key(facet, 1)
+            if value is None:
+                del db[changed]
+            else:
+                db[changed] = value
+            expect_conflict(scheduled)
+            assert seal(late, b"A", 1, proof) is None
+            assert seal(late, b"A", 1, receipts(late)) is None
+            assert prepared_media_publish(late, b"A", 1) is None
+            assert batch_status(late.transaction(), late, b"A", 0, PLAN[0]) == "confirmed"
+            assert db[late.key("bnd", b"A")] == PREPARING and not late.events()
+    return {"prewrite_change_first_conflicts": 60, "prewrite_first_seal_conflicts": 60,
+            "affected_authority": [facet for facet, _ in changes]}
+
+
 def deterministic(db):
     for run in range(20):
         probe = Probe(db, f"seal-integrity-race-{run}", volumes=2)
@@ -160,22 +197,18 @@ def deterministic(db):
         assert seal(probe, b"A", 1, good) is None
         db[tape_index] = tuples.pack(PLAN[0])
         assert seal(probe, b"A", 1, {**good, 2: good[0]}) is None
-        pending = seal(probe, b"A", 1, good)
-        db[probe.key("fence", 1)] = b"volume/1/owner/2"
-        expect_conflict(pending)
-        assert seal(probe, b"A", 1, good) is None
-        current = receipts(probe)
-        assert observe(probe, "seal", current) == "missing"
-        commit(seal(probe, b"A", 1, current))
-        assert observe(probe, "seal", current) == "confirmed"
+        assert observe(probe, "seal", good) == "missing"
+        commit(seal(probe, b"A", 1, good))
+        assert observe(probe, "seal", good) == "confirmed"
         assert try_batch(probe, b"A", 1, 0, PLAN[0]) is None and not probe.events()
         proof_key = probe.key("seal-proof", b"A")
-        db[proof_key] = seal_proof(probe, good)
+        old_proof = {**good, 1: (*good[1][:3], b"previous-fence", *good[1][4:])}
+        db[proof_key] = seal_proof(probe, old_proof)
         assert prepared_media_publish(probe, b"A", 1) is None
-        db[proof_key] = seal_proof(probe, current)
+        db[proof_key] = seal_proof(probe, good)
         commit(prepared_media_publish(probe, b"A", 1))
         assert len(probe.events()) == 1
-    return {"deterministic_cases": 20, "damaged_batch_shapes": 4, "fence_conflicts": 20}
+    return {"deterministic_cases": 20, "damaged_batch_shapes": 4}
 
 
 def main():
@@ -192,6 +225,7 @@ def main():
     fdb.api_version(740)
     with local_cluster(args.release_dir.resolve(), with_process=True) as (db, server):
         cluster_file = server.args[server.args.index("-C") + 1]
+        print(json.dumps(prewrite_fence_races(db), sort_keys=True), flush=True)
         print(json.dumps(deterministic(db), sort_keys=True), flush=True)
         for phase in PHASES:
             print(json.dumps(native_unknown(db, cluster_file, phase), sort_keys=True), flush=True)
