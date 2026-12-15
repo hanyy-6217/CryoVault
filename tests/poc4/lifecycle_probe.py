@@ -7,7 +7,7 @@ from pathlib import Path
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc4.fdb_probe import ACTIVE, HELD, RUNNING, Probe, commit, expect_conflict, local_cluster
+from tests.poc4.fdb_probe import ACTIVE, COMMITTED, HELD, RUNNING, Probe, commit, expect_conflict, local_cluster
 from tests.poc4.member_progress_probe import exercise_manifest_recovery, exercise_unknown
 from tests.poc4.read_handoff_probe import exercise as exercise_read_handoff
 from tests.poc_recovery.fdb_watermark_probe import exercise as exercise_remote
@@ -29,33 +29,68 @@ def exercise_retirement(db):
             return "expired"
         return probe.prepared_publish(b"A", 1)
 
+    archive = probe.key("archive")
+    bundle = probe.key("bnd", b"A")
+    location = probe.key("loc", b"A", 0)
+    committed = tuples.pack((COMMITTED, b"A", 1))
+    tombstone = tuples.pack((b"EXPIRED", b"A", 1))
+    blockers = {
+        probe.key("placement_ref", b"A", 0): b"member",
+        probe.key("read-pin", 0): RUNNING,
+        probe.key("recovery-hold"): b"checkpoint",
+        probe.key("vol_ref", 0, b"A"): b"media-01",
+    }
+
     def retire(now):
         tr = probe.transaction()
-        if now < deadline or any(tr[probe.key(*field)].value is not None for field in blockers):
+        if now < deadline or tr[archive].value != committed or tr[bundle].value != COMMITTED:
             return None
-        assert tr[probe.key("bnd", b"A")].value == b"COMMITTED"
-        tr[probe.key("archive")] = tuples.pack((b"EXPIRED", b"A", 1))
-        del tr[probe.key("bnd", b"A")]
-        del tr[probe.key("loc", b"A", 0)]
+        if any(tr[key].value is not None for key in blockers):
+            return None
+        tr[archive] = tombstone
+        del tr[bundle]
+        del tr[location]
         return tr
 
-    blockers = (("placement_ref", b"A", 0), ("read-pin", 0), ("recovery-hold",),
-                ("vol_ref", 0, b"A"))
     db[probe.key("read-pin", 0)] = RUNNING
     db[probe.key("recovery-hold")] = b"checkpoint"
+    published_events = [(row.key, row.value) for row in probe.events()]
+    assert len(published_events) == 1
     assert retry(9) == b"A"
     assert retry(10) == "expired"
     assert retire(9) is None
-    for field in blockers:
+    for key in blockers:
+        assert db[key] == blockers[key]
         assert retire(10) is None
         assert probe.locations([0]) == [b"member"]
-        del db[probe.key(*field)]
+        del db[key]
+
+    for key, value in blockers.items():
+        stale_retire = retire(10)
+        db[key] = value
+        expect_conflict(stale_retire)
+        assert retire(10) is None
+        assert db[archive] == committed and db[bundle] == COMMITTED and db[key] == value
+        assert probe.locations([0]) == [b"member"]
+        del db[key]
+
+    # Independently committed history must survive retirement of this location.
+    other = Probe(db, "retirement-independent-history")
+    other.begin_attempt()
+    other.prewrite(1)
+    commit(other.prepared_publish(b"A", 1))
+    competing_retire = retire(10)
     commit(retire(10))
-    assert probe.locations([0]) == [None]
+    expect_conflict(competing_retire)
+    assert retire(10) is None and db[archive] == tombstone
+    assert probe.locations([0]) == [None] and db[location] is None
+    assert other.locations([0]) == [b"member"]
     assert retry(12) == "expired"
     assert not probe.prepared_takeover()
-    assert len(probe.events()) == 1
-    print("P4-10: cache removal, expiry, four independent retention fences and terminal tombstone", flush=True)
+    assert [(row.key, row.value) for row in probe.events()] == published_events
+    print("P4-10: cache removal and expiry; four late dependency writes and concurrent retirement "
+          "caused native 1020; exact location retired, independent history and original event preserved",
+          flush=True)
 
 
 def exercise_drain(db):
