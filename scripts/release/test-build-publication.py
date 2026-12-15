@@ -177,5 +177,86 @@ class BuildPublicationTests(unittest.TestCase):
                     self.assertEqual(DIST.load_manifest(candidate), expected)
 
 
+class InstallRootPublicationTests(unittest.TestCase):
+    def test_interrupted_init_leaves_an_absent_or_usable_root(self):
+        for published in (False, True):
+            with self.subTest(published=published), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "install"
+                rename = DIST.rename_new
+                pid = os.fork()
+                if not pid:
+                    def exit_at_publish(source, destination):
+                        if published:
+                            rename(source, destination)
+                        os._exit(91)
+
+                    DIST.rename_new = exit_at_publish
+                    try:
+                        DIST.initialize(root)
+                    finally:
+                        os._exit(92)
+                _, status = os.waitpid(pid, 0)
+                self.assertEqual(os.waitstatus_to_exitcode(status), 91)
+                if not published:
+                    self.assertFalse(root.exists())
+                    DIST.initialize(root)
+                self.assertEqual(DIST.status(root), {"selected_release_id": None})
+                root_stat = root.stat()
+                with patch.object(DIST, "sync_path", wraps=DIST.sync_path) as sync:
+                    DIST.resume_initialize(root)
+                self.assertEqual([call.args[0] for call in sync.call_args_list], [root.parent])
+                self.assertTrue(os.path.samestat(root_stat, root.stat()))
+
+    def test_init_syncs_complete_private_root_before_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "install"
+            rename = DIST.rename_new
+            synced = []
+            sync = DIST.sync_path
+
+            def record_sync(path):
+                sync(path)
+                synced.append(path)
+
+            def verify_then_rename(source, destination):
+                self.assertFalse(destination.exists())
+                self.assertEqual(synced, [source / ".cryovault-dev-install", source / "releases", source])
+                self.assertEqual(DIST.status(source), {"selected_release_id": None})
+                rename(source, destination)
+
+            with patch.object(DIST, "rename_new", side_effect=verify_then_rename) as publish, \
+                    patch.object(DIST, "sync_path", side_effect=record_sync):
+                DIST.initialize(root)
+            publish.assert_called_once()
+            self.assertEqual(synced[-1], root.parent)
+
+    def test_concurrent_target_and_incomplete_root_are_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "install"
+            rename = DIST.rename_new
+
+            def competing_init(source, destination):
+                with patch.object(DIST, "rename_new", side_effect=rename):
+                    DIST.initialize(destination)
+                stat = destination.stat()
+                try:
+                    rename(source, destination)
+                finally:
+                    self.assertTrue(os.path.samestat(stat, destination.stat()))
+
+            with patch.object(DIST, "rename_new", side_effect=competing_init):
+                with self.assertRaises(FileExistsError):
+                    DIST.initialize(root)
+            self.assertEqual(DIST.status(root), {"selected_release_id": None})
+            incomplete = Path(tmp) / "incomplete"
+            incomplete.mkdir(mode=0o700)
+            (incomplete / "releases").mkdir(mode=0o700)
+            stat = incomplete.stat()
+            with self.assertRaisesRegex(ValueError, "created by worker-dist.py init"):
+                DIST.resume_initialize(incomplete)
+            self.assertTrue(os.path.samestat(stat, incomplete.stat()))
+            self.assertEqual(list(incomplete.iterdir()), [incomplete / "releases"])
+
+
 if __name__ == "__main__":
     unittest.main()

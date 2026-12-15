@@ -69,7 +69,7 @@ def rename_new(source, destination):
     try:
         rename = libc.renameat2
     except AttributeError:
-        raise OSError(errno.ENOSYS, "atomic bundle publication requires renameat2") from None
+        raise OSError(errno.ENOSYS, "atomic directory publication requires renameat2") from None
     rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
     rename.restype = ctypes.c_int
     if rename(AT_FDCWD, os.fsencode(source), AT_FDCWD, os.fsencode(destination), RENAME_NOREPLACE):
@@ -322,12 +322,22 @@ def build_bundle(output_dir, ref, image, fdb_sdk=None):
 
 
 def initialize(root):
-    root.mkdir(mode=0o700)
-    (root / "releases").mkdir(mode=0o700)
-    (root / ".cryovault-dev-install").write_text(ROOT_MARKER)
-    sync_path(root / ".cryovault-dev-install")
-    sync_path(root)
-    sync_path(root.parent)
+    with tempfile.TemporaryDirectory(prefix=".cvw-init-", dir=root.parent) as name:
+        candidate = Path(name)
+        releases = candidate / "releases"
+        marker = candidate / ".cryovault-dev-install"
+        releases.mkdir(mode=0o700)
+        marker.write_text(ROOT_MARKER)
+        sync_path(marker)
+        sync_path(releases)
+        sync_path(candidate)
+        rename_new(candidate, root)
+        sync_path(root.parent)
+
+
+def resume_initialize(root):
+    with lock_root(root):
+        sync_path(root.parent)
 
 
 @contextlib.contextmanager
@@ -434,6 +444,7 @@ def main():
     inspect.add_argument("bundle", type=Path)
     init = commands.add_parser("init", help="create a new private development installation")
     init.add_argument("root", type=Path)
+    init.add_argument("--resume", action="store_true", help="verify and sync an already published installation root")
     install = commands.add_parser("stage", help="verify and install a version without changing current")
     install.add_argument("root", type=Path)
     install.add_argument("bundle", type=Path)
@@ -463,7 +474,10 @@ def main():
     elif args.command == "dependencies":
         print(json.dumps(dependencies(args.bundle), sort_keys=True))
     elif args.command == "init":
-        initialize(args.root)
+        if args.resume:
+            resume_initialize(args.root)
+        else:
+            initialize(args.root)
     elif args.command == "stage":
         print(stage(args.root, args.bundle, args.expect_release))
     elif args.command == "status":
