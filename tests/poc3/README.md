@@ -203,3 +203,21 @@ python3.11 -u -m tests.poc3.capacity_calibration /path/to/fdb \
 族编码字节。最终逐键比较预期样本并计算内容摘要。写入阶段以实际 FDB 数据
 目录为准，在低于配置的文件系统空闲保留量时终止。延迟来自隔离探针直接访问
 FDB，容量、业务吞吐、复制放大和故障恢复仍按实际部署档位验收。
+
+### v1.1 千万对象基线
+
+使用独立磁盘空间、隔离测试 FDB 及前述环境设置运行。以下单版单 Chunk
+样本从 100 万增量至 1000 万，重写辅助记录后进行全量读回。运行过程定期
+向标准错误报告已经提交的对象数和读取校验到的行数；终态以 JSON Lines
+报告的全部阶段和进程退出结果为准。
+
+```sh
+python3.11 -u -m tests.poc3.capacity_calibration /path/to/fdb \
+  --objects 1000000 10000000 --profile 1x1 --batch-objects 200 \
+  --sample-seconds 2 --settle-seconds 120 --write-seconds 14400 --verify-seconds 14400 \
+  --min-free-gib 80 --full-readback --report /path/to/new-ten-million-report.jsonl
+```
+
+对照报告分别保留 Storage 主文件和 WAL、TLog 数据及队列、无负载时的基础
+分配、各阶段采样峰值和完整读回。后续档位使用目标拓扑与硬件，期间继续记录
+容量余量、恢复与扩容行为。

@@ -160,3 +160,16 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 `python3.11 -m tests.poc_endurance.summarize report`，核对是否为 `duration_complete`、
 实测单调时钟、所有对象摘要以及故障和资源趋势。提前停机或重启形成独立会话。
 正式 AT‑030 仍要求真实多节点、介质、生产负载与物理故障环境。
+
+## node99 FDB 千万对象基线
+
+2026‑12‑15 02:25 UTC 使用源码 `6bd9bde` 启动 `cryovault-fdb-ten-million.service`，
+运行目录为 `/home/cryovault-fdb-ten-million.VcTITWCy`。单 FDB 7.4.8 SSD 进程，
+单版单 Chunk，由 100 万追加至 1000 万，重写后预计逐键核对 1.3 亿条记录。
+报告及 FDB 临时文件位于同一隔离目录，写入低于 80 GiB 文件系统余量时退出。
+服务时间上限 12 小时、内存上限 8 GiB。
+
+先从 `systemctl show cryovault-fdb-ten-million -p MainPID -p ActiveState -p SubState -p Result -p ExecMainStatus`
+获取当前进程和状态，再从单元日志及 `ten-million.jsonl` 检查阶段。核对退出状态、
+全量行数与摘要以及 Storage/TLog 观察窗后再归档。node94 的百万多版样本继续
+使用原进程和报告。
