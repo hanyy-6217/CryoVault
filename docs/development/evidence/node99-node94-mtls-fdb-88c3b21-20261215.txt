@@ -1,0 +1,8 @@
+88c3b21089108e468a4c16bb09b452060bdb1111
+remote_fixture=/var/tmp/cryovault-mtls-fdb.S3Vptfv7
+Database created
+bash: line 1: 3317188 Killed                  timeout --kill-after=2 35 python3.11 -m tests.poc_dataplane.mtls_resume --interrupt-receiver tls-fixture
+Exit request sent.
+Exit request sent.
+{"certificate_validity_utc": {"not_after": "20261215063716Z", "not_before": "20261215053216Z"}, "final": {"checkpoint": [3, 72745], "sha256": "0ab70a77763214ad7d9c1186caa6b46041619e991e7b7acd8428b51763d51abf"}, "native_fdb_checkpoints": {"after-commit": [2, 69632], "after_receiver_terminated": [1, 4096], "before-commit": [1, 4096], "resumed": [3, 72745]}, "old_owner_rejected": true, "partial_payload_bytes": 21321, "private_keys_transferred": false, "receiver_clock_offset_seconds": [-45.762, -44.503], "receiver_host": "node94", "receiver_processes": [3317189, 3317346], "resume": {"checkpoint": [1, 4096], "denied": ["PEER_DID_NOT_RETURN_A_CERTIFICATE", "TLSV1_ALERT_UNKNOWN_CA", "WRONG_SENDER_SAN"], "sender": "sender.cryo.test", "sha256": "f62f30ea631f19a7c59ef167dbe7714b289e61b066d7c6cbf70dccccf2d2b394", "tls": "TLSv1.3"}, "sender_host": "node99", "snapshot_path": "read-only SSH SQLite backup", "transport": "TLSv1.3 over SSH local forwarding", "verified_bytes": 72745}
+remote_private_key_cleanup=verified
