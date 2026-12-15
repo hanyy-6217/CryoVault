@@ -8,7 +8,7 @@ import tempfile
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc4.fdb_probe import commit, local_cluster
+from tests.poc4.fdb_probe import commit, expect_conflict, local_cluster
 from tests.poc_recovery.backup_restore_probe import (
     agent, backup_tools, checkpoint_version, isolated_config, keyspace_digest, run_cli, snapshot,
 )
@@ -19,17 +19,6 @@ from tests.poc_recovery.target_rebuild_probe import Source, Target
 
 CASE = "checkpoint-rebuild"
 LATER = exported(NEXT_END, (30, "archive:later", b"third-range"))
-
-
-def apply_checkpoint(target, receipt):
-    tr = target.transaction()
-    assert target.target_receipt_at(tr, receipt) == receipt
-    for _, event in target.verified_rows(tr, receipt):
-        action, _ = tuples.unpack(event)
-        operation, name = action.split(":")
-        tr[target.key("version", name)] = {"retire": b"RETIRED", "archive": b"LIVE"}[operation]
-    tr[target.key("checkpoint-applied")] = tuples.pack((FIRST_END,))
-    commit(tr)
 
 
 def restore_checkpoint(original, original_cluster, replacement, replacement_cluster, tools, work):
@@ -70,7 +59,7 @@ def exercise(release, tools, work):
         first_receipt, next_receipt = source.receipt(FIRST), source.receipt(NEXT)
         commit(original.store_content(FIRST))
         commit(original.prepare_target_confirmation(first_receipt))
-        apply_checkpoint(original, first_receipt)
+        commit(original.prepare_apply_checkpoint(FIRST_END))
         commit(source.activate(None, prior, CHECKPOINT))
         commit(source.accept(original.deliver(first_receipt)))
         commit(source.prepare_trim(FIRST_END, 1))
@@ -85,15 +74,31 @@ def exercise(release, tools, work):
         applied = replacement.key("checkpoint-applied")
         del replacement_db[applied]
         assert replacement.resume_checkpoint(prior, current, FIRST_END) is None
+        replacement_db[applied] = tuples.pack((FIRST_END,))
+        assert replacement.resume_checkpoint(prior, current, FIRST_END) is None
         replacement_db[applied] = restored[applied]
         sequence, digest, _ = FIRST[3][0]
         page = replacement.key("manifest", sequence, digest)
         del replacement_db[page]
         assert replacement.resume_checkpoint(prior, current, FIRST_END) is None
         replacement_db[page] = restored[page]
+        old_version = replacement.key("version", "old")
+        ready = replacement.resume_checkpoint(prior, current, FIRST_END)
+        assert ready is not None
+        replacement_db[old_version] = b"LIVE"
+        assert replacement.resume_checkpoint(prior, current, FIRST_END) is None
+        expect_conflict(ready)
+        del replacement_db[old_version]
+        assert replacement.resume_checkpoint(prior, current, FIRST_END) is None
+        assert source.prepare_trim(NEXT_END, 1) is None
+        assert_intact(source, NEXT)
+        replacement_db[old_version] = restored[old_version]
         commit(replacement.resume_checkpoint(prior, current, FIRST_END))
         replacement = Target(replacement_db, CASE)
         assert replacement.admission() == tuples.pack((current, FIRST_END))
+        replacement_db[old_version] = b"LIVE"
+        assert replacement.admission() is None
+        replacement_db[old_version] = restored[old_version]
         assert replacement.deliver(first_receipt) is None
         assert replacement.store_content(FIRST) is None
         del replacement_db[replacement.key("receipt", FIRST_END)]
@@ -135,7 +140,9 @@ def exercise(release, tools, work):
             "old_receipt_rejected": True, "missing_applied_marker_and_page_rejected": True,
             "partial_next_range_rejected": True, "stale_target_rejected": True,
             "supported_checkpoint_and_consumers_required": True, "later_boundary_retained": LATER[1],
-            "restored_tombstone_retained": True,
+            "restored_tombstone_retained": True, "stale_state_activation_conflict": 1020,
+            "missing_and_resurrected_tombstone_rejected": True, "bare_applied_watermark_rejected": True,
+            "admission_rechecks_restored_state": True,
         }, sort_keys=True), flush=True)
 
 

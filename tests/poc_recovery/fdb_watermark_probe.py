@@ -128,18 +128,7 @@ def rolling_checkpoint(primary, replica):
     assert_intact(source, next_export)
     assert target.roll_checkpoint(source.observed_checkpoint()) is None
 
-    # Model the durable applied checkpoint using the actual verified event rows.
-    applied = target.transaction()
-    for export in exports[:-1]:
-        rows = target.verified_rows(applied, target.receipt(export))
-        assert rows is not None
-        for _, record in rows:
-            action, _ = tuples.unpack(record)
-            operation, version = action.split(":")
-            assert operation == "archive"
-            applied[target.key("version", version)] = b"LIVE"
-    applied[target.key("checkpoint-applied")] = tuples.pack((through,))
-    commit(applied)
+    commit(target.prepare_apply_checkpoint(through))
     assert target.roll_checkpoint(source.observed_checkpoint()) is None
     for key in (source.key("supported-checkpoint"), *(source.key("consumer", name) for name in CONSUMERS)):
         primary[key] = tuples.pack((through,))
@@ -149,9 +138,17 @@ def rolling_checkpoint(primary, replica):
     assert proof == tuples.pack((source.identity, incarnation, through))
     assert target.roll_checkpoint(tuples.pack((source.identity, (2, "other"), through))) is None
     applied_key = target.key("checkpoint-applied")
+    original_applied = replica[applied_key]
     del replica[applied_key]
     assert target.roll_checkpoint(proof) is None
-    replica[applied_key] = tuples.pack((through,))
+    replica[applied_key] = original_applied
+    version_key = target.key("version", f"version-{through}")
+    pending = target.roll_checkpoint(proof)
+    assert pending is not None
+    del replica[version_key]
+    expect_conflict(pending)
+    assert target.roll_checkpoint(proof) is None
+    replica[version_key] = b"LIVE"
 
     earlier_page = exports[0][3][0]
     sequence, page_id, body = earlier_page
@@ -175,7 +172,7 @@ def rolling_checkpoint(primary, replica):
     assert_intact(source, next_export)
     assert replica[target.key("version", f"version-{through}")] == b"LIVE"
     print(f"P4-14: rolled the live target after {PREFIX_SCAN_LIMIT} confirmed ranges, "
-          f"stale roll conflicted (1020), resumed at {through} and confirmed {next_export[1]}", flush=True)
+          f"state and manifest changes fenced the stale roll (1020), resumed at {through} and confirmed {next_export[1]}", flush=True)
 
 
 def main():

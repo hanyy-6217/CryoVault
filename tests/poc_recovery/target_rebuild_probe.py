@@ -1,5 +1,6 @@
 """P4-14 fixture for source fencing when a disposable target is rebuilt."""
 
+from hashlib import sha256
 import json
 
 import fdb.tuple as tuples
@@ -11,6 +12,7 @@ from tests.poc_recovery.remote_ack_probe import (
 )
 
 REBUILDING = b"REBUILDING"
+CHECKPOINT_VERSION_LIMIT = 256
 
 
 def valid_target(target):
@@ -101,7 +103,64 @@ class Source(Stream):
 class Target(Stream):
     def start(self, incarnation):
         self.seed()
-        self.db[self.key("incarnation")] = tuples.pack(incarnation)
+        tr = self.transaction()
+        tr[self.key("incarnation")] = tuples.pack(incarnation)
+        digest = self.state_digest(tr)
+        assert digest == sha256(tuples.pack(())).digest()
+        tr[self.key("checkpoint-state")] = tuples.pack((self.identity, incarnation, CHECKPOINT, digest))
+        commit(tr)
+
+    def state_digest(self, tr):
+        span = tuples.range(self.prefix + ("version",))
+        rows = list(tr.get_range(span.start, span.stop, limit=CHECKPOINT_VERSION_LIMIT + 1))
+        if len(rows) > CHECKPOINT_VERSION_LIMIT:
+            return None
+        values = []
+        key_fields = len(self.prefix) + 1
+        for row in rows:
+            fields = receipt_fields(row.key)[key_fields:]
+            if len(fields) != 1 or not isinstance(fields[0], str) or row.value not in (b"LIVE", b"RETIRED"):
+                return None
+            values.append((fields[0], row.value))
+        return sha256(tuples.pack(tuple(values))).digest()
+
+    def matches_checkpoint_state(self, tr, incarnation, checkpoint):
+        digest = self.state_digest(tr)
+        return (digest is not None and tr[self.key("checkpoint-state")].value ==
+                tuples.pack((self.identity, incarnation, checkpoint, digest)))
+
+    def prepare_apply_checkpoint(self, end):
+        tr = self.transaction()
+        prior = self.checkpoint_at(tr)
+        incarnation = receipt_fields(tr[self.key("incarnation")].value)
+        confirmed = receipt_fields(tr[self.confirmed].value)
+        if (type(end) is not int or prior is None or end <= prior or not valid_target(incarnation)
+                or len(confirmed) != 1 or type(confirmed[0]) is not int or end > confirmed[0]
+                or not self.matches_checkpoint_state(tr, incarnation, prior)
+                or not self.verified_target_prefix(tr, end)):
+            return None
+        applied = receipt_fields(tr[self.key("checkpoint-applied")].value)
+        if applied and (len(applied) != 5 or applied[3] != prior):
+            return None
+        for _, event in self.range_rows(tr, prior, end):
+            action, _ = tuples.unpack(event)
+            operation, separator, name = action.partition(":")
+            if not separator or not name or operation not in ("retire", "archive"):
+                return None
+            tr[self.key("version", name)] = b"RETIRED" if operation == "retire" else b"LIVE"
+        digest = self.state_digest(tr)
+        if digest is None:
+            return None
+        tr[self.key("checkpoint-applied")] = tuples.pack((self.identity, incarnation, prior, end, digest))
+        return tr
+
+    def verified_application(self, tr, incarnation, prior, end):
+        digest = self.state_digest(tr)
+        observed = tr[self.key("checkpoint-applied")].value
+        if (digest is not None and observed == tuples.pack((self.identity, incarnation, prior, end, digest))
+                and self.verified_target_prefix(tr, end)):
+            return digest
+        return None
 
     def admission(self):
         """Return this fixture's independently observed identity and checkpoint."""
@@ -109,6 +168,8 @@ class Target(Stream):
         incarnation = receipt_fields(tr[self.key("incarnation")].value)
         checkpoint = self.checkpoint_at(tr)
         if not valid_target(incarnation) or checkpoint is None or tr[self.cutoff].value != tuples.pack((checkpoint,)):
+            return None
+        if not self.matches_checkpoint_state(tr, incarnation, checkpoint):
             return None
         return tuples.pack((incarnation, checkpoint))
 
@@ -121,10 +182,12 @@ class Target(Stream):
         boundary = tuples.pack((checkpoint,))
         prior_checkpoint = self.checkpoint_at(tr)
         if (tr[incarnation].value != tuples.pack(previous) or prior_checkpoint is None
-                or checkpoint < prior_checkpoint or tr[self.confirmed].value != boundary
-                or tr[self.key("checkpoint-applied")].value != boundary
-                or not self.verified_target_prefix(tr, checkpoint)):
+                or checkpoint < prior_checkpoint or tr[self.confirmed].value != boundary):
             return None
+        digest = self.verified_application(tr, previous, prior_checkpoint, checkpoint)
+        if digest is None:
+            return None
+        tr[self.key("checkpoint-state")] = tuples.pack((self.identity, target, checkpoint, digest))
         tr[incarnation] = tuples.pack(target)
         tr[self.checkpoint] = boundary
         tr[self.cutoff] = boundary
@@ -143,10 +206,12 @@ class Target(Stream):
         confirmed = receipt_fields(tr[self.confirmed].value)
         if (prior is None or through <= prior or len(confirmed) != 1
                 or type(confirmed[0]) is not int or through > confirmed[0]
-                or tr[self.key("incarnation")].value != tuples.pack(incarnation)
-                or tr[self.key("checkpoint-applied")].value != boundary
-                or not self.verified_target_prefix(tr, through)):
+                or tr[self.key("incarnation")].value != tuples.pack(incarnation)):
             return None
+        digest = self.verified_application(tr, incarnation, prior, through)
+        if digest is None:
+            return None
+        tr[self.key("checkpoint-state")] = tuples.pack((self.identity, incarnation, through, digest))
         tr[self.checkpoint] = boundary
         tr[self.cutoff] = boundary
         return tr
