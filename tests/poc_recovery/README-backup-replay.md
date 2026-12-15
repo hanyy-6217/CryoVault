@@ -34,3 +34,25 @@ LD_LIBRARY_PATH=/path/to/fdb \
 ```
 
 二进制和 Python 绑定的准备方式与 [原生备份验收](README-backup.md) 相同。目录只是异地与介质的模型，字节水位来自该样本的实际读回。不同站点的 FDB 与媒体对账、服务解禁、RTO/RPO 承诺和生产恢复权限仍需独立验收。
+
+### 两主机独立恢复
+
+`backup_transfer_probe export` 创建新的私有交付目录，包含已验证物理备份、
+检查点后的有序事件页、模拟异地字节和独立范围证明。只存在源端的 Staging
+留在交付目录之外。源端提交末段删除、停止测试 FDB 并确认其不可达后，
+才输出整个交付目录的 SHA-256。源与目的均使用各自本机的新建回环 FDB。
+
+```sh
+python3.11 -m tests.poc_recovery.backup_transfer_probe export \
+  "$fdb_release" "$verified_client_root" "$new_package"
+python3.11 -m tests.poc_recovery.backup_transfer_probe restore \
+  "$target_fdb_release" "$target_client_root" "$received_package" \
+  --expected-sha256 "$pinned_source_digest"
+```
+
+中间通过已授权渠道将交付目录复制到目标主机，独立传递源端摘要。
+目标先核对整个交付包及私有副本，再创建目标 FDB。恢复检查点并核对完整键
+空间后，逐项验证缺页、迟到回执、已删除旧对象的隔离和按范围开放。
+目标不连接源 FDB。RPO 区间仅使用源端单调时钟；目标的恢复和对账用时
+由目标单调时钟分别测量。此试验使用模拟介质和两台测试主机，生产异地
+故障域、实际异地落盘机制和业务 RPO/RTO 仍按 ADR-009 与 QA-PLAN 验收。

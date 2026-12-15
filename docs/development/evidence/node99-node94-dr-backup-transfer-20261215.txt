@@ -1,0 +1,16 @@
+{"checkpoint": 20230148, "package_sha256": "2896544f7326644b8a6c716c29707a4b091a6f11081f3a3c0d47d1ca6f38e5c7", "source": "node99", "source_offline_verified": true}
+558fa843fda7d2c40b5d0c5dcf4abe4925323ebe0fe3a4087e47cdc4df7b675a  tests/poc_recovery/backup_transfer_probe.py
+2182c920d6672f7a8a7ceb5f87c394d1119f532eeb05c8a9fca6c0c22c1983f2  tests/poc_recovery/backup_replay_probe.py
+    raise ValueError("recovery package does not match the pinned source digest")
+ValueError: recovery package does not match the pinned source digest
+Database created
+CR4-003 physical recovery: reordered/missing predecessor suppressed logical reads; missing migration page held both cursors at 13, retirement stayed applied
+AT-045 known prefix: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads
+CR4-003 physical recovery: replayed 4 exact-once receipts through 18; old version retired, survivor relocated, no auto-unlock
+CR4-003 byte evidence: logical_watermark=18 byte_watermark=16; survivor verified 5400 B SHA-256 37866605e694098f269793553c79a9ae9d8bd7f0723e48ee0b1251a278064155; missing/corrupt media suppressed; staging-only source bytes unavailable offsite
+AT-045 source-loss scope: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads
+AT-045 native restore: scope unknown after source loss, offsite confirmed/applied=18, acknowledged delete=21 (source FDB commit version 35345549) absent; valid old bytes denied globally, then only reconciled unaffected bytes exposed; unpinned, changed, duplicate or stale scope denied; absent watermarks or missing loss markers denied; valid reappearing offline bytes denied and write unlock remained blocked
+AT-051 shared monotonic clock (ns relative to first source commit attempt): source commit brackets={11: (0, 3123058), 13: (3194832, 5996686), 16: (6974411, 11526105), 18: (12338232, 15742814), 21: (20494070, 23494150)}; source loss bracket=(93952505, 157954416); latest source acknowledgement seq=21, FDB version=35345549, age at loss in ms=[70.458, 137.460]
+AT-051 missing migration page: logical seq=13 RPO_ms=[87.956, 154.760]; readable-byte seq=13 RPO_ms=[87.956, 154.760]; logical-to-byte gap_ms=[0.000, 0.000]
+AT-051 complete prefix and local-only Staging: logical seq=18 RPO_ms=[78.210, 145.616]; readable-byte seq=16 RPO_ms=[82.426, 150.980]; logical-to-byte gap_ms=[0.812, 8.768]
+{"byte_watermark": 16, "checkpoint": 20230148, "checkpoint_sha256": "e1cf53c1258308f7a262fda7495264dcbaa385dd1197df57c649db7d04678d2f", "logical_watermark": 18, "package_sha256": "2896544f7326644b8a6c716c29707a4b091a6f11081f3a3c0d47d1ca6f38e5c7", "pre_replay_restore_ms": 1060.481737, "restored_keys": 15, "source": "node99", "target": "node94", "target_reconciliation_ms": 352.444699, "write_unlock": false}
