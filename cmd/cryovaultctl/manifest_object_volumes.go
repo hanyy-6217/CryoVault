@@ -13,6 +13,8 @@ import (
 
 func extractManifestObjectVolumes(evidence io.Reader, args []string) ([]byte, error) {
 	flags := flag.NewFlagSet("manifest extract-object-volumes", flag.ContinueOnError)
+	output := flags.String("output", "", "publish the verified object to a new local file")
+	maxBytes := flags.Uint64("max-bytes", 1<<30, "maximum bytes for file output")
 	var directories, evidenceFiles []string
 	flags.Func("volume-dir", "local spool with pages and segments subdirectories (repeat in evidence order)", func(path string) error {
 		directories = append(directories, path)
@@ -59,6 +61,11 @@ func extractManifestObjectVolumes(evidence io.Reader, args []string) ([]byte, er
 			OpenSegment: func(id string) (manifest.Segment, int64, error) {
 				return openManifestSegment(segments, id)
 			},
+		})
+	}
+	if *output != "" {
+		return nil, writeManifestOutput(*output, func(writer io.Writer) error {
+			return manifest.WriteSpanningObject(writer, *maxBytes, sources, object, chunks)
 		})
 	}
 	return manifest.ExtractSpanningObject(sources, object, chunks)

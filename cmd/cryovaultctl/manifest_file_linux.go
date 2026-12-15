@@ -68,6 +68,49 @@ func openManifestSpool(path string) (pages, segments *os.File, err error) {
 	return pages, segments, nil
 }
 
+func writeManifestOutput(path string, verify func(io.Writer) error) (result error) {
+	parent, name := filepath.Split(path)
+	if name == "" || name == "." || name == ".." {
+		return fmt.Errorf("invalid manifest output file name %q", path)
+	}
+	fd, err := unix.Open(filepath.Clean(parent), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("open manifest output directory: %w", err)
+	}
+	defer unix.Close(fd)
+	var existing unix.Stat_t
+	if err := unix.Fstatat(fd, name, &existing, unix.AT_SYMLINK_NOFOLLOW); !errors.Is(err, unix.ENOENT) {
+		if err == nil {
+			err = os.ErrExist
+		}
+		return fmt.Errorf("manifest output %q: %w", path, err)
+	}
+	staging, err := os.MkdirTemp("/proc/self/fd/"+strconv.Itoa(fd), ".cryovault-rescue-")
+	if err != nil {
+		return fmt.Errorf("stage manifest output: %w", err)
+	}
+	defer func() { result = errors.Join(result, os.Remove(staging)) }()
+	candidate, err := os.OpenFile(filepath.Join(staging, "object"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("create provisional manifest output: %w", err)
+	}
+	defer func() { result = errors.Join(result, os.Remove(candidate.Name())) }()
+	verifyErr := verify(candidate)
+	if verifyErr == nil {
+		verifyErr = candidate.Sync()
+	}
+	if err := errors.Join(verifyErr, candidate.Close()); err != nil {
+		return err
+	}
+	if err := unix.Linkat(unix.AT_FDCWD, candidate.Name(), fd, name, 0); err != nil {
+		return fmt.Errorf("publish verified manifest output %q: %w", path, err)
+	}
+	if err := unix.Fsync(fd); err != nil {
+		return fmt.Errorf("verified output %q was linked but directory sync failed: %w", path, err)
+	}
+	return nil
+}
+
 func openManifestSegment(directory *os.File, id string) (manifest.Segment, int64, error) {
 	file, info, err := openRegularFile(int(directory.Fd()), id, "segment file", 0)
 	if err != nil {

@@ -16,6 +16,8 @@ func extractManifestObject(evidence io.Reader, args []string) ([]byte, error) {
 	flags := flag.NewFlagSet("manifest extract-object", flag.ContinueOnError)
 	dir := flags.String("segment-dir", "", "directory with local raw files named by segment ID")
 	objectFile := flags.String("object-evidence", "", "independent object version and complete chunk evidence file")
+	output := flags.String("output", "", "publish the verified object to a new local file")
+	maxBytes := flags.Uint64("max-bytes", 1<<30, "maximum bytes for file output")
 	if err := flags.Parse(args); err != nil {
 		return nil, err
 	}
@@ -39,9 +41,15 @@ func extractManifestObject(evidence io.Reader, args []string) ([]byte, error) {
 		return nil, err
 	}
 	defer segments.Close()
-	return manifest.ExtractObject(want, object, openPage, func(id string) (manifest.Segment, int64, error) {
+	openSegment := func(id string) (manifest.Segment, int64, error) {
 		return openManifestSegment(segments, id)
-	})
+	}
+	if *output != "" {
+		return nil, writeManifestOutput(*output, func(writer io.Writer) error {
+			return manifest.WriteObject(writer, *maxBytes, want, object, openPage, openSegment)
+		})
+	}
+	return manifest.ExtractObject(want, object, openPage, openSegment)
 }
 
 func readManifestObjectEvidence(reader io.Reader) (manifest.ObjectExpectation, error) {

@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +78,56 @@ func writeVolumeFixtureFile(t *testing.T, path string, value []byte) {
 	t.Helper()
 	if err := os.WriteFile(path, value, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestExtractManifestObjectVolumesFilePublishesOnlyVerifiedBytes(t *testing.T) {
+	root, options, evidence := volumeObjectFixture(t, false)
+	path := filepath.Join(root, "rescued-object")
+	options = append(options, "--output", path, "--max-bytes", "10")
+	badDigest := strings.Replace(evidence, "936a", "836a", 1)
+	if _, err := extractManifestObjectVolumes(strings.NewReader(badDigest), options); err == nil || !strings.Contains(err.Error(), "whole object SHA-256 mismatch") {
+		t.Fatalf("bad whole digest returned %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("invalid object exposed output: %v", err)
+	}
+	options[len(options)-1] = "9"
+	if _, err := extractManifestObjectVolumes(strings.NewReader(evidence), options); err == nil || !strings.Contains(err.Error(), "exceeds extraction limit") {
+		t.Fatalf("byte limit returned %v", err)
+	}
+	options[len(options)-1] = "10"
+	if payload, err := extractManifestObjectVolumes(strings.NewReader(evidence), options); err != nil || len(payload) != 0 {
+		t.Fatalf("file output returned stdout bytes or an error: %q %v", payload, err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "helloworld" {
+		t.Fatalf("verified file contents %q, %v", data, err)
+	}
+	if _, err := extractManifestObjectVolumes(strings.NewReader(evidence), options); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("existing output returned %v", err)
+	}
+	if matches, err := filepath.Glob(filepath.Join(root, ".cryovault-rescue-*")); err != nil || len(matches) != 0 {
+		t.Fatalf("provisional file was not removed: %v %v", matches, err)
+	}
+}
+
+func TestManifestOutputPreservesConcurrentDestination(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "rescued-object")
+	err := writeManifestOutput(path, func(writer io.Writer) error {
+		if _, err := io.WriteString(writer, "verified"); err != nil {
+			return err
+		}
+		return os.WriteFile(path, []byte("other writer"), 0o600)
+	})
+	if !errors.Is(err, os.ErrExist) {
+		t.Fatalf("concurrent arrival returned %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "other writer" {
+		t.Fatalf("concurrent output overwritten: %q, %v", data, err)
+	}
+	if matches, err := filepath.Glob(filepath.Join(root, ".cryovault-rescue-*")); err != nil || len(matches) != 0 {
+		t.Fatalf("provisional file was not removed: %v %v", matches, err)
 	}
 }
 
