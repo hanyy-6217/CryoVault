@@ -353,3 +353,4 @@
 - CR4‑001 双机完成批次预写、封存与卷准入的三类竞争，旧记录保持隔离，卷换代后必须使用新 Attempt。[原始输出](evidence/p4-prewrite-fence-266f5de-20261215.txt)
 - node94 AT‑007 五档目录介质复跑已终态通过，读回 3,289,387,008 字节。真实介质验收仍待设备准入。[原始终态](evidence/node94-at007-receipt-full-terminal-9d3912e-20261215.txt)
 - CR4‑002 已验证隔离 Staging 删除领取与后端受理分离，覆盖后到恢复依赖、换主、保留修订及受理应答未知。未知时保持原操作和占用，已确认对照只执行一次。[双机证据](evidence/p0-cr4-002-staging-execution-49a2120-20261215.txt)
+- CR4‑003 的 P4‑14 恢复准入增加实际版本及墓碑摘要比较，并复验活目标滚动检查点和双侧原生 `1021`。旧探针接受复活版本的问题已在隔离原生 FDB 修复。[双机证据](evidence/p0-cr4-003-materialized-checkpoint-0f7e1ef-20261215.txt)

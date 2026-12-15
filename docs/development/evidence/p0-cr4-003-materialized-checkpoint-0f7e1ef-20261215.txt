@@ -1,0 +1,49 @@
+Previous release admitted a native restored snapshot with a resurrected version (terminal exit 1)
+Database created
+Database created
+Database created
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/var/tmp/cryovault-dr-materialized/tests/poc_recovery/target_checkpoint_rebuild_probe.py", line 168, in <module>
+    main()
+  File "/var/tmp/cryovault-dr-materialized/tests/poc_recovery/target_checkpoint_rebuild_probe.py", line 164, in main
+    exercise(release, tools, Path(work))
+  File "/var/tmp/cryovault-dr-materialized/tests/poc_recovery/target_checkpoint_rebuild_probe.py", line 98, in exercise
+    assert replacement.resume_checkpoint(prior, current, FIRST_END) is None
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+node99
+0f7e1efe7e8970e6a40bd9407f1bc8a8fb6e2745
+Database created
+Database created
+Database created
+{"admission_rechecks_restored_state": true, "bare_applied_watermark_rejected": true, "case": "p4-14-native-restored-cutoff", "checkpoint_sha256": "5c9d84f9d9d6401e0a2f3afe0dd000c8f862d9c2be2523c3597f52fcbf2460ae", "isolated_fdb_instances": 3, "later_boundary_retained": 30, "missing_and_resurrected_tombstone_rejected": true, "missing_applied_marker_and_page_rejected": true, "native_backup_read_version": 23747440, "old_receipt_rejected": true, "partial_next_range_rejected": true, "restored_tombstone_retained": true, "restored_user_keys": 19, "source_cutoff_after_confirmation_and_guards": 25, "source_cutoff_before_rebuild": 18, "stale_state_activation_conflict": 1020, "stale_target_rejected": true, "supported_checkpoint_and_consumers_required": true}
+Database created
+Database created
+Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed
+P4-14: incomplete target, durable target/source acknowledgement absent, receipt identity mismatch, consumer/checkpoint lag, a retention-policy race and an unexpected stream row blocked trim; eligible trim removed exactly two events and three pages
+P4-14: rolled the live target after 64 confirmed ranges, state and manifest changes fenced the stale roll (1020), resumed at 74 and confirmed 75
+{"confirmed_while_damaged": 18, "crossing_offer_conflict": 1020, "source_after_repair": 25, "source_while_damaged": 10, "stale_confirmation_conflict": 1020, "target_outage": 1031, "trimmed_through": 18}
+Database created
+{"activation_required_matching_frozen_transition": true, "admission_below_trim_rejected": true, "case": "p4-14-target-rebuild", "checkpoint": 10, "durable_cutoff": 18, "freeze_committed_before_rebuild": true, "freeze_retained_after_controller_reopen": true, "isolated_fdb_instances": 3, "new_scope_receipt_accepted": true, "next_source_boundary_retained": 25, "old_deliveries_rejected": 2, "partial_target_confirmation_blocked": true, "source_content_intact_until_new_receipt": true, "source_events_trimmed": 2, "source_pages_trimmed": 3, "stale_confirmation_conflict": 1020, "stale_trim_conflict": 1020, "trim_winner_rejected_late_freeze": 1020, "verified_new_receipt_blocked_before_activation": true}
+P4-14 native 1021, 120 target-ack attempts: {'committed': 16, 'uncommitted': 2}; durable target receipt reconciled, zero early source trims, exact scoped cleanup
+P4-14 native 1021, 120 source-ack attempts: {'committed': 14, 'uncommitted': 4}; durable target receipt reconciled, zero early source trims, exact scoped cleanup
+
+node94
+0f7e1efe7e8970e6a40bd9407f1bc8a8fb6e2745
+Database created
+Database created
+Database created
+{"admission_rechecks_restored_state": true, "bare_applied_watermark_rejected": true, "case": "p4-14-native-restored-cutoff", "checkpoint_sha256": "5c9d84f9d9d6401e0a2f3afe0dd000c8f862d9c2be2523c3597f52fcbf2460ae", "isolated_fdb_instances": 3, "later_boundary_retained": 30, "missing_and_resurrected_tombstone_rejected": true, "missing_applied_marker_and_page_rejected": true, "native_backup_read_version": 23846341, "old_receipt_rejected": true, "partial_next_range_rejected": true, "restored_tombstone_retained": true, "restored_user_keys": 19, "source_cutoff_after_confirmation_and_guards": 25, "source_cutoff_before_rebuild": 18, "stale_state_activation_conflict": 1020, "stale_target_rejected": true, "supported_checkpoint_and_consumers_required": true}
+Database created
+Database created
+Independent FDB endpoints: predecessor, missing/corrupted page, duplicate acknowledgement and deleted version assertions passed
+P4-14: incomplete target, durable target/source acknowledgement absent, receipt identity mismatch, consumer/checkpoint lag, a retention-policy race and an unexpected stream row blocked trim; eligible trim removed exactly two events and three pages
+P4-14: rolled the live target after 64 confirmed ranges, state and manifest changes fenced the stale roll (1020), resumed at 74 and confirmed 75
+{"confirmed_while_damaged": 18, "crossing_offer_conflict": 1020, "source_after_repair": 25, "source_while_damaged": 10, "stale_confirmation_conflict": 1020, "target_outage": 1031, "trimmed_through": 18}
+Database created
+{"activation_required_matching_frozen_transition": true, "admission_below_trim_rejected": true, "case": "p4-14-target-rebuild", "checkpoint": 10, "durable_cutoff": 18, "freeze_committed_before_rebuild": true, "freeze_retained_after_controller_reopen": true, "isolated_fdb_instances": 3, "new_scope_receipt_accepted": true, "next_source_boundary_retained": 25, "old_deliveries_rejected": 2, "partial_target_confirmation_blocked": true, "source_content_intact_until_new_receipt": true, "source_events_trimmed": 2, "source_pages_trimmed": 3, "stale_confirmation_conflict": 1020, "stale_trim_conflict": 1020, "trim_winner_rejected_late_freeze": 1020, "verified_new_receipt_blocked_before_activation": true}
+P4-14 native 1021, 120 target-ack attempts: {'committed': 10, 'uncommitted': 4}; durable target receipt reconciled, zero early source trims, exact scoped cleanup
+P4-14 native 1021, 120 source-ack attempts: {'committed': 10, 'uncommitted': 4}; durable target receipt reconciled, zero early source trims, exact scoped cleanup
