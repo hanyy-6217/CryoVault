@@ -306,6 +306,34 @@ class VersionFlow(Flow):
         if tr is not None:
             commit(tr)
 
+    def prepare_recovery_dependency(self, blob, dependency_id, generation):
+        tr = self.transaction()
+        dependency = self.key("shared-dependency", blob, dependency_id)
+        if tr[dependency].value is not None:
+            return None
+        for source in SOURCES:
+            if tr[self.key("source", source, blob)].value != b"ACTIVE":
+                return None
+        tr[dependency] = tuples.pack((generation,))
+        return tr
+
+    def prepare_recovery_release(self, blob, dependency_id, generation):
+        tr = self.transaction()
+        dependency = self.key("shared-dependency", blob, dependency_id)
+        if tr[dependency].value != tuples.pack((generation,)):
+            return None
+        del tr[dependency]
+        return tr
+
+    def has_reference_prefix(self, tr, prefix):
+        span = tuples.range(self.prefix + prefix)
+        return bool(list(tr.get_range(span.start, span.stop, limit=1)))
+
+    def has_collection_dependency(self, tr, source, blob):
+        return any(self.has_reference_prefix(tr, prefix) for prefix in (
+            ("pin", source, blob), ("dependency", source, blob), ("shared-dependency", blob),
+        ))
+
     def prepare_claim(self, source, blob, operation):
         tr = self.transaction()
         guard = self.key("source", source, blob)
@@ -316,11 +344,8 @@ class VersionFlow(Flow):
             return "replayed"
         if tr[guard].value != b"ACTIVE":
             return None
-        source_dependencies = ((prefix, source, blob) for prefix in ("ref", "pin", "dependency"))
-        for key_prefix in (*source_dependencies, ("shared-dependency", blob)):
-            span = tuples.range(self.prefix + key_prefix)
-            if list(tr.get_range(span.start, span.stop, limit=1)):
-                return None
+        if self.has_reference_prefix(tr, ("ref", source, blob)) or self.has_collection_dependency(tr, source, blob):
+            return None
         tr[guard] = b"CLAIMED"
         tr[receipt] = operation
         return tr

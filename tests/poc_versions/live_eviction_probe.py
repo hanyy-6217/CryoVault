@@ -102,10 +102,8 @@ class Tiered(VersionFlow):
         owners = list(tr.get_range(refs.start, refs.stop, limit=2))
         if [(row.key, row.value) for row in owners] != [(self.stage_ref, b"LIVE")]:
             return None
-        for kind in ("pin", "dependency"):
-            span = tuples.range(self.prefix + (kind, "staging", BLOB))
-            if list(tr.get_range(span.start, span.stop, limit=1)):
-                return None
+        if self.has_collection_dependency(tr, "staging", BLOB):
+            return None
         alternate = self.protection(tr)
         if alternate is None:
             return None
@@ -199,6 +197,8 @@ class Tiered(VersionFlow):
         generation, _, _, _, authorized = fields
         if authorized != ticket or tr[self.generation].value != tuples.pack((generation,)):
             return False
+        if self.has_collection_dependency(tr, "staging", BLOB):
+            return False
         for slot in slots:
             self.checked_bytes(self.media[slot], {"size": len(BODY), "sha256": BLOB})
         if not self.move_cache_file(backend_ticket, after_rename, after_sync):
@@ -243,7 +243,47 @@ def verify_versions(flow, *, hot):
         assert flow.prepare_claim(source, BLOB, b"retire-live-version") is None
 
 
+def exercise_recovery_dependencies(db, root):
+    checkpoint = b"checkpoint-10"
+    later_checkpoint = b"checkpoint-12"
+    for run in range(REPETITIONS):
+        early = Tiered(db, root / f"checkpoint-{run}", f"checkpoint-{run}")
+        eviction = early.prepare_evict()
+        commit(early.prepare_recovery_dependency(BLOB, checkpoint, 1))
+        expect_conflict(eviction)
+        commit(early.prepare_recovery_dependency(BLOB, later_checkpoint, 2))
+        assert early.prepare_recovery_release(BLOB, later_checkpoint, 1) is None
+        commit(early.prepare_recovery_release(BLOB, checkpoint, 1))
+        assert early.prepare_evict() is None
+        assert db[early.ticket] is None and early.staged.read_bytes() == BODY
+        assert not list(early.staged.parent.glob("evicted-*"))
+        verify_versions(early, hot=True)
+        commit(early.prepare_recovery_release(BLOB, later_checkpoint, 2))
+        commit(early.prepare_evict())
+        assert early.finish_eviction()
+        verify_versions(early, hot=False)
+
+        late = Tiered(db, root / f"stale-checkpoint-{run}", f"stale-checkpoint-{run}")
+        prepared = late.prepare_recovery_dependency(BLOB, checkpoint, 1)
+        commit(late.prepare_evict())
+        expect_conflict(prepared)
+        assert late.prepare_recovery_dependency(BLOB, checkpoint, 1) is None
+
+        # Inject a recovered dependency after admission. The executor must
+        # recheck authority before any filesystem change.
+        dependency = late.key("shared-dependency", BLOB, checkpoint)
+        db[dependency] = tuples.pack((1,))
+        assert not late.finish_eviction()
+        assert late.staged.read_bytes() == BODY and db[late.completion] is None
+        assert not list(late.staged.parent.glob("evicted-*"))
+        assert late.read(NAME, VERSION) == (DATA, VERSION, BODY)
+        commit(late.prepare_recovery_release(BLOB, checkpoint, 1))
+        assert late.finish_eviction() and not late.finish_eviction()
+        verify_versions(late, hot=False)
+
+
 def exercise(db, root):
+    exercise_recovery_dependencies(db, root)
     for run in range(REPETITIONS):
         early = Tiered(db, root / f"pin-{run}", f"pin-{run}")
         eviction = early.prepare_evict()
@@ -312,7 +352,8 @@ def exercise(db, root):
     print(json.dumps({"runs_per_race": REPETITIONS, "distinct_domains_required": len(DOMAINS),
                       "shared_cache_preserved": True, "signed_states_verified": 3,
                       "damaged_fallback_blocked": True, "post_admission_hold_blocked": True,
-                      "history_bytes_verified": len(BODY)}, sort_keys=True), flush=True)
+                      "shared_checkpoint_orders_verified": REPETITIONS * 2,
+                      "recovered_dependency_blocked_before_move": True, "history_bytes_verified": len(BODY)}, sort_keys=True), flush=True)
 
 
 def main():
