@@ -88,7 +88,7 @@ jobs:
           export LD_LIBRARY_PATH="$dir"
           python -u -m tests.poc3.capacity_probe "$dir" --objects 1000
           python -u -m tests.poc3.capacity_commit_probe "$dir"
-          python -m unittest -v tests.poc3.test_zone_trace
+          python -m unittest -v tests.poc3.test_zone_trace tests.poc3.test_capacity_matrix
           python -u -m tests.poc3.capacity_calibration "$dir" --objects 48 128 --profile 3x4 \
             --sample-seconds 0.5 --settle-seconds 60 --batch-objects 64 --full-readback --retention-cycle
       - name: Verify cartridge catalog on scheduler restart

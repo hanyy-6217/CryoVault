@@ -26,11 +26,11 @@ PREWRITE_BATCH = 50
 
 
 @contextmanager
-def local_cluster(release, *, with_process=False, storage_engine="memory", wrap_command=None):
+def local_cluster(release, *, with_process=False, storage_engine="memory", wrap_command=None, scratch_dir=None):
     def command(args):
         return wrap_command(args) if wrap_command is not None else args
 
-    with tempfile.TemporaryDirectory(prefix="cryovault-fdb-") as run:
+    with tempfile.TemporaryDirectory(prefix="cryovault-fdb-", dir=scratch_dir) as run:
         path = Path(run)
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))

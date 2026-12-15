@@ -15,6 +15,7 @@ import time
 import fdb
 import fdb.tuple as tuples
 
+from tests.poc3.capacity_matrix import read_sample, scaled_peak_bytes
 from tests.poc3.capacity_probe import (
     BATCH_SIZE, CHUNK_VALUES, CURRENT_VALUE, PREFIX, VERSION_VALUES, metadata, percentile_ms, read_samples,
 )
@@ -22,6 +23,9 @@ from tests.poc3.fdb_ha_probe import get_status
 from tests.poc4.fdb_probe import commit, local_cluster
 
 
+REGULAR_OBJECT_LIMIT = 10_000_000
+ISOLATED_OBJECT_LIMIT = 100_000_000
+GIB = 1024**3
 WINDOW_SAMPLES = 3
 PHYSICAL_INTERVAL = 0.25
 PROGRESS_INTERVAL = 30
@@ -177,7 +181,7 @@ def write_phase(db, data_dir, start, stop, versions, chunks, phase, args):
     for first in range(start, stop, args.batch_objects):
         if time.monotonic() >= deadline:
             raise TimeoutError("SSD calibration phase exceeded its bounded write time")
-        if time.monotonic() >= next_sample and disk_usage(data_dir).free < args.min_free_gib * 1024**3:
+        if time.monotonic() >= next_sample and disk_usage(data_dir).free < args.min_free_gib * GIB:
             raise RuntimeError("SSD calibration stopped at the filesystem free-space reserve")
         end = min(first + args.batch_objects, stop)
         affected = [(family, key, value)
@@ -337,7 +341,7 @@ def record(emit, phase, count, profile, base, live_keys, live_bytes, work, check
 
 def calibrate(release, profile, args, emit):
     versions, chunks = profile
-    with local_cluster(release, with_process=True, storage_engine="ssd") as (db, server):
+    with local_cluster(release, with_process=True, storage_engine="ssd", scratch_dir=args.scratch_directory) as (db, server):
         cluster_file = Path(server.args[server.args.index("-C") + 1])
         data_dir = Path(server.args[server.args.index("-d") + 1])
         baseline_samples, baseline_settled = observe_idle(release, cluster_file, data_dir, 0, args)
@@ -411,13 +415,35 @@ def parse_profile(text):
     return versions, chunks
 
 
+def scratch_preflight(directory, baseline, objects, profile, reserve_gib):
+    sample = read_sample(baseline)
+    if sample.profile != profile or sample.objects < REGULAR_OBJECT_LIMIT:
+        raise ValueError("scratch preflight requires a completed 10-million-or-larger sample of the same profile")
+    if not directory.is_absolute() or not directory.is_dir():
+        raise ValueError("scratch directory must be an existing absolute path")
+    available = disk_usage(directory).free
+    peak = scaled_peak_bytes(sample, objects)
+    required = peak + reserve_gib * GIB
+    return {
+        "scope": "isolated single-process SSD scratch preflight",
+        "directory": str(directory.resolve()), "report_sha256": sample.report_sha256,
+        "objects": objects, "versions": profile[0], "chunks": profile[1],
+        "available_bytes": available, "estimated_peak_bytes": peak,
+        "reserve_bytes": reserve_gib * GIB, "required_bytes": required,
+        "shortfall_bytes": max(0, required - available), "sufficient_space": available >= required,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
     parser.add_argument("--objects", type=int, nargs="+", default=[1024, 4096],
-                        help="increasing cumulative object counts (up to 10,000,000)")
+                        help="increasing cumulative object counts (up to 100,000,000 with large-run preflight)")
     parser.add_argument("--profile", type=parse_profile, action="append", help="repeat for multiple version/Chunk profiles")
     parser.add_argument("--report", type=Path, help="exclusive JSON Lines report path")
+    parser.add_argument("--scratch-directory", type=Path, help="dedicated parent for ephemeral FDB data and logs")
+    parser.add_argument("--capacity-baseline", type=Path, help="completed same-profile calibration JSONL for large-run preflight")
+    parser.add_argument("--space-check", action="store_true", help="report estimated scratch space without creating an FDB")
     parser.add_argument("--sample-seconds", type=float, default=2)
     parser.add_argument("--settle-seconds", type=int, default=30)
     parser.add_argument("--write-seconds", type=int, default=90)
@@ -429,17 +455,37 @@ def main():
     parser.add_argument("--verify-seconds", type=int, default=180)
     parser.add_argument("--tolerance-bytes", type=int, default=256 * 1024)
     args = parser.parse_args()
+    large_run = max(args.objects) > REGULAR_OBJECT_LIMIT
+    phase_limit_seconds = 86400 if large_run else 14400
     if (not __debug__ or not 2 <= len(args.objects) <= 5 or args.objects != sorted(set(args.objects))
-            or not 1 <= args.objects[0] <= args.objects[-1] <= 10000000
+            or not 1 <= args.objects[0] <= args.objects[-1] <= ISOLATED_OBJECT_LIMIT
             or not 0.5 <= args.sample_seconds <= 10
             or not 2 * args.sample_seconds < args.settle_seconds <= 120
-            or not 1 <= args.write_seconds <= 14400 or not 1 <= args.verify_seconds <= 14400
-            or not 1 <= args.batch_objects <= 200 or not 1 <= args.min_free_gib <= 100
+            or not 1 <= args.write_seconds <= phase_limit_seconds or not 1 <= args.verify_seconds <= phase_limit_seconds
+            or not 1 <= args.batch_objects <= 200 or not 1 <= args.min_free_gib <= 1024
             or not 0 <= args.tolerance_bytes <= 1048576):
         parser.error("expected assertions and bounded workloads, timing and tolerance")
     profiles = args.profile or [(1, 1), (1, 4), (3, 4)]
     if not 1 <= len(profiles) <= 4 or len(set(profiles)) != len(profiles):
         parser.error("expected 1–4 distinct profiles")
+    if args.scratch_directory is not None and (not args.scratch_directory.is_absolute()
+                                                  or not args.scratch_directory.is_dir()):
+        parser.error("scratch directory must be an existing absolute path")
+    if large_run and not args.space_check and (not args.report or not args.full_readback):
+        parser.error("large calibration requires an exclusive report and full readback")
+    if large_run or args.space_check or args.capacity_baseline:
+        if not args.scratch_directory or not args.capacity_baseline or len(profiles) != 1:
+            parser.error("scratch preflight requires a dedicated directory, one profile and a completed baseline report")
+        try:
+            space = scratch_preflight(args.scratch_directory, args.capacity_baseline,
+                                      args.objects[-1], profiles[0], args.min_free_gib)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        print(json.dumps(space, sort_keys=True), flush=True)
+        if not space["sufficient_space"]:
+            raise SystemExit(2)
+        if args.space_check:
+            return
     fdb.api_version(740)
     with args.report.open("x") if args.report else nullcontext() as log:
         def emit(record):
