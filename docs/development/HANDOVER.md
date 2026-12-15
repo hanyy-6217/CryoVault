@@ -141,3 +141,7 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 ## node94 百万对象 FDB 校准
 
 2026‑12‑15 以 `fb15b03` 启动隔离 FDB 7.4.8 双分布运行，远端目录为 `/home/cryovault-million.yI4WHrEN`。通过 SSH 核对进程 `2860811` 的完整命令和 `million.jsonl` 的阶段结果。每种分布应具备空库、10 万追加、100 万追加、100 万等长重写及全量读回五条记录。收尾时核对退出结果、Storage/TLog 观察窗、读取条数及摘要，再导入证据。短档通过记录在同目录的 `smoke.jsonl`。
+
+## AT‑007 读回复验中断恢复
+
+每次验收使用独立运行 ID 和私有检查点文件。用同一命令恢复独立读回复验前，核对介质、归档批次、端点和冷态召回记录。恢复前若需移动工作目录，保留检查点数据库和 SQLite 日志。归档最终 JSON 及数据库的同时保留真实写入、同步、退带重挂和清缓存证据。[命令与回归](../../tests/poc_s3/README-at007.md#大容量召回复验的中断续跑)

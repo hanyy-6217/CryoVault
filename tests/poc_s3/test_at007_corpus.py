@@ -1,11 +1,14 @@
 import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
+import signal
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from tests.poc_s3.at007_corpus import (
@@ -35,13 +38,19 @@ if mode == 'failure' and path.name == '000000000002.bin':
 RESTARTABLE_READER = """
 from pathlib import Path
 import sys
+import time
 root = Path(sys.argv[1])
 path = root / sys.argv[2]
 with (root / 'calls').open('a') as calls:
     calls.write(path.name + '\\n')
 sys.stdout.buffer.write(path.read_bytes())
-if path.name == '000000000001.bin' and (root / 'fail').exists():
-    sys.exit(7)
+if path.name == '000000000001.bin':
+    if (root / 'fail').exists():
+        sys.exit(7)
+    if (root / 'pause').exists():
+        sys.stdout.buffer.flush()
+        (root / 'pause-ready').touch()
+        time.sleep(30)
 """
 
 
@@ -166,6 +175,25 @@ class CorpusTest(unittest.TestCase):
             with sqlite3.connect(checkpoint) as database:
                 self.assertEqual(database.execute("SELECT ordinal FROM readback").fetchall(), [(0,)])
             (root / "fail").unlink()
+            (root / "pause").touch()
+            with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as interrupted:
+                try:
+                    deadline = time.monotonic() + 8
+                    while not (root / "pause-ready").exists() and time.monotonic() < deadline:
+                        if interrupted.poll() is not None:
+                            break
+                        time.sleep(0.02)
+                    self.assertTrue((root / "pause-ready").exists())
+                    self.assertIsNone(interrupted.poll())
+                finally:
+                    if interrupted.poll() is None:
+                        os.killpg(interrupted.pid, signal.SIGKILL)
+                    output, _ = interrupted.communicate(timeout=5)
+            self.assertEqual(interrupted.returncode, -signal.SIGKILL)
+            self.assertFalse(output)
+            with sqlite3.connect(checkpoint) as database:
+                self.assertEqual(database.execute("SELECT ordinal FROM readback").fetchall(), [(0,)])
+            (root / "pause").unlink()
             (root / "calls").unlink()
             completed = subprocess.run(command, capture_output=True, check=True, timeout=10)
             summary = json.loads(completed.stdout)

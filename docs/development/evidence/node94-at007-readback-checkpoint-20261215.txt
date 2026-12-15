@@ -1,0 +1,14 @@
+2026-12-15T02:07:08Z
+12056df82e560b5b41b9bc617b12f09fadd68a8df82d58e78bdeb4ef64a5ad8e  tests/poc_s3/at007_corpus.py
+066354d2ca1a8009974ee575b51feb2d84498b146c7dcbe627c23a2870d6ec7e  tests/poc_s3/test_at007_corpus.py
+test_checkpoint_resumes_only_successful_reader_exits (tests.poc_s3.test_at007_corpus.CorpusTest.test_checkpoint_resumes_only_successful_reader_exits) ... ok
+test_default_decimal_terabyte_and_larger_object_blocks (tests.poc_s3.test_at007_corpus.CorpusTest.test_default_decimal_terabyte_and_larger_object_blocks) ... ok
+test_mixed_custom_large_size_keeps_distinct_identity (tests.poc_s3.test_at007_corpus.CorpusTest.test_mixed_custom_large_size_keeps_distinct_identity) ... ok
+test_mixed_terabyte_metadata_includes_normative_sizes_and_tail (tests.poc_s3.test_at007_corpus.CorpusTest.test_mixed_terabyte_metadata_includes_normative_sizes_and_tail) ... ok
+test_small_cli_round_trip_rejects_partial_readback (tests.poc_s3.test_at007_corpus.CorpusTest.test_small_cli_round_trip_rejects_partial_readback) ... ok
+test_small_mixed_readback_covers_every_object (tests.poc_s3.test_at007_corpus.CorpusTest.test_small_mixed_readback_covers_every_object) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 4.379s
+
+OK
