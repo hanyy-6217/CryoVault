@@ -1,0 +1,43 @@
+node99
+63f8885ad48c7b681696069ac21c70c3e1d66766
+test_candidate_screens_each_role_and_each_domain_loss (test_capacity_matrix.CapacityMatrixTest.test_candidate_screens_each_role_and_each_domain_loss) ... ok
+test_rejects_incomplete_or_mismatched_evidence (test_capacity_matrix.CapacityMatrixTest.test_rejects_incomplete_or_mismatched_evidence) ... ok
+test_sample_scope_and_one_domain_reserve (test_capacity_matrix.CapacityMatrixTest.test_sample_scope_and_one_domain_reserve) ... ok
+test_missing_health_or_moving_bytes_do_not_qualify (test_rebuild_probe.RebuildEvidenceTest.test_missing_health_or_moving_bytes_do_not_qualify) ... ok
+test_test_storage_is_excluded_and_ack_gap_includes_tail (test_rebuild_probe.RebuildEvidenceTest.test_test_storage_is_excluded_and_ack_gap_includes_tail) ... ok
+test_group_is_signalled_before_waiting_for_any_exit (test_zone_trace.ZoneTraceTests.test_group_is_signalled_before_waiting_for_any_exit) ... ok
+test_missing_role_aborts_before_signalling_other_processes (test_zone_trace.ZoneTraceTests.test_missing_role_aborts_before_signalling_other_processes) ... ok
+test_only_original_events_from_the_fault_window_are_reported (test_zone_trace.ZoneTraceTests.test_only_original_events_from_the_fault_window_are_reported) ... ok
+test_rejected_server_knob_invalidates_the_trial (test_zone_trace.ZoneTraceTests.test_rejected_server_knob_invalidates_the_trial) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.013s
+
+OK
+Database created
+baseline_rows=3072 payload_bytes=25165824 placed_storage_bytes={'127.0.0.1:59223': 24278250, '127.0.0.1:59723': 24278250, '127.0.0.1:42249': 24278250}
+exclude_capacity_sample_unavailable; retrying after 30 s
+verified_acknowledged_records=3364 transparently_retried=0 max_attempts=1
+new_request_first_ack_s=0.046 longest_confirmation_gap_s=0.080 post_fault_confirmed=3344 exclusion_accepted_s=36.291 placement_rebuilt_s=79.709 placement_verified_s=80.860 steady_samples=3 new_storage_bytes=25397500 moving_bytes_sample_max=20449730 removed_address=127.0.0.1:42249 seed_baseline_addresses=['127.0.0.1:42249', '127.0.0.1:59223', '127.0.0.1:59723'] seed_final_addresses=['127.0.0.1:42121', '127.0.0.1:59223', '127.0.0.1:59723'] baseline_placement_sha256=3153d831947b7223e7087e635322a30cf17439b56e5487a170d93e88184ae370 replacement_placement_sha256=ad50184d1e7fe205c2096b4d96d24f56254d088437c2a62b3efdb666be3e4844 terminal_failures=[] all_seed_rows_verified=yes
+
+node94
+63f8885ad48c7b681696069ac21c70c3e1d66766
+test_candidate_screens_each_role_and_each_domain_loss (test_capacity_matrix.CapacityMatrixTest.test_candidate_screens_each_role_and_each_domain_loss) ... ok
+test_rejects_incomplete_or_mismatched_evidence (test_capacity_matrix.CapacityMatrixTest.test_rejects_incomplete_or_mismatched_evidence) ... ok
+test_sample_scope_and_one_domain_reserve (test_capacity_matrix.CapacityMatrixTest.test_sample_scope_and_one_domain_reserve) ... ok
+test_missing_health_or_moving_bytes_do_not_qualify (test_rebuild_probe.RebuildEvidenceTest.test_missing_health_or_moving_bytes_do_not_qualify) ... ok
+test_test_storage_is_excluded_and_ack_gap_includes_tail (test_rebuild_probe.RebuildEvidenceTest.test_test_storage_is_excluded_and_ack_gap_includes_tail) ... ok
+test_group_is_signalled_before_waiting_for_any_exit (test_zone_trace.ZoneTraceTests.test_group_is_signalled_before_waiting_for_any_exit) ... ok
+test_missing_role_aborts_before_signalling_other_processes (test_zone_trace.ZoneTraceTests.test_missing_role_aborts_before_signalling_other_processes) ... ok
+test_only_original_events_from_the_fault_window_are_reported (test_zone_trace.ZoneTraceTests.test_only_original_events_from_the_fault_window_are_reported) ... ok
+test_rejected_server_knob_invalidates_the_trial (test_zone_trace.ZoneTraceTests.test_rejected_server_knob_invalidates_the_trial) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.022s
+
+OK
+Database created
+baseline_rows=3072 payload_bytes=25165824 placed_storage_bytes={'127.0.0.1:50967': 24242000, '127.0.0.1:39957': 24242000, '127.0.0.1:57357': 24242000}
+exclude_capacity_sample_unavailable; retrying after 30 s
+verified_acknowledged_records=3525 transparently_retried=0 max_attempts=1
+new_request_first_ack_s=0.079 longest_confirmation_gap_s=0.248 post_fault_confirmed=3503 exclusion_accepted_s=36.297 placement_rebuilt_s=84.439 placement_verified_s=85.480 steady_samples=3 new_storage_bytes=25361250 moving_bytes_sample_max=20449370 removed_address=127.0.0.1:57357 seed_baseline_addresses=['127.0.0.1:39957', '127.0.0.1:50967', '127.0.0.1:57357'] seed_final_addresses=['127.0.0.1:39957', '127.0.0.1:50727', '127.0.0.1:50967'] baseline_placement_sha256=5666d0b2668ec5a94e4f927e7fd8b1eb12c95e48bb39d7b6407ad09bbd80b7c7 replacement_placement_sha256=77822fea461c57af19b8d1a70bcf439eaf9eb6beb6073bddf1ebd49873ed0da4 terminal_failures=[] all_seed_rows_verified=yes
