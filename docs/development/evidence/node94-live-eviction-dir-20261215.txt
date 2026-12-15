@@ -1,0 +1,10 @@
+2026-12-15T02:19:29Z
+a182a63c64a9cad17ce5256f659e6cdb3564aa79721845389ac8ae3ac9203d6a  tests/poc_versions/live_eviction_probe.py
+0c52f389aaea98ab3ba46e1355cc8ffa32a4b7c6cd3677880da976d5cb8f8355  tests/poc_versions/live_eviction_recovery_probe.py
+Database created
+{"child_exit": 70, "phase": "after-rename", "quarantine_retained": true, "receipt_recovered": true, "version_preserved": true}
+{"child_exit": 71, "phase": "after-sync", "quarantine_retained": true, "receipt_recovered": true, "version_preserved": true}
+{"missing_backend_evidence_blocked": true, "same_digest_replacement_preserved": true, "stale_generation_blocked": true}
+{"original_directory_reconciled_once": true, "rebound_after_sync_left_receipt_pending": true, "rebound_directory_blocked_with_original_file": true, "signed_history_remained_readable": true}
+Database created
+{"damaged_fallback_blocked": true, "distinct_domains_required": 2, "history_bytes_verified": 45, "post_admission_hold_blocked": true, "runs_per_race": 20, "shared_cache_preserved": true, "signed_states_verified": 3}
