@@ -36,8 +36,8 @@ def etag(data):
 
 
 class Multipart(Flow):
-    def __init__(self, db, work, *, object_limit=MAX_DATA, part_limit=MAX_PARTS):
-        super().__init__(db, work, "s3-multipart", "mock")
+    def __init__(self, db, work, *, object_limit=MAX_DATA, part_limit=MAX_PARTS, volume="mock"):
+        super().__init__(db, work, "s3-multipart", volume)
         self.object_limit = object_limit
         self.part_limit = part_limit
         self.parts = work / "parts"

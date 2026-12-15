@@ -227,9 +227,7 @@ def verify(db, work, tape, size):
     print("S3 end-to-end flow passed", flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("release_dir", type=Path)
+def add_hardware_options(parser):
     parser.add_argument("--hardware", action="store_true")
     parser.add_argument("--barcode")
     parser.add_argument("--slot", type=int)
@@ -239,17 +237,27 @@ def main():
     parser.add_argument("--changer-wwid")
     parser.add_argument("--handles")
     parser.add_argument("--allow-humidity-alert", action="store_true")
+
+
+def validate_hardware_options(parser, args):
+    if args.hardware and not all((args.barcode, args.slot, args.drive, args.changer,
+                                 args.drive_wwid, args.changer_wwid, args.handles)):
+        parser.error("hardware mode requires all device identity and barcode arguments")
+    if args.hardware and not set((args.drive, args.changer)).issubset(args.handles.split(",")):
+        parser.error("--handles must include the selected drive and changer")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("release_dir", type=Path)
+    add_hardware_options(parser)
     parser.add_argument("--bytes", dest="length", type=int, default=2 * 1024 * 1024)
     args = parser.parse_args()
     if not __debug__:
         parser.error("the acceptance probe requires enabled assertions")
     if not 1 <= args.length <= 32 * 1024 * 1024:
         parser.error("--bytes is outside the probe limit")
-    if args.hardware and not all((args.barcode, args.slot, args.drive, args.changer,
-                                 args.drive_wwid, args.changer_wwid, args.handles)):
-        parser.error("hardware mode requires all device identity and barcode arguments")
-    if args.hardware and not set((args.drive, args.changer)).issubset(args.handles.split(",")):
-        parser.error("--handles must include the selected drive and changer")
+    validate_hardware_options(parser, args)
     fdb.api_version(740)
     if args.hardware:
         # Keep mount paths and diagnostics in case a physical operation needs reconciliation.
