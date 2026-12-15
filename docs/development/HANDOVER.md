@@ -171,5 +171,14 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 
 先从 `systemctl show cryovault-fdb-ten-million -p MainPID -p ActiveState -p SubState -p Result -p ExecMainStatus`
 获取当前进程和状态，再从单元日志及 `ten-million.jsonl` 检查阶段。核对退出状态、
-全量行数与摘要以及 Storage/TLog 观察窗后再归档。node94 的百万多版样本继续
-使用原进程和报告。
+全量行数与摘要以及 Storage/TLog 观察窗后再归档。node94 的百万多版样本使用下节重试单元，原报告保留。
+
+## node94 百万多版本容量重试
+
+初次执行的单版本读回已结束。三版本四 Chunk 样本记录了 10 万对象落盘，
+向 100 万追加时因 FDB 1031 终止，未取得该阶段或多版全量读回结果。
+2026‑12‑15 02:33 UTC 以 `6bd9bde` 在 node94 启动
+`cryovault-fdb-million-multi.service`，路径 `/home/cryovault-million-multi-retry.JklC8jjE`。
+仍使用相同数据分布、10 万和 100 万目标，批大小从 200 改为 80，
+保留 20 GiB 文件系统余量。核对单元、`million-multi.jsonl` 和退出结果；
+两次试验的批提交延迟须按各自批大小解释。

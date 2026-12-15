@@ -1,0 +1,12 @@
+2026-12-15T02:31:28Z
+b254f1e1b1c986248b1980928d7be804734f2675bbc599e2bfbaa0e405248911  tests/poc_s3/acceptance.py
+49deada7f20dace40cafce6d9e714df0f7672b732f36c10c1e7160d81f003b4d  tests/poc_s3/at007_multipart_smoke.py
+1e8d69172ab59937fd9f48a7491d7fad84a4e60b31f45becbd6cefbf01c0eaa5  tests/poc_s3/multipart.py
+Database created
+Archived object 1/3: 4096 bytes
+Archived object 2/3: 1048576 bytes
+Archived object 3/3: 67109075 bytes
+Verified recalled object: 4096 bytes
+Verified recalled object: 1048576 bytes
+Verified recalled object: 67109075 bytes
+{"archive_events": 3, "corpus_id": "acdf18f497aeb6698705ac43bfe24b685ee8d52db1d027f9919a76ce438aadb5", "durable_archive_receipts": 3, "events": ["mount-write", "sync", "sync", "sync", "unmount-write", "mount-read", "unmount-read"], "media": "directory fixture", "ordered_readback_sha256": "374408b19c6538a90d40a421ab986caa84ff3c5f123bb7a9548abf3be12d8e0b", "physical_media_used": false, "status": "synthetic_corpus_bytes_verified", "verified_bytes": 68161747, "verified_objects": 3, "volume": "TEST01L9"}
