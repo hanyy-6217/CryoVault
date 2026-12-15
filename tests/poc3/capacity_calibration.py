@@ -26,6 +26,8 @@ WINDOW_SAMPLES = 3
 PHYSICAL_INTERVAL = 0.25
 PROGRESS_INTERVAL = 30
 VERIFY_PAGE_SIZE = 1000
+BATCH_ATTEMPTS = 6
+RETRYABLE_BATCH_ERRORS = frozenset((1020, 1021, 1031))
 CHURN_FAMILIES = frozenset(("event", "idempotency", "q_arc", "q_rep"))
 STORAGE_FILES = ("storage_db", "storage_wal")
 TLOG_FILES = ("tlog_db", "tlog_wal", "tlog_queue")
@@ -121,9 +123,48 @@ def stored_value(family, key, value, phase):
     return value
 
 
+def commit_batch(db, marker, bounds, stage_start, mutations, deadline, *, send=commit):
+    first, last = bounds
+    errors = Counter()
+    for attempt in range(BATCH_ATTEMPTS):
+        if time.monotonic() >= deadline:
+            raise TimeoutError("SSD calibration batch exceeded its bounded write time")
+        tr = db.create_transaction()
+        tr.options.set_timeout(4000)
+        try:
+            raw = tr[marker].value
+            if raw is None:
+                if first != stage_start:
+                    raise RuntimeError("previous calibration batch receipt is missing")
+            else:
+                begin, end, stamp = tuples.unpack(raw)
+                if not isinstance(stamp, tuples.Versionstamp) or not stamp.is_complete():
+                    raise RuntimeError("calibration batch receipt has no complete versionstamp")
+                if (begin, end) == bounds and errors:
+                    return int.from_bytes(stamp.tr_version[:8], "big"), None, errors
+                if not stage_start <= begin < end == first:
+                    raise RuntimeError("calibration batch receipt disagrees with the write cursor")
+            # An ordinary marker read fences a late original transaction
+            # against a retry, even if the first commit is still in flight.
+            mutations(tr)
+            tr.set_versionstamped_value(marker, tuples.pack_with_versionstamp(
+                (first, last, tuples.Versionstamp.incomplete())))
+            commit_start = time.monotonic_ns()
+            send(tr)
+            return tr.get_committed_version(), time.monotonic_ns() - commit_start, errors
+        except fdb.FDBError as error:
+            if error.code not in RETRYABLE_BATCH_ERRORS or attempt == BATCH_ATTEMPTS - 1:
+                raise
+            errors[error.code] += 1
+            time.sleep(min(0.05 * (attempt + 1), max(0, deadline - time.monotonic())))
+
+
 def write_phase(db, data_dir, start, stop, versions, chunks, phase, args):
     keys, encoded = Counter(), Counter()
     commit_times = []
+    batch_errors = Counter()
+    reconciled = 0
+    marker = tuples.pack(("cryovault-capacity-progress", phase, start, stop, versions, chunks))
     peak = filesystem_sample(data_dir)
     peak_total = sum(peak.values())
     phase_start = time.monotonic()
@@ -136,27 +177,32 @@ def write_phase(db, data_dir, start, stop, versions, chunks, phase, args):
             raise TimeoutError("SSD calibration phase exceeded its bounded write time")
         if time.monotonic() >= next_sample and disk_usage(data_dir).free < args.min_free_gib * 1024**3:
             raise RuntimeError("SSD calibration stopped at the filesystem free-space reserve")
-        tr = db.create_transaction()
-        tr.options.set_timeout(4000)
+        end = min(first + args.batch_objects, stop)
         affected = [(family, key, value)
-                    for object_id in range(first, min(first + args.batch_objects, stop))
+                    for object_id in range(first, end)
                     for family, key, value in metadata(object_id, versions, chunks)
                     if phase == "append" or family in CHURN_FAMILIES]
-        if phase in ("retention_trim", "retention_refill"):
-            before = [(tr[key], stored_value(family, key, value, "same_size_rewrite")
-                       if phase == "retention_trim" else None) for family, key, value in affected]
-            assert all(actual.value == expected for actual, expected in before), "unexpected auxiliary metadata"
+
+        def mutations(tr):
+            if phase in ("retention_trim", "retention_refill"):
+                before = [(tr[key], stored_value(family, key, value, "same_size_rewrite")
+                           if phase == "retention_trim" else None) for family, key, value in affected]
+                assert all(actual.value == expected for actual, expected in before), "unexpected auxiliary metadata"
+            for family, key, value in affected:
+                if phase == "retention_trim":
+                    del tr[key]
+                else:
+                    tr[key] = stored_value(family, key, value, phase)
+
+        last_commit, commit_time, errors = commit_batch(db, marker, (first, end), start, mutations, deadline)
+        batch_errors.update(errors)
+        if commit_time is None:
+            reconciled += 1
+        else:
+            commit_times.append(commit_time)
         for family, key, value in affected:
-            if phase == "retention_trim":
-                del tr[key]
-            else:
-                tr[key] = stored_value(family, key, value, phase)
             keys[family] += 1
             encoded[family] += len(key) + len(value)
-        commit_start = time.monotonic_ns()
-        commit(tr)
-        commit_times.append(time.monotonic_ns() - commit_start)
-        last_commit = tr.get_committed_version()
         now = time.monotonic()
         if now >= next_sample or first + args.batch_objects >= stop:
             allocation = filesystem_sample(data_dir)
@@ -169,8 +215,11 @@ def write_phase(db, data_dir, start, stop, versions, chunks, phase, args):
             next_progress = now + PROGRESS_INTERVAL
     return {"keys_by_family": dict(keys), "encoded_bytes_by_family": dict(encoded),
             "seconds": time.monotonic() - phase_start, "last_commit_version": last_commit,
-            "batch_objects": args.batch_objects, "commits": len(commit_times),
-            "commit_p95_ms": percentile_ms(commit_times, 95), "commit_p99_ms": percentile_ms(commit_times, 99),
+            "batch_objects": args.batch_objects, "commits": len(commit_times) + reconciled,
+            "commit_latency_samples": len(commit_times), "receipt_reconciliations": reconciled,
+            "retried_errors": dict(sorted(batch_errors.items())),
+            "commit_p95_ms": percentile_ms(commit_times, 95) if commit_times else None,
+            "commit_p99_ms": percentile_ms(commit_times, 99) if commit_times else None,
             "sampled_peak_allocated": peak, "sampled_peak_total_allocated": peak_total}
 
 
