@@ -1,0 +1,25 @@
+2026-12-15T02:21:48Z
+bc0c91c45f12791cb6fc7a0588968d975b89f5026306f6ba1b0646809d9b75f7  tests/poc4/paged_gc_probe.py
+cde4589e971b23f4b77142e0e633c7f989b3ae42b6e2bf57f031798f938f4ed1  tests/poc4/multivolume_gc_probe.py
+Database created
+{"finalization_version": 625467, "max_page_bytes": 97035, "publish_first_version": 122777, "revoke_version": 193887, "run": 0, "winner_version": 249617}
+{"finalization_version": 1340888, "max_page_bytes": 97035, "publish_first_version": 697175, "revoke_version": 765036, "run": 1, "winner_version": 822041}
+{"finalization_version": 2007139, "max_page_bytes": 97035, "publish_first_version": 1413164, "revoke_version": 1478788, "run": 2, "winner_version": 1530586}
+{"finalization_version": 2589090, "max_page_bytes": 97035, "publish_first_version": 2078164, "revoke_version": 2157056, "run": 3, "winner_version": 2213409}
+{"finalization_version": 3141793, "max_page_bytes": 97035, "publish_first_version": 2657828, "revoke_version": 2728459, "run": 4, "winner_version": 2784342}
+{"finalization_version": 3689069, "max_page_bytes": 97035, "publish_first_version": 3214091, "revoke_version": 3283421, "run": 5, "winner_version": 3337834}
+{"finalization_version": 4294537, "max_page_bytes": 97035, "publish_first_version": 3760842, "revoke_version": 3831186, "run": 6, "winner_version": 3909985}
+{"finalization_version": 4862277, "max_page_bytes": 97035, "publish_first_version": 4365716, "revoke_version": 4434937, "run": 7, "winner_version": 4491397}
+{"finalization_version": 5463100, "max_page_bytes": 97035, "publish_first_version": 4936595, "revoke_version": 5009204, "run": 8, "winner_version": 5063170}
+{"finalization_version": 6010084, "max_page_bytes": 97035, "publish_first_version": 5536495, "revoke_version": 5605044, "run": 9, "winner_version": 5658788}
+{"finalization_version": 6592837, "max_page_bytes": 98529, "publish_first_version": 6082391, "revoke_version": 6147653, "run": 10, "winner_version": 6198756}
+{"finalization_version": 7201317, "max_page_bytes": 98529, "publish_first_version": 6666959, "revoke_version": 6739917, "run": 11, "winner_version": 6799269}
+{"finalization_version": 7828559, "max_page_bytes": 98529, "publish_first_version": 7279853, "revoke_version": 7355684, "run": 12, "winner_version": 7414010}
+{"finalization_version": 8449324, "max_page_bytes": 98529, "publish_first_version": 7900778, "revoke_version": 7971327, "run": 13, "winner_version": 8032679}
+{"finalization_version": 9020996, "max_page_bytes": 98529, "publish_first_version": 8520744, "revoke_version": 8606792, "run": 14, "winner_version": 8663559}
+{"finalization_version": 9643686, "max_page_bytes": 98529, "publish_first_version": 9112203, "revoke_version": 9181150, "run": 15, "winner_version": 9241264}
+{"finalization_version": 10258434, "max_page_bytes": 98529, "publish_first_version": 9714779, "revoke_version": 9785410, "run": 16, "winner_version": 9842325}
+{"finalization_version": 10955393, "max_page_bytes": 98529, "publish_first_version": 10426827, "revoke_version": 10497032, "run": 17, "winner_version": 10586570}
+{"finalization_version": 11536376, "max_page_bytes": 98529, "publish_first_version": 11026727, "revoke_version": 11120459, "run": 18, "winner_version": 11177370}
+{"finalization_version": 12165079, "max_page_bytes": 98529, "publish_first_version": 11624539, "revoke_version": 11695414, "run": 19, "winner_version": 11756651}
+{"finalized_attempt_rejects_late_io": true, "foreign_volume_quarantined": true, "members": 64, "runs_per_order": 20, "unknown_attempt_io_blocks_finalization": true, "volumes": 16, "winner_io_preserved": true}

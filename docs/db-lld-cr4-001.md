@@ -77,7 +77,7 @@
 ## 5. GC 与复审
 
 1. **发现与抢占。** 超时触发调查。撤销前读取 `archive`、`bnd` 和任务归属，确认旧 Worker 已退出或可靠隔离。发布已获胜时拒绝撤销；撤销获胜时改变任务 epoch 或取消意图，并把未提交 Attempt 置为 `ABANDONED`。GC 仅对该状态抢占并写入 `REAPING`、GC owner 与 GC epoch。接管时递增 GC epoch。
-2. **分批清除。** 每批用同一事务复核归属、提交状态、GC owner/epoch 和目录项，只删除同一 Attempt 的精确键，并原子推进进度。键已缺失可幂等核销。归属不符时停止并隔离。禁止按单独的 Bundle ID、卷号、对象 ID 或 LBA 清除。核对无残留后置 `REAPED`，保留墓碑。只有在途设备占用、未决提交和有效引用都已解除才可释放失败 Attempt 的卷占用。已提交记录按 §4.1 退役，介质回收按 Reclaim 门禁执行。
+2. **分批清除。** 每批用同一事务复核归属、提交状态、GC owner/epoch 和目录项，只删除同一 Attempt 的精确键，并原子推进进度。键已缺失可幂等核销。归属不符时停止并隔离。禁止按单独的 Bundle ID、卷号、对象 ID 或 LBA 清除。核对无残留后置 `REAPED`，保留墓碑。只有在途设备占用、未决提交和有效引用都已解除才可释放失败 Attempt 的卷占用。终结事务对待清理 Attempt 的读占用及未知 I/O 做有界前缀读并保留冲突范围，身份缺失或无法匹配已知卷的未决项也阻止释放。迟到登记读取同一 Attempt 状态，禁止在已终结后登记。已提交记录按 §4.1 退役，介质回收按 Reclaim 门禁执行。
 3. **复审证据。** HAL、Restore、Reclaim 联审凭据与读排空。DB、SCHED、DR 联审事件确认、检查点、恢复依赖及裁剪。S3、DB、Reclaim 联审永久淘汰与引用解除。本稿提出关闭条件，实际结果与结论在 POC-4 联审后登记。跨更多卷的 Replica 模型、生产期限与预算仍待对应模块确认。
 
 事务冲突和结果未知行为须以拟交付 FDB 版本实测。 [FoundationDB Developer Guide](https://apple.github.io/foundationdb/developer-guide.html) · [FoundationDB Known Limitations](https://apple.github.io/foundationdb/known-limitations.html)
