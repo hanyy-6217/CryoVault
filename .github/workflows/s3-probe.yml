@@ -259,6 +259,7 @@ jobs:
           dir="$RUNNER_TEMP/cryovault-fdb"
           transfer=$(mktemp -d "$RUNNER_TEMP/cryovault-backup-transfer.XXXXXXXX")
           export LD_LIBRARY_PATH="$dir"
+          python -m unittest -v tests.poc_recovery.test_backup_transfer_clock
           transfer_probe() {
             local mode=$1
             local package=$2
@@ -281,9 +282,19 @@ jobs:
           mv "$package.received" "$transfer/rejected-receipt"
           transfer_probe receive "$package" --expected-sha256 "$digest"
           inode=$(stat -c %i "$package.received")
+          receipt_sha=$(sha256sum "$package.received")
+          sleep 1.1
           transfer_probe receive "$package" --expected-sha256 "$digest"
           test "$inode" = "$(stat -c %i "$package.received")"
-          transfer_probe restore "$package" --expected-sha256 "$digest"
+          test "$receipt_sha" = "$(sha256sum "$package.received")"
+          transfer_probe restore "$package" --expected-sha256 "$digest" | tee "$transfer/restore.log"
+          tail -n 1 "$transfer/restore.log" | python -c '
+          import json, sys
+          report = json.load(sys.stdin)
+          assert report["target_receive_clock_status"] == "measured"
+          assert report["target_receive_start_to_scoped_read_ms"] - report["target_scoped_read_recovery_ms"] >= 1000
+          assert not report["write_unlock"]
+          '
 
   isolated-s3:
     needs: probes

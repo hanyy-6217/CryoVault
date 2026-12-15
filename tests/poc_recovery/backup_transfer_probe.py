@@ -9,6 +9,7 @@ import re
 import shutil
 import socket
 import stat
+import struct
 import tempfile
 import time
 
@@ -51,14 +52,44 @@ def receipt_bytes(package, expected):
     return tuples.pack((socket.gethostname(), str(package), expected))
 
 
+def target_boot_id():
+    return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+
+
+def target_clock_ns():
+    return time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+
+
 def check_receipt(package, expected):
     path = receipt_path(package)
     body = receipt_bytes(package, expected)
     if path.is_symlink() or not path.is_file():
         raise ValueError("missing durable receipt for the received recovery package")
     with path.open("rb") as stream:
-        if stream.read(len(body) + 1) != body:
-            raise ValueError("durable receipt does not match this recovery package")
+        payload = stream.read(len(body) + 129)
+    if payload == body:
+        return None
+    if payload.startswith(body) and len(payload) <= len(body) + 128:
+        try:
+            boot, receive_started_ns = tuples.unpack(payload[len(body):])
+        except (ValueError, IndexError, struct.error):
+            pass
+        else:
+            if (isinstance(boot, str) and re.fullmatch(r"[0-9a-f-]{36}", boot)
+                    and type(receive_started_ns) is int and receive_started_ns > 0):
+                return boot, receive_started_ns
+    raise ValueError("durable receipt does not match this recovery package")
+
+
+def target_receive_interval(receipt_clock, restore_started_ns, scoped_read_verified_ns):
+    if receipt_clock is None:
+        return "legacy_receipt", None
+    boot, receive_started_ns = receipt_clock
+    if boot != target_boot_id():
+        return "boot_changed", None
+    if not receive_started_ns <= restore_started_ns <= scoped_read_verified_ns:
+        return "invalid_clock_order", None
+    return "measured", (scoped_read_verified_ns - receive_started_ns) / 1e6
 
 
 def sync_directory(path):
@@ -71,6 +102,7 @@ def sync_directory(path):
 
 def receive_package(package, expected):
     started = time.monotonic_ns()
+    receive_clock = (target_boot_id(), target_clock_ns())
     if package_digest(package) != expected:
         raise ValueError("recovery package does not match the pinned source digest")
 
@@ -93,7 +125,7 @@ def receive_package(package, expected):
     # Publish a fully synced receipt with no overwrite, including on replay.
     with tempfile.TemporaryDirectory(prefix=".cv-receive-", dir=package.parent) as directory:
         candidate = Path(directory) / "receipt"
-        persist(candidate, receipt_bytes(package, expected))
+        persist(candidate, receipt_bytes(package, expected) + tuples.pack(receive_clock))
         try:
             os.link(candidate, receipt_path(package))
         except FileExistsError:
@@ -139,9 +171,10 @@ def export_package(release, tools, package):
 def restore_package(release, tools, package, expected, work):
     _, restore_cli, agent_binary = tools
     recovery_start_ns = time.monotonic_ns()
+    target_restore_start_ns = target_clock_ns()
     if package_digest(package) != expected:
         raise ValueError("recovery package does not match the pinned source digest")
-    check_receipt(package, expected)
+    receipt_clock = check_receipt(package, expected)
     staged = work / "received"
     shutil.copytree(package, staged, symlinks=True)
     if package_digest(staged) != expected:
@@ -184,6 +217,10 @@ def restore_package(release, tools, package, expected, work):
         assert db[target.key("mode")] == READONLY
         assert db[report_key(target, "write-permit")] is None
         end_ns = time.monotonic_ns()
+        target_read_verified_ns = target_clock_ns()
+    target_clock_status, receive_to_read_ms = target_receive_interval(
+        receipt_clock, target_restore_start_ns, target_read_verified_ns,
+    )
     print_time_rpo(observed, TimeBracket(*cut), gap, complete)
     print(json.dumps({"source": origin, "target": socket.gethostname(), "checkpoint": checkpoint,
                       "restored_keys": len(restored), "checkpoint_sha256": checkpoint_digest,
@@ -191,6 +228,8 @@ def restore_package(release, tools, package, expected, work):
                       "pre_replay_restore_ms": (restored_ns - started) / 1e6,
                       "target_reconciliation_ms": (end_ns - restored_ns) / 1e6,
                       "target_scoped_read_recovery_ms": (end_ns - recovery_start_ns) / 1e6,
+                      "target_receive_start_to_scoped_read_ms": receive_to_read_ms,
+                      "target_receive_clock_status": target_clock_status,
                       "package_sha256": expected, "write_scope_alone_denied": True, "write_unlock": False}, sort_keys=True), flush=True)
 
 
