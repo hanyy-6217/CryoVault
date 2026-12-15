@@ -5,18 +5,21 @@ from contextlib import closing, contextmanager, nullcontext
 from itertools import islice
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import shutil
+import stat
 import sys
 import tempfile
 
 import fdb
+import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import local_cluster
 from tests.poc_s3 import acceptance, at007_corpus
 from tests.poc_s3.multipart import Multipart, MultipartHandler
-from tests.poc_s3.s3_flow import BUCKET, MAX_DATA, gateway, save_exclusive, sync_directory
+from tests.poc_s3.s3_flow import BUCKET, MAX_DATA, encoded, gateway, save_exclusive, sha256, sync_directory
 from tests.poc_s3.tape import Tape
 
 PART_BLOCKS = MAX_DATA // at007_corpus.BLOCK_BYTES
@@ -28,7 +31,7 @@ RSS_LIMIT_KIB = 256 * 1024
 def upload(client, request, corpus, ordinal):
     length = corpus.length(ordinal)
     if length <= MAX_DATA:
-        return client.put_object(**request, Body=b"".join(corpus.payload(ordinal)))["ETag"]
+        return client.put_object(**request, Body=b"".join(corpus.payload(ordinal)))["ETag"], None, []
     upload_id = client.create_multipart_upload(**request)["UploadId"]
     pending = {**request, "UploadId": upload_id}
     pieces = []
@@ -41,7 +44,7 @@ def upload(client, request, corpus, ordinal):
     acceptance.expect_error("NoSuchKey", lambda: client.get_object(**request))
     completion = client.complete_multipart_upload(**pending, MultipartUpload={"Parts": pieces})
     assert completion["ETag"].endswith(f'-{len(pieces)}"')
-    return completion["ETag"]
+    return completion["ETag"], upload_id, [(p["PartNumber"], p["ETag"].strip('"')) for p in pieces]
 
 
 def sync_media(media):
@@ -51,12 +54,68 @@ def sync_media(media):
     sync_directory(media)
 
 
+def scratch_budget(object_size):
+    # Account for the parts, their assembled file and allocation above the
+    # final length. The isolated XFS probe previously saw 2x extent growth.
+    return 4 * object_size + DISK_RESERVE
+
+
+def require_scratch(work, needed):
+    free = shutil.disk_usage(work).free
+    if free < needed:
+        raise RuntimeError(f"insufficient isolated filesystem headroom: need {needed} bytes, have {free}")
+
+
+def retire_fixture_sources(flow, key, obj, location, upload_id, selected):
+    """Release just this private synthetic upload after its durable archive receipt."""
+    tr = flow.transaction()
+    if location.get("state") != "COMMITTED" or flow.read_version(tr, key) != (obj, location):
+        raise ValueError("archive outcome is not confirmed; fixture sources retained")
+    if re.fullmatch(r"[0-9a-f]{32}|[0-9a-f]{64}", obj["id"]) is None:
+        raise ValueError("invalid staging source identity")
+    staging = flow.work / "staging"
+    sources = {staging / obj["id"]: obj["size"]}
+    if upload_id is not None:
+        if re.fullmatch(r"[0-9a-f]{32}", upload_id) is None or not selected:
+            raise ValueError("invalid completed multipart identity")
+        if flow.completed_etag(tr, key, upload_id, sha256(encoded(selected))) != obj["etag"]:
+            raise ValueError("completed multipart receipt does not match this archived object")
+        prefix = tuples.range(flow.prefix + ("part", upload_id))
+        rows = list(tr.get_range(prefix.start, prefix.stop, limit=len(selected) + 1))
+        if len(rows) != len(selected):
+            raise ValueError("part ledger changed; fixture sources retained")
+        length = 0
+        for row, (number, expected_etag) in zip(rows, selected, strict=True):
+            file_id, size, tag, _ = tuples.unpack(row.value)
+            part = flow.parts / file_id
+            if (row.key != flow.key("part", upload_id, number) or tag != expected_etag
+                    or re.fullmatch(r"[0-9a-f]{32}", file_id) is None or part in sources
+                    or type(size) is not int or size <= 0):
+                raise ValueError("part identity changed; fixture sources retained")
+            sources[part] = size
+            length += size
+        if length != obj["size"]:
+            raise ValueError("part bytes do not account for the archived object")
+    for path, size in sources.items():
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != size:
+            raise ValueError("fixture source file changed; fixture sources retained")
+    for path in sources:
+        path.unlink()
+    if upload_id is not None:
+        sync_directory(flow.parts)
+    sync_directory(staging)
+    return len(sources) - 1
+
+
 def archive_corpus(flow, client, media, corpus, sync, receipts):
     archived = {}
+    parts_retired = 0
     for ordinal in range(corpus.count):
         key = corpus.key(ordinal)
         request = {"Bucket": BUCKET, "Key": key}
-        etag = upload(client, request, corpus, ordinal)
+        require_scratch(flow.work, scratch_budget(corpus.length(ordinal)))
+        etag, upload_id, selected = upload(client, request, corpus, ordinal)
         assert client.head_object(**request)["ContentLength"] == corpus.length(ordinal)
         obj, pending, _ = flow.state(key)
         assert pending["state"] == "PENDING"
@@ -64,16 +123,17 @@ def archive_corpus(flow, client, media, corpus, sync, receipts):
         object_after_archive, location, _ = flow.state(key)
         assert object_after_archive == obj and location["state"] == "COMMITTED"
         archived[key] = (obj, location, etag)
-        if receipts is not None:
-            receipts.write(json.dumps({"ordinal": ordinal, "key": key, "object": obj, "placement": location,
-                                       "volume": flow.volume, "etag": etag}, sort_keys=True) + "\n")
-            receipts.flush()
-            os.fsync(receipts.fileno())
-        (flow.work / "staging" / obj["id"]).unlink()
+        receipts.write(json.dumps({"ordinal": ordinal, "key": key, "object": obj, "placement": location,
+                                   "volume": flow.volume, "etag": etag, "upload_id": upload_id,
+                                   "part_count": len(selected)}, sort_keys=True) + "\n")
+        receipts.flush()
+        os.fsync(receipts.fileno())
+        parts_retired += retire_fixture_sources(flow, key, obj, location, upload_id, selected)
         print(f"Archived object {ordinal + 1}/{corpus.count}: {obj['size']} bytes", file=sys.stderr)
     assert not list((flow.work / "staging").iterdir())
+    assert not list(flow.parts.iterdir())
     assert len(flow.archive_events()) == len({obj["id"] for obj, _, _ in archived.values()}) == corpus.count
-    return archived
+    return archived, parts_retired
 
 
 def recall_corpus(flow, client, corpus, archived, io_timeout):
@@ -85,6 +145,7 @@ def recall_corpus(flow, client, corpus, archived, io_timeout):
         nonlocal now
         request = {"Bucket": BUCKET, "Key": key}
         obj, location, etag = archived[key]
+        require_scratch(flow.work, scratch_budget(obj["size"]))
         assert flow.state(key) == (obj, location, {"state": "NONE"})
         head = client.head_object(**request)
         assert head["ContentLength"] == obj["size"] and head["ETag"] == etag
@@ -120,10 +181,11 @@ def exercise(db, work, corpus, tape, io_timeout):
     flow = Multipart(db, work, volume=volume, **limits)
     with tape.mounted(read_only=False) if tape else nullcontext(media) as target:
         with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=io_timeout)) as client:
-            with (work / "archived.jsonl").open("x") if tape else nullcontext() as receipts:
-                if receipts is not None:
-                    sync_directory(work)
-                archived = archive_corpus(flow, client, target, corpus, tape.sync if tape else lambda: sync_media(media), receipts)
+            with (work / "archived.jsonl").open("x") as receipts:
+                sync_directory(work)
+                archived, parts_retired = archive_corpus(
+                    flow, client, target, corpus, tape.sync if tape else lambda: sync_media(media), receipts,
+                )
 
     flow = Multipart(db, work, volume=volume, **limits)
     with tape.mounted(read_only=True) if tape else nullcontext(media) as target:
@@ -131,7 +193,8 @@ def exercise(db, work, corpus, tape, io_timeout):
         flow.restore_gate.set()
         with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=io_timeout)) as client:
             result = recall_corpus(flow, client, corpus, archived, io_timeout)
-    return {**result, "archive_events": len(archived), "media": "ltfs" if tape else "simulated", "volume": volume}
+    return {**result, "archive_events": len(archived), "fixture_parts_retired": parts_retired,
+            "media": "ltfs" if tape else "simulated", "volume": volume}
 
 
 def main():
@@ -161,11 +224,10 @@ def main():
     with (nullcontext(tempfile.mkdtemp(prefix="cryo-at007-multipart-", dir=args.work_parent)) if args.hardware
           else tempfile.TemporaryDirectory(prefix="cryo-at007-multipart-", dir=args.work_parent)) as scratch:
         work = Path(scratch)
-        # XFS on node94 temporarily allocated twice the file size while
-        # extending the active file. This fixture retains completed parts.
-        needed = (1 if args.hardware else 2) * corpus.total_bytes + 2 * max(sizes) + DISK_RESERVE
-        if shutil.disk_usage(work).free < needed:
-            raise RuntimeError(f"insufficient isolated filesystem headroom: need {needed} bytes")
+        # Directory media retains one complete corpus. The real tape path
+        # uses disk only for the active fixture object's bounded staging.
+        needed = (0 if args.hardware else corpus.total_bytes) + scratch_budget(max(sizes))
+        require_scratch(work, needed)
         if args.hardware:
             print(f"Hardware work directory: {work}", file=sys.stderr, flush=True)
         tape = Tape(work, args) if args.hardware else None
