@@ -12,6 +12,7 @@ from tests.poc4.fdb_probe import local_cluster
 from tests.poc_s3.acceptance import sdk
 from tests.poc_s3.at007_corpus import Corpus, DEFAULT_SEED
 from tests.poc_s3.at007_multipart_smoke import archive_corpus, exercise as full_cycle, retire_fixture_sources, sync_media, verify_receipts
+from tests.poc_s3.at007_multipart_smoke import verify_media_phases
 from tests.poc_s3.multipart import MIN_PART, Multipart, MultipartHandler
 from tests.poc_s3.s3_flow import BUCKET, gateway
 
@@ -108,10 +109,21 @@ def exercise_recall_receipts(db, root):
     corpus = Corpus(8192, 4096, DEFAULT_SEED, (4096,))
     result = full_cycle(db, root, corpus, None, 15)
     assert result["verified_objects"] == 2
-    assert verify_receipts(root, corpus, result)["recall_receipts_sha256"] == result["recall_receipts_sha256"]
-    phases = [json.loads(row) for row in (root / "media-phases.jsonl").read_text().splitlines()]
-    assert [row["phase"] for row in phases] == ["archive_released", "recall_open", "recall_released"]
-    assert all(row["media"] == "simulated" for row in phases)
+    evidence = verify_receipts(root, corpus, result, "mock")
+    assert evidence["recall_receipts_sha256"] == result["recall_receipts_sha256"]
+    phases_path = root / "media-phases.jsonl"
+    assert verify_media_phases(phases_path, corpus, None, evidence) == result["media_phases_sha256"]
+    phases = phases_path.read_text().splitlines(keepends=True)
+    released = json.loads(phases[1])
+    phases_path.write_text("".join([phases[0], json.dumps(released | {"archive_receipts_sha256": "0" * 64}) + "\n",
+                                    *phases[2:]]))
+    try:
+        verify_media_phases(phases_path, corpus, None, evidence)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("altered media phase accepted with valid object receipts")
+    phases_path.write_text("".join(phases))
     path = root / "recalled.jsonl"
     original = path.read_text().splitlines(keepends=True)
     first = json.loads(original[0])
@@ -123,13 +135,13 @@ def exercise_recall_receipts(db, root):
     ):
         path.write_text("".join(rows))
         try:
-            verify_receipts(root, corpus, result)
+            verify_receipts(root, corpus, result, "mock")
         except ValueError:
             pass
         else:
             raise AssertionError("altered recall receipts passed verification")
     path.write_text("".join(original))
-    print("AT-007 receipt review: altered attempt, wrong archive digest, missing and reordered rows rejected",
+    print("AT-007 receipt review: altered media phase, attempt, archive digest, missing and reordered rows rejected",
           flush=True)
 
 
