@@ -27,6 +27,8 @@ PHYSICAL_INTERVAL = 0.25
 PROGRESS_INTERVAL = 30
 VERIFY_PAGE_SIZE = 1000
 BATCH_ATTEMPTS = 6
+READ_PAGE_ATTEMPTS = 6
+RETRYABLE_READ_ERRORS = frozenset((1007, 1009, 1031))
 RETRYABLE_BATCH_ERRORS = frozenset((1020, 1021, 1031))
 CHURN_FAMILIES = frozenset(("event", "idempotency", "q_arc", "q_rep"))
 STORAGE_FILES = ("storage_db", "storage_wal")
@@ -254,7 +256,12 @@ def expected_rows(count, versions, chunks, *, trimmed=0, refilled=0):
                 yield key, stored_value(family, key, shake_256(key).digest(size), phase)
 
 
-def verify_full(db, count, versions, chunks, seconds, *, trimmed=0, refilled=0):
+def fetch_metadata_page(tr, cursor, stop):
+    return list(tr.get_range(cursor, stop, limit=VERIFY_PAGE_SIZE))
+
+
+def verify_full(db, count, versions, chunks, seconds, *, trimmed=0, refilled=0,
+                fetch=fetch_metadata_page):
     # The isolated fixture has no writers during this pass. Use short read
     # transactions rather than pinning a version beyond FDB's MVCC lifetime.
     bounds = tuples.range(PREFIX)
@@ -262,23 +269,38 @@ def verify_full(db, count, versions, chunks, seconds, *, trimmed=0, refilled=0):
     expected = expected_rows(count, versions, chunks, trimmed=trimmed, refilled=refilled)
     checked = encoded = 0
     digest = sha256()
+    errors = Counter()
+    attempts = 0
     start = time.monotonic()
+    deadline = start + seconds
     next_progress = start + PROGRESS_INTERVAL
     while True:
         now = time.monotonic()
-        if now - start >= seconds:
+        if now >= deadline:
             raise TimeoutError("full metadata readback exceeded its bounded read time")
         if now >= next_progress:
             print(f"readback {versions}x{chunks}: {checked} rows and {encoded} encoded bytes verified so far",
                   file=sys.stderr, flush=True)
             next_progress = now + PROGRESS_INTERVAL
         tr = db.create_transaction()
-        tr.options.set_timeout(4000)
-        rows = list(tr.get_range(cursor, bounds.stop, limit=VERIFY_PAGE_SIZE))
+        tr.options.set_timeout(max(1, min(4000, int((deadline - now) * 1000))))
+        attempts += 1
+        try:
+            rows = fetch(tr, cursor, bounds.stop)
+        except fdb.FDBError as error:
+            if error.code not in RETRYABLE_READ_ERRORS or attempts >= READ_PAGE_ATTEMPTS:
+                raise
+            errors[error.code] += 1
+            # A failed page cannot advance the cursor, expected rows or digest.
+            time.sleep(min(0.05 * attempts, max(0, deadline - time.monotonic())))
+            continue
+        attempts = 0
         if not rows:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("full metadata readback exceeded its bounded read time")
             assert next(expected, None) is None, "metadata scan ended before all expected rows"
             return {"keys": checked, "encoded_bytes": encoded, "seconds": time.monotonic() - start,
-                    "content_sha256": digest.hexdigest()}
+                    "content_sha256": digest.hexdigest(), "retried_errors": dict(sorted(errors.items()))}
         for row in rows:
             assert next(expected, None) == (row.key, row.value), f"metadata mismatch at ordered row {checked}"
             for field in (row.key, row.value):

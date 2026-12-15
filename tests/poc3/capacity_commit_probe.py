@@ -8,7 +8,9 @@ import time
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc3.capacity_calibration import commit_batch
+from tests.poc3.capacity_calibration import (
+    READ_PAGE_ATTEMPTS, commit_batch, expected_rows, fetch_metadata_page, verify_full,
+)
 from tests.poc4.fdb_probe import commit, local_cluster
 
 
@@ -79,6 +81,71 @@ def exercise(db):
                       "pre_commit_timeout_retried": True, "noncontiguous_batch_rejected": True}, sort_keys=True))
 
 
+def exercise_readback(db):
+    count, versions, chunks = 45, 3, 4
+    tr = db.create_transaction()
+    expected_count = 0
+    for key, value in expected_rows(count, versions, chunks):
+        tr[key] = value
+        expected_count += 1
+    commit(tr)
+    clean = verify_full(db, count, versions, chunks, 20)
+    assert clean["keys"] == expected_count and not clean["retried_errors"]
+
+    calls = []
+
+    def interrupt_pages(tr, cursor, stop):
+        calls.append(tr)
+        if len(calls) == 1:
+            tr.options.set_timeout(1)
+            time.sleep(0.05)
+            try:
+                fetch_metadata_page(tr, cursor, stop)
+            except fdb.FDBError as error:
+                assert error.code == 1031
+                raise
+            raise AssertionError("expected native FDB read timeout")
+        page = fetch_metadata_page(tr, cursor, stop)
+        if len(calls) == 3:
+            assert page, "expected rows on the second page"
+            raise fdb.FDBError(1007)
+        if len(calls) == 6:
+            assert not page, "expected terminal empty page"
+            raise fdb.FDBError(1009)
+        return page
+
+    recovered = verify_full(db, count, versions, chunks, 20, fetch=interrupt_pages)
+    assert recovered["retried_errors"] == {1007: 1, 1009: 1, 1031: 1}
+    for field in ("keys", "encoded_bytes", "content_sha256"):
+        assert recovered[field] == clean[field]
+
+    failures = []
+
+    def never_return(tr, cursor, stop):
+        failures.append(tr)
+        raise fdb.FDBError(1031)
+
+    try:
+        verify_full(db, count, versions, chunks, 20, fetch=never_return)
+    except fdb.FDBError as error:
+        assert error.code == 1031 and len(failures) == READ_PAGE_ATTEMPTS
+    else:
+        raise AssertionError("expired page retry budget produced a result")
+
+    first, _ = next(expected_rows(count, versions, chunks))
+    db[first] = b"unexpected-content"
+    try:
+        verify_full(db, count, versions, chunks, 20)
+    except AssertionError as error:
+        assert "metadata mismatch at ordered row 0" in str(error)
+    else:
+        raise AssertionError("mismatched bytes were accepted")
+    print(json.dumps({"verified_rows": recovered["keys"], "content_sha256": recovered["content_sha256"],
+                      "native_read_timeout": 1031, "injected_read_errors": [1007, 1009],
+                      "retried_errors": recovered["retried_errors"],
+                      "attempt_limit": len(failures), "corruption_rejected": True}, sort_keys=True))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
@@ -88,6 +155,7 @@ def main():
     fdb.api_version(740)
     with local_cluster(args.release_dir.resolve(), storage_engine="ssd") as db:
         exercise(db)
+        exercise_readback(db)
 
 
 if __name__ == "__main__":
