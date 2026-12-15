@@ -153,7 +153,7 @@ jobs:
       - name: Bounded replica data plane
         if: matrix.suite == 's3'
         run: |
-          python -m unittest -v tests.poc_dataplane.test_stream
+          python -m unittest -v tests.poc_dataplane.test_stream tests.poc_dataplane.test_mtls_resume_ssh
           python -u -m tests.poc_dataplane.mtls_resume
       - name: Verify replication restart against native FDB checkpoint
         if: matrix.suite == 's3'

@@ -31,14 +31,17 @@ def clock_window(host):
     remote = int(timestamp)
     if not remote_host or remote_host == socket.gethostname():
         raise ValueError("expected two distinct test hosts")
-    if max(abs(remote - first), abs(remote + 1 - last)) > MAX_CLOCK_DIFFERENCE_SECONDS:
-        raise ValueError("clock difference exceeds two minutes; TLS fixture not started")
+    # The remote integer sample occurred somewhere inside the SSH round trip.
+    # Bound both extremes without assuming a symmetric network path.
+    offset = (remote - last, remote + 1 - first)
+    if last < first or max(map(abs, offset)) > MAX_CLOCK_DIFFERENCE_SECONDS:
+        raise ValueError("clock difference is not bounded within two minutes; TLS fixture not started")
     start, end = int(first) - 300, int(first) + 3600
 
     def openssl_utc(seconds):
         return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y%m%d%H%M%SZ")
 
-    return remote_host, first, last, remote, ("-not_before", openssl_utc(start), "-not_after", openssl_utc(end))
+    return remote_host, offset, ("-not_before", openssl_utc(start), "-not_after", openssl_utc(end))
 
 
 @contextmanager
@@ -88,7 +91,7 @@ def interrupt(host, work, remote, local, first, second, prefix):
 
 def run(host, remote):
     require_private_remote_directory(host, remote)
-    remote_host, first, last, remote_clock, validity = clock_window(host)
+    remote_host, offset, validity = clock_window(host)
     with tempfile.TemporaryDirectory(prefix="cv-ssh-mtls-") as directory:
         local = Path(directory)
         data, frames, prefix, final = tcp_restart.fixture()
@@ -105,7 +108,7 @@ def run(host, remote):
         "transport": "TLSv1.3 over SSH local forwarding", "sender_host": socket.gethostname(),
         "receiver_host": remote_host, "receiver_processes": [original, resumed],
         "resume": evidence, "final": final, "partial_payload_bytes": tcp_restart.PARTIAL_PAYLOAD,
-        "receiver_clock_offset_seconds": [round(remote_clock - last, 3), round(remote_clock + 1 - first, 3)],
+        "receiver_clock_offset_seconds": [round(bound, 3) for bound in offset],
         "certificate_validity_utc": {"not_before": validity[1], "not_after": validity[3]},
         "verified_bytes": len(retrieved), "private_keys_transferred": False,
     }
