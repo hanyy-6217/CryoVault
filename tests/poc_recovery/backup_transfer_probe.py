@@ -22,6 +22,8 @@ from tests.poc_recovery.backup_replay_probe import (
     record_lost_tail, replay, verify_lost_tail, verify_source_offline,
 )
 from tests.poc_recovery.backup_restore_probe import agent, backup_tools, isolated_config, keyspace_digest, run_cli, snapshot
+from tests.poc_recovery.disaster_probe import READONLY, prepare_unlock, update_evidence
+from tests.poc_recovery.reconciliation_report import report_key
 from tests.poc_recovery.replay_probe import Batch, Event
 
 
@@ -176,6 +178,11 @@ def restore_package(release, tools, package, expected, work):
         (offsite / MEDIA_NAMES[b"offline/2"]).rename(unavailable)
         verify_lost_tail(target, checkpoint, offsite, staged / "independent-scope", scope_digest, observed[-1].version)
         assert unavailable.read_bytes() == OFFLINE_BYTES
+        scope = ("transfer-tenant", "approved-bucket", 1)
+        update_evidence(target, {("business-write-scope",): tuples.pack(scope)})
+        assert prepare_unlock(target) is None
+        assert db[target.key("mode")] == READONLY
+        assert db[report_key(target, "write-permit")] is None
         end_ns = time.monotonic_ns()
     print_time_rpo(observed, TimeBracket(*cut), gap, complete)
     print(json.dumps({"source": origin, "target": socket.gethostname(), "checkpoint": checkpoint,
@@ -184,7 +191,7 @@ def restore_package(release, tools, package, expected, work):
                       "pre_replay_restore_ms": (restored_ns - started) / 1e6,
                       "target_reconciliation_ms": (end_ns - restored_ns) / 1e6,
                       "target_scoped_read_recovery_ms": (end_ns - recovery_start_ns) / 1e6,
-                      "package_sha256": expected, "write_unlock": False}, sort_keys=True), flush=True)
+                      "package_sha256": expected, "write_scope_alone_denied": True, "write_unlock": False}, sort_keys=True), flush=True)
 
 
 def main():

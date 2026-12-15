@@ -36,6 +36,15 @@ def receipt_fields(value):
         return ()
 
 
+def write_scope_fields(scope, generation):
+    fields = receipt_fields(scope)
+    if (len(fields) != 3 or any(not isinstance(field, str) or not 0 < len(field) <= 128 for field in fields[:2])
+            or type(fields[2]) is not int or not 0 < fields[2] <= (1 << 63) - 1
+            or not generation or not generation.isdigit() or not 0 < len(generation) <= 20):
+        return None
+    return (*fields, generation)
+
+
 def receipt_prefix_digest(checkpoint, end, receipts):
     return sha256(tuples.pack((checkpoint, end, tuple(receipts)))).digest()
 
@@ -168,6 +177,9 @@ def render_report(fixture, tr, expected_end):
         for code in receipt_prefix_findings(facts.get(("checkpoint-event",)), expected_end,
                                             confirmed_rows, applied_rows, facts.get(("confirmed-receipt-digest",))):
             finding("D4", code)
+    scope = write_scope_fields(facts.get(("business-write-scope",)), facts.get(("volume", "cold")))
+    if scope is None:
+        finding("D4", "invalid_business_write_scope")
     if any(key[0] == "format-intent" for key in facts):
         finding("D4", "unresolved_format_operation")
     if revision is None:
@@ -187,6 +199,9 @@ def render_report(fixture, tr, expected_end):
         "applied_event": number(applied),
         "evidence_revision": revision.hex() if revision is not None else None,
         "evidence_sha256": evidence_hash,
+        "write_scope": (None if scope is None else {
+            "tenant": scope[0], "bucket": scope[1], "epoch": scope[2], "volume_generation": scope[3].decode("ascii"),
+        }),
         "dimensions": dimensions,
     }
     if not result["checkpoint_read_version"]:

@@ -13,7 +13,7 @@ import fdb.tuple as tuples
 from tests.poc4.fdb_probe import Probe, commit, expect_conflict, local_cluster
 from tests.poc_recovery.reconciliation_report import (
     encode_report, prepare_report, prepare_report_approval, receipt_prefix_digest, report_key,
-    reviewed_report_fingerprint, stamp_evidence,
+    reviewed_report_fingerprint, stamp_evidence, write_scope_fields,
 )
 from tests.poc_recovery.replay_probe import Batch, Event, batch_digest, confirmed_prefix, digest
 
@@ -24,6 +24,7 @@ PREFIX_ONLY = b"VERIFY_KNOWN_PREFIX"
 SOURCE_LOST = b"ISOLATED_AFTER_SOURCE_LOSS"
 CHECKPOINT = 10
 END = 18
+WRITE_SCOPE = ("recovered-tenant", "approved-bucket", 3, b"7")
 
 
 class ReplayRejected(Exception):
@@ -244,8 +245,8 @@ def verify_format_transition_replay(db):
           "conflicted with the prepared FDB transaction; +1 transition and idempotent replay passed", flush=True)
 
 
-def operation_permit(fixture, action, fingerprint):
-    return tuples.pack((fixture.prefix[-1], action, fingerprint))
+def operation_permit(fixture, action, fingerprint, binding):
+    return tuples.pack((fixture.prefix[-1], action, fingerprint, binding))
 
 
 def prepare_unlock(fixture):
@@ -264,7 +265,8 @@ def prepare_unlock(fixture):
     if list(tr.get_range(entries.start, entries.stop, limit=1)):
         return None
     generation = tr[fixture.key("volume", "cold")].value
-    if not generation:
+    binding = write_scope_fields(tr[fixture.key("business-write-scope")].value, generation)
+    if binding is None:
         return None
     for version in ("survivor", "staging-only"):
         location = tr[fixture.key("location", version)].value
@@ -275,7 +277,7 @@ def prepare_unlock(fixture):
     fingerprint = reviewed_report_fingerprint(fixture, tr, END)
     if fingerprint is None:
         return None
-    tr[report_key(fixture, "write-permit")] = operation_permit(fixture, "business-put", fingerprint)
+    tr[report_key(fixture, "write-permit")] = operation_permit(fixture, "business-put", fingerprint, binding)
     tr[fixture.key("mode")] = READY
     return tr
 
@@ -327,18 +329,22 @@ def save_report(fixture):
     return report, fingerprint
 
 
-def prepare_normal_operation(fixture, action, permit=None):
+def prepare_normal_operation(fixture, action, permit=None, *, binding=None):
     assert action in ("business-put", "destroy")
     tr = fixture.transaction()
     if permit is None or tr[fixture.key("mode")].value != READY:
         return None
+    scope = write_scope_fields(tr[fixture.key("business-write-scope")].value,
+                               tr[fixture.key("volume", "cold")].value)
+    if scope is None or binding != scope or type(binding[2]) is not int:
+        return None
     fingerprint = reviewed_report_fingerprint(fixture, tr, END)
-    if fingerprint is None or permit != operation_permit(fixture, action, fingerprint):
+    if fingerprint is None or permit != operation_permit(fixture, action, fingerprint, scope):
         return None
     authority = "write-permit" if action == "business-put" else "independent-destroy-permit"
     if tr[report_key(fixture, authority)].value != permit:
         return None
-    tr[fixture.key("normal-operation", action)] = permit
+    tr[fixture.key("normal-operation", action, *scope[:2])] = permit
     return tr
 
 
@@ -433,6 +439,7 @@ def exercise(source_db, restored_db, directory):
     tr[restored.key("cursor")] = tuples.pack((CHECKPOINT,))
     tr[restored.key("mode")] = READONLY
     tr[restored.key("recovery-source-status")] = PREFIX_ONLY
+    tr[restored.key("business-write-scope")] = tuples.pack(WRITE_SCOPE[:3])
     stamp_evidence(restored, tr)
     for path, expected in snapshot.items():
         value = checkpoint[source.key(*path)].value
@@ -590,49 +597,68 @@ def exercise(source_db, restored_db, directory):
     assert prepare_unlock(restored) is None
     update_evidence(restored, {("approval",): b"verified"})
     assert prepare_unlock(restored) is None
-    final_review = review_current_report(restored)
+    scope_key = ("business-write-scope",)
+    for invalid in (None, tuples.pack((*WRITE_SCOPE[:2], True)), tuples.pack((*WRITE_SCOPE[:2], 0))):
+        update_evidence(restored, {scope_key: invalid})
+        report, invalid_review = save_report(restored)
+        assert report["write_scope"] is None
+        assert any(row["code"] == "invalid_business_write_scope" for row in report["dimensions"]["D4"])
+        assert prepare_report_approval(restored, END, READONLY, invalid_review) is None
+        assert prepare_unlock(restored) is None
+    update_evidence(restored, {scope_key: tuples.pack(WRITE_SCOPE[:3])})
+    report, final_review = save_report(restored)
+    tenant, bucket, epoch, generation = WRITE_SCOPE
+    assert report["write_scope"] == {"tenant": tenant, "bucket": bucket, "epoch": epoch,
+                                    "volume_generation": generation.decode("ascii")}
+    commit(prepare_report_approval(restored, END, READONLY, final_review))
     active_authority = report_key(restored, "write-permit")
-    prior_permit = operation_permit(restored, "business-put", final_review)
+    prior_permit = operation_permit(restored, "business-put", final_review, WRITE_SCOPE)
     duplicate_unlock = prepare_unlock(restored)
     commit(prepare_unlock(restored))
     expect_conflict(duplicate_unlock)
     assert restored_db[restored.key("mode")] == READY
     assert restored_db[active_authority] == prior_permit
-    assert prepare_normal_operation(restored, "business-put") is None
-    assert prepare_normal_operation(restored, "destroy", prior_permit) is None
-    assert prepare_normal_operation(
-        restored, "destroy", operation_permit(restored, "destroy", final_review)) is None
+    issued = restored.key("normal-operation", "business-put", tenant, bucket)
+    for invalid in (None, ("another-tenant", bucket, epoch, generation),
+                    (tenant, "another-bucket", epoch, generation), (tenant, bucket, epoch + 1, generation),
+                    (tenant, bucket, float(epoch), generation), (tenant, bucket, epoch, b"8")):
+        assert prepare_normal_operation(restored, "business-put", prior_permit, binding=invalid) is None
+        assert restored_db[issued] is None
+    assert prepare_normal_operation(restored, "business-put", binding=WRITE_SCOPE) is None
+    assert prepare_normal_operation(restored, "destroy", prior_permit, binding=WRITE_SCOPE) is None
+    destroy = operation_permit(restored, "destroy", final_review, WRITE_SCOPE)
+    assert prepare_normal_operation(restored, "destroy", destroy, binding=WRITE_SCOPE) is None
     other_run = Probe(restored_db, "different-recovery-run")
-    assert prepare_normal_operation(
-        restored, "business-put", operation_permit(other_run, "business-put", final_review)) is None
-    commit(prepare_normal_operation(restored, "business-put", prior_permit))
-    issued = restored.key("normal-operation", "business-put")
+    foreign = operation_permit(other_run, "business-put", final_review, WRITE_SCOPE)
+    assert prepare_normal_operation(restored, "business-put", foreign, binding=WRITE_SCOPE) is None
+    commit(prepare_normal_operation(restored, "business-put", prior_permit, binding=WRITE_SCOPE))
     assert restored_db[issued] == prior_permit
-    stale_write = prepare_normal_operation(restored, "business-put", prior_permit)
+    stale_write = prepare_normal_operation(restored, "business-put", prior_permit, binding=WRITE_SCOPE)
     assert stale_write is not None
-    update_evidence(restored, {("audit-domain", "mirror"): b"rack-a"})
+
+    renewed_scope = (tenant, bucket, epoch + 1, generation)
+    update_evidence(restored, {scope_key: tuples.pack(renewed_scope[:3])})
     expect_conflict(stale_write)
-    assert prepare_normal_operation(restored, "business-put", prior_permit) is None
-    assert prepare_normal_operation(restored, "destroy", prior_permit) is None
     assert restored_db[restored.key("mode")] == READONLY
     assert restored_db[active_authority] is None
-    update_evidence(restored, {("audit-domain", "mirror"): b"rack-b"})
+    old_scope = prepare_normal_operation(restored, "business-put", prior_permit, binding=WRITE_SCOPE)
+    assert old_scope is None
     assert prepare_report_approval(restored, END, READONLY, final_review) is None
     assert prepare_unlock(restored) is None
-    assert prepare_normal_operation(restored, "business-put", prior_permit) is None
     renewed_review = review_current_report(restored)
-    current_permit = operation_permit(restored, "business-put", renewed_review)
+    current_permit = operation_permit(restored, "business-put", renewed_review, renewed_scope)
     assert current_permit != prior_permit
     commit(prepare_unlock(restored))
-    assert prepare_normal_operation(restored, "business-put", prior_permit) is None
+    assert prepare_normal_operation(restored, "business-put", prior_permit, binding=renewed_scope) is None
+    assert prepare_normal_operation(restored, "business-put", current_permit, binding=WRITE_SCOPE) is None
     assert restored_db[issued] == prior_permit
-    commit(prepare_normal_operation(restored, "business-put", current_permit))
+    commit(prepare_normal_operation(restored, "business-put", current_permit, binding=renewed_scope))
     assert restored_db[issued] == current_permit
-    assert prepare_normal_operation(
-        restored, "destroy", operation_permit(restored, "destroy", renewed_review)) is None
-    print("AT-044 scoped write permits: duplicate unlock conflicted; wrong run, missing permit and "
-          "destruction denied; automatic readonly removed old authority; renewed unlock rejected "
-          "the previous request and accepted the new permit", flush=True)
+    assert prepare_normal_operation(restored, "destroy", destroy, binding=renewed_scope) is None
+    print(json.dumps({"missing_or_invalid_scope_denied": True, "tenant_bucket_generation_mismatch_denied": True,
+                      "initial_epoch": epoch, "renewed_epoch": epoch + 1, "stale_pending_write": "1020",
+                      "old_permit_denied": True, "renewed_permit_used": True, "destroy_without_permit_denied": True}),
+          flush=True)
     update_evidence(restored, {("audit-domain", "mirror"): b"rack-a"})
     update_evidence(restored, {("audit-domain", "mirror"): b"rack-b"})
     restored_db.clear(report_key(restored, "evidence-revision"))
