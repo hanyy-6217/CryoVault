@@ -1,0 +1,47 @@
+node99
+cd408cb5510932f015ee1766f3af0b0d11e4105c
+test_candidate_screens_each_role_and_each_domain_loss (test_capacity_matrix.CapacityMatrixTest.test_candidate_screens_each_role_and_each_domain_loss) ... ok
+test_rejects_incomplete_or_mismatched_evidence (test_capacity_matrix.CapacityMatrixTest.test_rejects_incomplete_or_mismatched_evidence) ... ok
+test_sample_scope_and_one_domain_reserve (test_capacity_matrix.CapacityMatrixTest.test_sample_scope_and_one_domain_reserve) ... ok
+test_group_is_signalled_before_waiting_for_any_exit (test_zone_trace.ZoneTraceTests.test_group_is_signalled_before_waiting_for_any_exit) ... ok
+test_missing_role_aborts_before_signalling_other_processes (test_zone_trace.ZoneTraceTests.test_missing_role_aborts_before_signalling_other_processes) ... ok
+test_only_original_events_from_the_fault_window_are_reported (test_zone_trace.ZoneTraceTests.test_only_original_events_from_the_fault_window_are_reported) ... ok
+test_rejected_server_knob_invalidates_the_trial (test_zone_trace.ZoneTraceTests.test_rejected_server_knob_invalidates_the_trial) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.011s
+
+OK
+{"available_bytes": 200685756416, "chunks": 1, "directory": "/home", "estimated_peak_bytes": 177565614080, "objects": 100000000, "report_sha256": "2ba03d666eb1106109b534f2d0c357c667bdee1dbce5398d9d1528fb784551fd", "required_bytes": 263464960000, "reserve_bytes": 85899345920, "scope": "isolated single-process SSD scratch preflight", "shortfall_bytes": 62779203584, "sufficient_space": false, "versions": 1}
+100m_scratch_preflight_refused_exit=2
+
+node94
+cd408cb5510932f015ee1766f3af0b0d11e4105c
+test_candidate_screens_each_role_and_each_domain_loss (test_capacity_matrix.CapacityMatrixTest.test_candidate_screens_each_role_and_each_domain_loss) ... ok
+test_rejects_incomplete_or_mismatched_evidence (test_capacity_matrix.CapacityMatrixTest.test_rejects_incomplete_or_mismatched_evidence) ... ok
+test_sample_scope_and_one_domain_reserve (test_capacity_matrix.CapacityMatrixTest.test_sample_scope_and_one_domain_reserve) ... ok
+test_group_is_signalled_before_waiting_for_any_exit (test_zone_trace.ZoneTraceTests.test_group_is_signalled_before_waiting_for_any_exit) ... ok
+test_missing_role_aborts_before_signalling_other_processes (test_zone_trace.ZoneTraceTests.test_missing_role_aborts_before_signalling_other_processes) ... ok
+test_only_original_events_from_the_fault_window_are_reported (test_zone_trace.ZoneTraceTests.test_only_original_events_from_the_fault_window_are_reported) ... ok
+test_rejected_server_knob_invalidates_the_trial (test_zone_trace.ZoneTraceTests.test_rejected_server_knob_invalidates_the_trial) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.022s
+
+OK
+{"available_bytes": 117864947712, "chunks": 1, "directory": "/home", "estimated_peak_bytes": 177565614080, "objects": 100000000, "report_sha256": "2ba03d666eb1106109b534f2d0c357c667bdee1dbce5398d9d1528fb784551fd", "required_bytes": 263464960000, "reserve_bytes": 85899345920, "scope": "isolated single-process SSD scratch preflight", "shortfall_bytes": 145600012288, "sufficient_space": false, "versions": 1}
+100m_scratch_preflight_refused_exit=2
+
+node99 intermediate 10m 3x4 launch and current state
+scratch=/home/cryovault-capacity-10m-multi.9nCBJWHQ
+{"available_bytes": 201261580288, "chunks": 4, "directory": "/home/cryovault-capacity-10m-multi.9nCBJWHQ", "estimated_peak_bytes": 75407769600, "objects": 10000000, "report_sha256": "8ece1abe33d49da300bef08844ef47133571d7b12cc8b605383cf3147509a034", "required_bytes": 161307115520, "reserve_bytes": 85899345920, "scope": "isolated single-process SSD scratch preflight", "shortfall_bytes": 0, "sufficient_space": true, "versions": 3}
+MainPID=2473068
+ActiveState=active
+SubState=running
+InvocationID=db17406838754562ba31c20d519710d6
+Started CryoVault isolated AT-048 10M 3x4 metadata calibration.
+{"available_bytes": 201261555712, "chunks": 4, "directory": "/home/cryovault-capacity-10m-multi.9nCBJWHQ", "estimated_peak_bytes": 75407769600, "objects": 10000000, "report_sha256": "8ece1abe33d49da300bef08844ef47133571d7b12cc8b605383cf3147509a034", "required_bytes": 161307115520, "reserve_bytes": 85899345920, "scope": "isolated single-process SSD scratch preflight", "shortfall_bytes": 0, "sufficient_space": true, "versions": 3}
+Database created
+phase=baseline 3x4 objects=0 keys=0 encoded=0 storage_steady=True tlog_steady=True allocated=209920000 observed_peak=209920000
+append 3x4: 24200 of 1000000 objects committed, last FDB version 34327961
+append 3x4: 48320 of 1000000 objects committed, last FDB version 64369775

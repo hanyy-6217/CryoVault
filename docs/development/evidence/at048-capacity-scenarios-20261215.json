@@ -15,6 +15,8 @@
       "encoded_bytes": 14199144691,
       "keys": 130000000,
       "objects": 10000000,
+      "storage_component_peak_bytes": 16885256192,
+      "tlog_component_peak_bytes": 871243776,
       "versions": 1
     },
     "scope": "isolated-sample sizing scenario",
@@ -77,6 +79,8 @@
       "encoded_bytes": 5974381385,
       "keys": 55000000,
       "objects": 1000000,
+      "storage_component_peak_bytes": 6924304384,
+      "tlog_component_peak_bytes": 616411136,
       "versions": 3
     },
     "scope": "isolated-sample sizing scenario",
