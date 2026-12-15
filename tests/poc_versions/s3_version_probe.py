@@ -316,8 +316,9 @@ class VersionFlow(Flow):
             return "replayed"
         if tr[guard].value != b"ACTIVE":
             return None
-        for prefix in ("ref", "pin", "dependency"):
-            span = tuples.range(self.prefix + (prefix, source, blob))
+        source_dependencies = ((prefix, source, blob) for prefix in ("ref", "pin", "dependency"))
+        for key_prefix in (*source_dependencies, ("shared-dependency", blob)):
+            span = tuples.range(self.prefix + key_prefix)
             if list(tr.get_range(span.start, span.stop, limit=1)):
                 return None
         tr[guard] = b"CLAIMED"

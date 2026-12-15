@@ -143,3 +143,68 @@ def exercise(db, root):
           "or authorization transactions; old replay could not restore authority after hold "
           "and release; no unsafe authorization/accounting records; stable-policy control recorded once",
           flush=True)
+
+
+def prepare_recovery_dependency(flow, dependency_id, generation):
+    """The fixture's checkpoint requires both of the original locations."""
+    tr = flow.transaction()
+    dependency = flow.key("shared-dependency", BLOB, dependency_id)
+    if tr[dependency].value is not None:
+        return None
+    for source in SOURCES:
+        if tr[flow.key("source", source, BLOB)].value != b"ACTIVE":
+            return None
+    tr[dependency] = tuples.pack((generation,))
+    return tr
+
+
+def prepare_recovery_release(flow, dependency_id, generation):
+    tr = flow.transaction()
+    dependency = flow.key("shared-dependency", BLOB, dependency_id)
+    if tr[dependency].value != tuples.pack((generation,)):
+        return None
+    del tr[dependency]
+    return tr
+
+
+def exercise_shared_dependency(db, root):
+    first = b"checkpoint-10"
+    second = b"checkpoint-12"
+    for trial in range(20):
+        flow = fixture(db, root, f"checkpoint-wins-{trial}")
+        claims = [flow.prepare_scoped_claim(source) for source in SOURCES]
+        commit(prepare_recovery_dependency(flow, first, 1))
+        for pending in claims:
+            expect_conflict(pending)
+        blocked(flow, claimed=False)
+
+        commit(prepare_recovery_dependency(flow, second, 2))
+        assert prepare_recovery_dependency(flow, second, 3) is None
+        assert prepare_recovery_release(flow, second, 1) is None
+        commit(prepare_recovery_release(flow, first, 1))
+        blocked(flow, claimed=False)
+        commit(prepare_recovery_release(flow, second, 2))
+        for source in SOURCES:
+            commit(flow.prepare_scoped_claim(source))
+            commit(flow.prepare_authorization(source))
+            assert flow.prepare_claim(source, BLOB, OPERATION) == "replayed"
+            assert flow.prepare_authorization(source) is None
+            assert tuples.unpack(db[flow.effect(source)])[1] == (len(BODY) if source == "tape" else 0)
+        retained_bytes(flow)
+
+        for collected in SOURCES:
+            flow = fixture(db, root, f"{collected}-wins-checkpoint-{trial}")
+            stale_checkpoint = prepare_recovery_dependency(flow, first, 1)
+            commit(flow.prepare_scoped_claim(collected))
+            expect_conflict(stale_checkpoint)
+            assert prepare_recovery_dependency(flow, first, 1) is None
+            assert db[flow.key("shared-dependency", BLOB, first)] is None
+            for source in SOURCES:
+                assert db[flow.effect(source)] is None
+            retained_bytes(flow)
+
+    print("AT-050 shared recovery dependency: native 1020 for both collectors when one "
+          "checkpoint won, and for stale checkpoint registration when either collector won; "
+          "20 trials per ordering; wrong generation and partial release did not grant collection; "
+          "metadata authorization recorded once per source after final release",
+          flush=True)
