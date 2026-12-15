@@ -360,4 +360,4 @@
 - AT‑029 双机验证了开发包选择 ID。A→B→A 后过期操作拒绝，进程中断后可按已核验选择补同步并保持选择 ID。[双机日志](evidence/at029-release-selection-46dab72-20261215.txt)
 - AT‑048 千万多版长跑的 300 万追加阶段完成，Storage/TLog 观察窗通过。等待千万追加、重写及全量读回。[阶段摘要](evidence/at048-node99-3m-multi-append-cd408cb-20261215.jsonl)
 - AT‑035、AT‑036 的格式化模拟查询已绑定原授权请求、卷身份、搬运修订号和原标记。node94 带库模拟竞态套件通过 20 轮。[双机复验](evidence/at035-036-format-observation-749e9fe-20261215.txt)
-- AT‑007 汇总已要求四个介质阶段与本次归档和召回的回执一致。两机原生 FDB 夹具拒绝被替换的阶段、归档摘要和 Attempt。node94 只读复测仍有湿度告警和原机械手独占保留。[复验记录](evidence/at007-media-receipts-3283e84-20261215.txt) · [设备观测](evidence/node94-at007-readonly-0712-20261215.txt)
+- AT‑007 汇总已要求四个介质阶段与本次归档和召回的回执一致。两机原生 FDB 夹具拒绝被替换的阶段、归档摘要和 Attempt。node94 五档目录介质终态通过，完整读回 3,289,387,008 字节。只读复测仍有湿度告警和原机械手独占保留。[复验记录](evidence/at007-media-receipts-3283e84-20261215.txt) · [设备观测](evidence/node94-at007-readonly-0712-20261215.txt)

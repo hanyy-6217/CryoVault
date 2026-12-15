@@ -20,3 +20,19 @@ AT-007 fixture: sync failure preserved WRITING, two part files and staging; mism
 AT-007 fixture: committed archive with failed receipt flush preserved exact staging bytes
 AT-007 receipt review: altered media phase, attempt, archive digest, missing and reordered rows rejected
 AT-007 restore publication recovered from real FDB 1007 using one verified media read
+
+node94 five-size signed directory-media acceptance, SSH test process PID 3517971, exit 0:
+$ python3.11 -u -m tests.poc_s3.at007_multipart_smoke "$release" --full-mixed --work-parent /home
+Source extraction: /var/tmp/cryovault-at007-media-audit.HlRVH0x6
+Archived object 1/5: 4096 bytes
+Archived object 2/5: 1048576 bytes
+Archived object 3/5: 67108864 bytes
+Archived object 4/5: 1073741824 bytes
+Retrying multipart part commit after FDB 1007
+Archived object 5/5: 2147483648 bytes
+Verified recalled object: 4096 bytes
+Verified recalled object: 1048576 bytes
+Verified recalled object: 67108864 bytes
+Verified recalled object: 1073741824 bytes
+Verified recalled object: 2147483648 bytes
+{"archive_events": 5, "archive_receipts_sha256": "f96e30763a387c80f856a7befc750a161883d952ff5b1297f427d0a5169efc0d", "corpus_id": "3fcf9ff52ab89cd602c375c4ffa3869e0f318ad0a517a5f229b40b8c4adc41b9", "fixture_parts_retired": 98, "io_timeout_seconds": 720, "media": "simulated", "media_phases_sha256": "d5381981f0a04638976e4b8bd0e2c9b2feec9747caf7baa5a1d3f17a046c7b57", "multipart_objects": 3, "object_sizes": [4096, 1048576, 67108864, 1073741824, 2147483648], "ordered_readback_sha256": "9072356651cecec62afc6d49393cd73e090390fb56ed93b3f4cae9a10b1d02b9", "peak_rss_kib": 143756, "recall_receipts_sha256": "3dbf31698ea3c4cfc14465168f9b879763da2b076fc5435700ec9f23f9d99c67", "rss_limit_kib": 262144, "status": "synthetic_corpus_bytes_verified", "verified_bytes": 3289387008, "verified_objects": 5, "volume": "mock"}
