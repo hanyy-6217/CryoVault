@@ -15,3 +15,7 @@
 调度按前置已满足、失败损失最大及可获得环境的顺序选任务。用 [TASKS](TASKS.md) 固定实施依赖，以 [ACCEPTANCE](ACCEPTANCE.md) 按 AT 登记证据，阻塞条件见 [BLOCKERS](BLOCKERS.md)。
 
 八项契约的联合审查入口为 [目录可见性](../contracts/C01-namespace-visibility.md)、[Staging 耐久](../contracts/C02-staging-durability.md)、[Bundle 发布](../contracts/C03-bundle-atomic-publish.md)、[Volume Guard](../contracts/C04-volume-guard.md)、[设备 Fencing](../contracts/C05-device-fencing.md)、[跨节点数据面](../contracts/C06-cross-node-streaming.md)、[紧急停止](../contracts/C07-cluster-emergency-stop.md) 与 [灾备四维对账](../contracts/C08-disaster-reconciliation.md)。
+
+## 带库 CLI 优先级调整
+
+优先实现磁带入库的预检、意图记录、模拟搬运和落位后登记，并以同一搬运与对账逻辑并行验收出库。格式化先交付详细设计、只读预检、状态查询和模拟验收。真实动作依赖适用门禁与介质授权。AT‑030 与已启动的 FDB 容量试验继续运行，三个 P0 的正式联审、AT‑007 和 G0～G6 出口条件继续跟踪。[CLI 与复验](tape-cli.md)

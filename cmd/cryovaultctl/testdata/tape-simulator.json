@@ -1,0 +1,236 @@
+{
+  "topology": {
+    "inventory": {
+      "tape_drives": [
+        {
+          "wwid": "sim-drive",
+          "identity_status": "reported",
+          "unit_serial": "drive-serial",
+          "serial_status": "reported",
+          "paths": [
+            {
+              "kernel_name": "st0",
+              "scsi_address": "2:0:0:0",
+              "vendor": "",
+              "model": "LTO9-SIM",
+              "firmware_revision": "",
+              "wwid": "sim-drive",
+              "unit_serial": "drive-serial",
+              "serial_status": "reported"
+            }
+          ]
+        }
+      ],
+      "changers": [
+        {
+          "wwid": "sim-library",
+          "identity_status": "reported",
+          "unit_serial": "sim-serial",
+          "serial_status": "reported",
+          "paths": [
+            {
+              "kernel_name": "sg2",
+              "scsi_address": "2:0:1:0",
+              "vendor": "",
+              "model": "",
+              "firmware_revision": "",
+              "wwid": "sim-library",
+              "unit_serial": "sim-serial",
+              "serial_status": "reported"
+            },
+            {
+              "kernel_name": "sg3",
+              "scsi_address": "3:0:1:0",
+              "vendor": "",
+              "model": "",
+              "firmware_revision": "",
+              "wwid": "sim-library",
+              "unit_serial": "sim-serial",
+              "serial_status": "reported"
+            }
+          ]
+        }
+      ]
+    },
+    "bindings": null,
+    "observed": null,
+    "element_snapshots": [
+      {
+        "observed_at": "1970-01-01T00:00:01Z",
+        "changer_scsi_address": "2:0:1:0",
+        "changer_wwid": "sim-library",
+        "changer_serial": "sim-serial",
+        "elements": [
+          {
+            "address": 0,
+            "kind": "transport",
+            "full": false,
+            "barcode": null,
+            "exception": false,
+            "asc": 0,
+            "ascq": 0
+          },
+          {
+            "address": 1,
+            "kind": "drive",
+            "full": false,
+            "barcode": null,
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true,
+            "drive_serial": "drive-serial",
+            "product": "LTO9-SIM"
+          },
+          {
+            "address": 10,
+            "kind": "storage",
+            "full": false,
+            "barcode": null,
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          },
+          {
+            "address": 11,
+            "kind": "storage",
+            "full": true,
+            "barcode": "OTHER",
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          },
+          {
+            "address": 20,
+            "kind": "import_export",
+            "full": true,
+            "barcode": "TEST001",
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          },
+          {
+            "address": 21,
+            "kind": "import_export",
+            "full": false,
+            "barcode": null,
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          },
+          {
+            "address": 22,
+            "kind": "import_export",
+            "full": true,
+            "barcode": "OTHER-IE",
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          }
+        ]
+      },
+      {
+        "observed_at": "1970-01-01T00:00:01Z",
+        "changer_scsi_address": "3:0:1:0",
+        "changer_wwid": "sim-library",
+        "changer_serial": "sim-serial",
+        "elements": [
+          {
+            "address": 0,
+            "kind": "transport",
+            "full": false,
+            "barcode": null,
+            "exception": false,
+            "asc": 0,
+            "ascq": 0
+          },
+          {
+            "address": 1,
+            "kind": "drive",
+            "full": false,
+            "barcode": null,
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true,
+            "drive_serial": "drive-serial",
+            "product": "LTO9-SIM"
+          },
+          {
+            "address": 10,
+            "kind": "storage",
+            "full": false,
+            "barcode": null,
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          },
+          {
+            "address": 11,
+            "kind": "storage",
+            "full": true,
+            "barcode": "OTHER",
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          },
+          {
+            "address": 20,
+            "kind": "import_export",
+            "full": true,
+            "barcode": "TEST001",
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          },
+          {
+            "address": 21,
+            "kind": "import_export",
+            "full": false,
+            "barcode": null,
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          },
+          {
+            "address": 22,
+            "kind": "import_export",
+            "full": true,
+            "barcode": "OTHER-IE",
+            "exception": false,
+            "asc": 0,
+            "ascq": 0,
+            "accessible": true
+          }
+        ]
+      }
+    ]
+  },
+  "pools": [
+    "archive"
+  ],
+  "export_evidence": {
+    "TEST001": {
+      "active_tasks": 0,
+      "versions": [
+        {
+          "version_id": "sample-v1",
+          "required_domains": 2,
+          "verified_online_domains_after": [
+            "rack-a",
+            "rack-b"
+          ]
+        }
+      ]
+    }
+  }
+}

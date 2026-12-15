@@ -19,6 +19,11 @@ const usage = `Usage:
   cryovaultctl inventory [--tape-socket PATH --changer-socket PATH]
   cryovaultctl device compare < binding.json
   cryovaultctl topology reconcile < topology.json
+  cryovaultctl tape simulate-init --simulator NEW_DIR < fixture.json
+  cryovaultctl tape import|export --simulator DIR [--check | --simulate-interruption before-move|after-move] < request.json
+  cryovaultctl tape status|reconcile --simulator DIR --id ID
+  cryovaultctl tape format-preflight --simulator DIR < format.json
+  cryovaultctl tape format-status --simulator DIR --id ID
   cryovaultctl staging status --directory DIR [--format json|prometheus]
   cryovaultctl manifest verify PAGE... < evidence.json
   cryovaultctl manifest verify-extents --segment-dir DIR [--max-bytes N] PAGE... < evidence.json
@@ -48,6 +53,11 @@ func main() {
 		result, err = resource.DiscoverTapeDrives("/sys")
 	case len(args) == 2 && args[0] == "topology" && args[1] == "reconcile":
 		result, err = reconcileTopology(os.Stdin)
+	case len(args) >= 2 && args[0] == "tape":
+		result, err = tapeSimulationCommand(args[1], args[2:], os.Stdin)
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
 	case len(args) == 2 && args[0] == "device" && args[1] == "compare":
 		result, err = compareDevice(os.Stdin, resource.DiscoverInventory)
 	case len(args) >= 2 && args[0] == "staging" && args[1] == "status":
