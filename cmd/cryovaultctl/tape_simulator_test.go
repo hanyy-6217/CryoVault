@@ -10,6 +10,7 @@ import (
 
 	"cryovault/internal/operation"
 	"cryovault/internal/resource"
+	"golang.org/x/sys/unix"
 )
 
 func tapeFixtureField[T any](value T) *T { return &value }
@@ -268,5 +269,110 @@ func TestTapeSimulatorFormatPreflightAndStatusOnlyRead(t *testing.T) {
 	after, err := os.ReadFile(stateFile)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("read-only format commands changed simulator state")
+	}
+}
+
+func TestTapeSimulatorLockReplacementCannotAdmitSecondOwner(t *testing.T) {
+	directory := setupTapeTest(t, testTapeSimulatorFixture(t))
+	request := testImportRequest()
+	owner, release, err := openTapeSimulator(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := owner.transfer("import", request, "after-move"); err != nil {
+		t.Fatal(err)
+	}
+	lockPath := filepath.Join(directory, "state.lock")
+	if err := os.Rename(lockPath, lockPath+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lockPath, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tapeTestCommand(t, directory, "reconcile", nil, "--id", request.ID); err == nil {
+		t.Fatal("second operator acquired the namespace via the replacement lock")
+	}
+	if _, err := owner.reconcile(request.ID); err == nil {
+		t.Fatal("old owner wrote the result after the recorded lock identity changed")
+	}
+	release()
+	result, err := tapeTestCommand(t, directory, "reconcile", nil, "--id", request.ID)
+	if err != nil || result.(tapeTransferRecord).State != operation.Succeeded ||
+		result.(tapeTransferRecord).MoveRevision != 1 {
+		t.Fatalf("original move did not reconcile exactly once: %+v %v", result, err)
+	}
+}
+
+func TestTapeSimulatorRejectsReboundDirectoryAndStateSymlink(t *testing.T) {
+	directory := setupTapeTest(t, testTapeSimulatorFixture(t))
+	owner, release, err := openTapeSimulator(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	original := directory + ".original"
+	if err := os.Rename(directory, original); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tapeTestCommand(t, directory, "simulate-init", testTapeSimulatorFixture(t)); err != nil {
+		t.Fatal(err)
+	}
+	request := testImportRequest()
+	if _, err := owner.transfer("import", request, ""); err == nil {
+		t.Fatal("operator published its intent to the replacement directory")
+	}
+	if _, err := tapeTestCommand(t, directory, "status", nil, "--id", request.ID); err == nil {
+		t.Fatal("replacement simulator contains an intent from the old owner")
+	}
+	release()
+	statePath := filepath.Join(directory, "state.json")
+	if err := os.Remove(statePath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(original, "state.json"), statePath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tapeTestCommand(t, directory, "import", request); err == nil {
+		t.Fatal("simulator accepted a state file from another namespace")
+	}
+}
+
+func TestTapeSimulatorKeepsLegacyLockAndExistingInitialization(t *testing.T) {
+	fixture := testTapeSimulatorFixture(t)
+	directory := setupTapeTest(t, fixture)
+	legacy, err := os.OpenFile(filepath.Join(directory, "state.lock"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer legacy.Close()
+	if err := unix.Flock(int(legacy.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	request := testImportRequest()
+	if _, err := tapeTestCommand(t, directory, "import", request); err == nil {
+		t.Fatal("new operator bypassed an old process holding the original lock")
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tapeTestCommand(t, directory, "import", request, "--simulate-interruption", "after-move"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(filepath.Join(directory, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tapeTestCommand(t, directory, "simulate-init", fixture); err == nil {
+		t.Fatal("initialization replaced an existing simulator")
+	}
+	after, err := os.Stat(filepath.Join(directory, "state.json"))
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatalf("failed initialization replaced state: %v", err)
+	}
+	pending, err := tapeTestCommand(t, directory, "status", nil, "--id", request.ID)
+	if err != nil || pending.(tapeTransferRecord).State != operation.Unknown ||
+		pending.(tapeTransferRecord).MoveRevision != 1 {
+		t.Fatalf("pending move was lost during competing initialization: %v %v", pending, err)
 	}
 }

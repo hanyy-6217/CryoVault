@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -74,15 +75,60 @@ type tapeSimulator struct {
 
 type tapeSimulationStore struct {
 	directory string
+	folder    *os.File
+	lock      *os.File
 	data      tapeSimulator
 }
 
-func (store *tapeSimulationStore) save() error {
-	file, err := os.CreateTemp(store.directory, ".tape-state-")
+func (store *tapeSimulationStore) checkBinding() error {
+	current, err := os.Lstat(store.directory)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	opened, err := store.folder.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(current, opened) {
+		return fmt.Errorf("tape simulator directory changed")
+	}
+	return checkTapeStateFile(store.folder, "state.lock", store.lock)
+}
+
+func checkTapeStateFile(folder *os.File, name string, file *os.File) error {
+	var named, opened unix.Stat_t
+	if err := unix.Fstatat(int(folder.Fd()), name, &named, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+	if err := unix.Fstat(int(file.Fd()), &opened); err != nil {
+		return err
+	}
+	if named.Dev != opened.Dev || named.Ino != opened.Ino {
+		return fmt.Errorf("tape simulator %s changed", name)
+	}
+	return nil
+}
+
+func syncTapeSimulatorParent(directory string) error {
+	parent, err := os.Open(filepath.Dir(directory))
+	if err != nil {
+		return err
+	}
+	return errors.Join(parent.Sync(), parent.Close())
+}
+
+func (store *tapeSimulationStore) save() error {
+	if err := store.checkBinding(); err != nil {
+		return err
+	}
+	directory := int(store.folder.Fd())
+	name := ".tape-state-" + rand.Text()
+	fd, err := unix.Openat(directory, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(fd), name)
+	defer unix.Unlinkat(directory, name, 0)
 	if err := json.NewEncoder(file).Encode(store.data); err != nil {
 		file.Close()
 		return err
@@ -91,59 +137,102 @@ func (store *tapeSimulationStore) save() error {
 	if err := errors.Join(syncErr, file.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), filepath.Join(store.directory, "state.json")); err != nil {
+	if err := store.checkBinding(); err != nil {
 		return err
 	}
-	directory, err := os.Open(store.directory)
-	if err != nil {
+	if err := unix.Renameat(directory, name, directory, "state.json"); err != nil {
 		return err
 	}
-	defer directory.Close()
-	return directory.Sync()
+	if err := store.folder.Sync(); err != nil {
+		return err
+	}
+	return store.checkBinding()
 }
 
-func openTapeSimulator(directory string) (*tapeSimulationStore, func(), error) {
+func lockTapeSimulator(directory string, create bool) (*tapeSimulationStore, func(), error) {
 	if !filepath.IsAbs(directory) {
 		return nil, nil, fmt.Errorf("simulator directory must be an absolute path")
 	}
-	fd, err := unix.Open(filepath.Join(directory, "state.lock"), unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, nil, err
 	}
-	lock := os.NewFile(uintptr(fd), "tape simulator lock")
-	release := func() { lock.Close() }
+	folder := os.NewFile(uintptr(fd), directory)
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		release()
-		return nil, nil, fmt.Errorf("lock tape simulator: %w", err)
+		folder.Close()
+		return nil, nil, fmt.Errorf("lock tape simulator directory: %w", err)
 	}
-	file, err := os.Open(filepath.Join(directory, "state.json"))
+	flags := unix.O_RDWR | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NONBLOCK
+	if create {
+		flags |= unix.O_CREAT | unix.O_EXCL
+	}
+	lockFD, err := unix.Openat(fd, "state.lock", flags, 0600)
 	if err != nil {
+		folder.Close()
+		return nil, nil, err
+	}
+	lock := os.NewFile(uintptr(lockFD), "state.lock")
+	release := func() { lock.Close(); folder.Close() }
+	info, err := lock.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		release()
+		return nil, nil, fmt.Errorf("tape simulator lock must be a regular file")
+	}
+	// Keep the file lock for processes using the original lock protocol.
+	if err := unix.Flock(lockFD, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		release()
+		return nil, nil, fmt.Errorf("lock tape simulator sidecar: %w", err)
+	}
+	store := &tapeSimulationStore{directory: directory, folder: folder, lock: lock}
+	if err := store.checkBinding(); err != nil {
 		release()
 		return nil, nil, err
+	}
+	return store, release, nil
+}
+
+func openTapeSimulator(directory string) (*tapeSimulationStore, func(), error) {
+	store, release, err := lockTapeSimulator(directory, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := store.load(); err != nil {
+		release()
+		return nil, nil, err
+	}
+	return store, release, nil
+}
+
+func (store *tapeSimulationStore) load() error {
+	fd, err := unix.Openat(int(store.folder.Fd()), "state.json", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(fd), "state.json")
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("tape simulator state must be a regular file")
 	}
 	data, err := readEvidence[tapeSimulator](file, "simulator state")
-	file.Close()
 	if err != nil {
-		release()
-		return nil, nil, err
+		return err
 	}
 	if data.Mode != tapeSimulatorMode || data.Operations == nil {
-		release()
-		return nil, nil, fmt.Errorf("unsupported tape simulator state")
+		return fmt.Errorf("unsupported tape simulator state")
 	}
-	// If a previous publisher exited after rename, acknowledge the visible
-	// state only after syncing the containing directory under the same lock.
-	folder, err := os.Open(directory)
-	if err != nil {
-		release()
-		return nil, nil, err
+	// A previous publisher may have exited after rename and before sync.
+	if err := errors.Join(store.folder.Sync(), syncTapeSimulatorParent(store.directory)); err != nil {
+		return err
 	}
-	err = errors.Join(folder.Sync(), folder.Close())
-	if err != nil {
-		release()
-		return nil, nil, err
+	if err := store.checkBinding(); err != nil {
+		return err
 	}
-	return &tapeSimulationStore{directory: directory, data: data}, release, nil
+	if err := checkTapeStateFile(store.folder, "state.json", file); err != nil {
+		return err
+	}
+	store.data = data
+	return nil
 }
 
 func initTapeSimulator(directory string, input io.Reader) (tapeSimulator, error) {
@@ -169,28 +258,28 @@ func initTapeSimulator(directory string, input io.Reader) (tapeSimulator, error)
 			return tapeSimulator{}, fmt.Errorf("binding for %q refers to an unknown pool", binding.Barcode)
 		}
 	}
-	if err := os.Mkdir(directory, 0700); err != nil {
-		return tapeSimulator{}, err
-	}
-	lock, err := os.OpenFile(filepath.Join(directory, "state.lock"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	parentPath := filepath.Dir(directory)
+	candidate, err := os.MkdirTemp(parentPath, ".tape-simulator-")
 	if err != nil {
 		return tapeSimulator{}, err
 	}
-	defer lock.Close()
-	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	defer os.RemoveAll(candidate)
+	store, release, err := lockTapeSimulator(candidate, true)
+	if err != nil {
 		return tapeSimulator{}, err
 	}
-	store := tapeSimulationStore{directory: directory, data: tapeSimulator{
-		Mode: tapeSimulatorMode, Fixture: fixture, Operations: make(map[string]tapeTransferRecord),
-	}}
+	defer release()
+	if err := store.lock.Sync(); err != nil {
+		return tapeSimulator{}, err
+	}
+	store.data = tapeSimulator{Mode: tapeSimulatorMode, Fixture: fixture, Operations: make(map[string]tapeTransferRecord)}
 	if err := store.save(); err != nil {
 		return tapeSimulator{}, err
 	}
-	parent, err := os.Open(filepath.Dir(directory))
-	if err != nil {
+	if err := unix.Renameat2(unix.AT_FDCWD, candidate, unix.AT_FDCWD, directory, unix.RENAME_NOREPLACE); err != nil {
 		return tapeSimulator{}, err
 	}
-	return store.data, errors.Join(parent.Sync(), parent.Close())
+	return store.data, syncTapeSimulatorParent(directory)
 }
 
 func (store *tapeSimulationStore) preflight(direction string, request tapeTransferRequest) error {
