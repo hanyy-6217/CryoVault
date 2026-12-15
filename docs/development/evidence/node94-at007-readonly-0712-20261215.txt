@@ -1,0 +1,14 @@
+node94 2026-12-15T07:12:47Z
+Scope: read-only logical-unit identity, LOG SENSE, PR IN and local holder inspection.
+{"alert_codes": ["23h"], "device": "/dev/sg5", "environment": {"component_temperatures_c": {"0010h": 79}, "deck_relative_humidity_pct": 2, "deck_temperature_c": 39}, "observed_at": "2026-12-15T07:12:47+00:00", "scsi_address": "3:0:2:0", "wwid": "naa.5000e111eb4a80f1"}
+{"alert_codes": ["23h"], "device": "/dev/sg9", "environment": {"component_temperatures_c": {"0010h": 79}, "deck_relative_humidity_pct": 2, "deck_temperature_c": 39}, "observed_at": "2026-12-15T07:12:47+00:00", "scsi_address": "3:0:3:0", "wwid": "naa.5000e111eb4a80f1"}
+changer=sg6 wwid=naa.5000e111eb4a80f4
+  PR generation=0x2c, Reservation follows:
+    scope: LU_SCOPE,  type: Exclusive Access
+changer=sg10 wwid=naa.5000e111eb4a80f4
+  PR generation=0x2c, Reservation follows:
+    scope: LU_SCOPE,  type: Exclusive Access
+holders=none_observed
+ltfsle.service: MainPID=0 ActiveState=active SubState=exited
+No matching Worker, LTFS or changer command process found in the process-name snapshot.
+The read-only snapshot does not establish the originating operation or prove a safe release.

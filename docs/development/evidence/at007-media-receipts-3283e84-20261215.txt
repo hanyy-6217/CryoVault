@@ -1,0 +1,22 @@
+AT-007 signed S3 receipt and media-phase verification
+UTC date: 2026-12-15
+Tested AT-007 fixture changes: 3283e846615a9f911dc72ef459d8937af3644519
+Tested native regression caller: 4bce042
+Scope: two isolated FDB clusters and directory media, plus synthetic LTFS metadata unit cases.
+
+Baseline 22e050d direct receipt verifier accepted internally paired receipts on an unbound volume.
+The old exercise hashed the phase file without checking its rows.
+Current positive and negative coverage: 9 tests passed on both node99 and node94
+(tests.poc_s3.test_at007_corpus and tests.poc_s3.test_at007_media_evidence).
+Evidence cases included correct LTFS phase order, missing/reordered/extra rows, busy-drive inventory,
+changed device and media identity, reused write mount path, phase receipt hash substitution,
+cross-volume paired receipts and simulated-to-LTFS evidence substitution.
+
+node99 signed directory-media smoke, exit 0:
+{"archive_events": 3, "archive_receipts_sha256": "3fcf119e2bbb7f4f632a3aaf94e8b1dae8299d030d2985136f7aeefbf4cea0c5", "corpus_id": "acdf18f497aeb6698705ac43bfe24b685ee8d52db1d027f9919a76ce438aadb5", "fixture_parts_retired": 3, "io_timeout_seconds": 120, "media": "simulated", "media_phases_sha256": "39e467d0248b9a84b1af68b929d8f50dc1ddc0106798116b2aa25342d81fbbd7", "multipart_objects": 1, "object_sizes": [4096, 1048576, 67109075], "ordered_readback_sha256": "374408b19c6538a90d40a421ab986caa84ff3c5f123bb7a9548abf3be12d8e0b", "peak_rss_kib": 141168, "recall_receipts_sha256": "f3e34fb3a9a378d995c8af1ff8112cf9ff4261de6095a2a034bd9950e24c7735", "rss_limit_kib": 262144, "status": "synthetic_corpus_bytes_verified", "verified_bytes": 68161747, "verified_objects": 3, "volume": "mock"}
+
+Native fixture source regression on both node99 and node94, exit 0:
+AT-007 fixture: sync failure preserved WRITING, two part files and staging; mismatched upload could not retire files; successful archive retired only its two parts
+AT-007 fixture: committed archive with failed receipt flush preserved exact staging bytes
+AT-007 receipt review: altered media phase, attempt, archive digest, missing and reordered rows rejected
+AT-007 restore publication recovered from real FDB 1007 using one verified media read
