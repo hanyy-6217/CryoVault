@@ -1,0 +1,45 @@
+CryoVault CR4-002 shared recovery dependency | FoundationDB 7.4.8, API 740
+Source: eed79ab503596ee4010e2a03d6c1f1eae7812240
+Both commands exited zero on both hosts; real FDB, signed S3 probe, scratch Staging and simulated tape accounting.
+Commands: python3.11 -u -m tests.poc_versions.lifecycle_retry_probe "$release"
+          python3.11 -u -m tests.poc_versions.s3_version_probe "$release"
+
+node99
+43d9fcd7b67930b76df33ac7c7d230136d745624e622c2d0ae7af55f010b2121  /var/tmp/cryovault-version-review.yIEi3Eyd/lifecycle-node99.log
+Database created
+AT-050: 20 current-version expiry races, one marker/event/receipt, historical data and hold intact
+AT-023/050: 20 each: hold/policy or head change rejected stale expiry; late tape reference conflicted; both collectors blocked while existing read pins held
+AT-023/050: 20 per publish/claim ordering; losing transaction conflicted and the live Staging reference was always readable
+AT-050 physical retention: 20 trials per ordering, native 1020 fenced both claim or authorization transactions; old replay could not restore authority after hold and release; no unsafe authorization/accounting records; stable-policy control recorded once
+AT-050 shared recovery dependency: native 1020 for both collectors when one checkpoint won, and for stale checkpoint registration when either collector won; 20 trials per ordering; wrong generation and partial release did not grant collection; metadata authorization recorded once per source after final release
+CR4-002 native 1021 retirement outcomes: {'committed': 26, 'uncommitted': 6} over 1 batches; one matching retirement event, shared holder blocked both collectors, claims idempotent
+AT-050 Staging: shared holder blocked both collectors; native 1020 fenced competing claim and completion; exact owner/operation/generation only; worker exited after scratch unlink, another completed it; missing backend proof stayed isolated
+AT-050 native 1021 Staging claim outcomes: {'committed': 30, 'uncommitted': 2} over 1 batches of 160; every unknown resolved before a single scratch removal
+a3f53f65774138b8734b10b1d1ad5ebfc79075b10fa33cd8888a3f4337603250  /var/tmp/cryovault-version-review.yIEi3Eyd/signed-s3-node99.log
+Database created
+CV-014 signed conditional PUT: absent, stale, and current ETags; create after marker; four native conflicts including signed 409; previous version references preserved
+CV-014 signed versioned PUT: new S3 requests created distinct versions; an unknown commit returned its original receipt only when verified, without moving the current head
+ListObjectVersions: signed pagination, retired and advanced markers, grouped UTF-8 keys, stable numeric order, legacy metadata and payload-independent listing passed
+{"case": "list-object-versions-full-page", "delete_markers": 108, "first_page_ms": 193.88, "groups": 1, "page_entries": [1000, 45], "populated_keys": 36, "second_page_ms": 21.86, "version_rows": 1044}
+CR4-002 signed S3: cover/delete marker/history/marker removal/retention; old-head delete conflicted with overwrite; both mock collectors guarded and idempotent
+
+node94 | /var/tmp/cv-common-retention.sku5MLvU
+2026-12-15T03:24:46Z
+Database created
+AT-050: 20 current-version expiry races, one marker/event/receipt, historical data and hold intact
+AT-023/050: 20 each: hold/policy or head change rejected stale expiry; late tape reference conflicted; both collectors blocked while existing read pins held
+AT-023/050: 20 per publish/claim ordering; losing transaction conflicted and the live Staging reference was always readable
+AT-050 physical retention: 20 trials per ordering, native 1020 fenced both claim or authorization transactions; old replay could not restore authority after hold and release; no unsafe authorization/accounting records; stable-policy control recorded once
+AT-050 shared recovery dependency: native 1020 for both collectors when one checkpoint won, and for stale checkpoint registration when either collector won; 20 trials per ordering; wrong generation and partial release did not grant collection; metadata authorization recorded once per source after final release
+CR4-002 native 1021 retirement outcomes: {'committed': 18, 'uncommitted': 13} over 1 batches; one matching retirement event, shared holder blocked both collectors, claims idempotent
+AT-050 Staging: shared holder blocked both collectors; native 1020 fenced competing claim and completion; exact owner/operation/generation only; worker exited after scratch unlink, another completed it; missing backend proof stayed isolated
+AT-050 native 1021 Staging claim outcomes: {'committed': 26, 'uncommitted': 6} over 1 batches of 160; every unknown resolved before a single scratch removal
+Database created
+CV-014 signed conditional PUT: absent, stale, and current ETags; create after marker; four native conflicts including signed 409; previous version references preserved
+CV-014 signed versioned PUT: new S3 requests created distinct versions; an unknown commit returned its original receipt only when verified, without moving the current head
+ListObjectVersions: signed pagination, retired and advanced markers, grouped UTF-8 keys, stable numeric order, legacy metadata and payload-independent listing passed
+{"case": "list-object-versions-full-page", "delete_markers": 108, "first_page_ms": 365.24, "groups": 1, "page_entries": [1000, 45], "populated_keys": 36, "second_page_ms": 22.02, "version_rows": 1044}
+CR4-002 signed S3: cover/delete marker/history/marker removal/retention; old-head delete conflicted with overwrite; both mock collectors guarded and idempotent
+2026-12-15T03:26:44Z
+9fa5049f287d1a6f9b9dbd9d99feb0cd5b79f13c09f3bb99ca0d0069c0eba653  lifecycle.log
+eb91113fe62d5db02d45ca11e0e9c374f174a9bafa3ec502d89835942a2efd94  signed-s3.log

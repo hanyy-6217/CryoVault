@@ -198,3 +198,15 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 主送审索引为 [POC4-REVIEW](POC4-REVIEW.md)。全套 node99 日志记录源提交和每项哈希，P4‑10 的新扩展在两机用 `tests.poc4.lifecycle_probe` 验证。该入口自带调用原生读准入探针所需的参数；直接以无参数启动其内部客户端会退出。实机介质、设备拥有权和实际命令取证按索引的运行条件恢复。
 
 node99 千万样本追加阶段的前三条原始记录已归档，重写和全量读回须继续在原服务内核对。node94 只读发现的 PR 和湿度证据已记录到 [BLOCKERS](BLOCKERS.md)，重新装带前按原操作查证。
+
+## CR4‑002 共用恢复依赖及进阶容量
+
+`eed79ab` 引入的跨位置依赖在统一领取事务读取。复验运行
+`python3.11 -u -m tests.poc_versions.lifecycle_retry_probe "$release"` 和
+`python3.11 -u -m tests.poc_versions.s3_version_probe "$release"`。两机输出与联验边界见
+[CR4-002 验收记录](ACCEPTANCE.md)。实际共享 Staging 和磁带扫描在相应联审后联验。
+
+node94 回执版的报告已归档至百万追加阶段。此前第二次失败发生于 `capacity_calibration.py`
+的批提交等待，FDB 返回 `1031`，systemd 记录退出码 1。该错误表明事务超时，主机或存储层根因
+尚无证据。回执版使用新隔离实例和原批次边界查证，在本轮追加记录 `1031` 及 `1020` 各一次；
+后续从原服务取等长重写、读取条数、全量摘要与终态。
