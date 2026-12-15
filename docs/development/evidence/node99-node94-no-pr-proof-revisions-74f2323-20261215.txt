@@ -1,0 +1,38 @@
+node99
+74f23231fad4fe3def9ee9eb845f336412725545
+ok  	cryovault/internal/resource	1.782s
+etcd server=3.6.17; private loopback process
+Database created
+=== RUN   TestReconcileTopologyUsesCompleteIdentityBoundElements
+--- PASS: TestReconcileTopologyUsesCompleteIdentityBoundElements (0.00s)
+=== RUN   TestManualNoPRHandoffFDBRejectsStaleBinding
+    static_owner_fdb_test.go:241: changed FC binding rejected the pending transaction with FDB 1020 and rejected old plan retry; reverified owner persisted in FENCING
+    static_owner_fdb_test.go:242: all three proof revocations conflicted with the prepared CAS (1020); reissuance and expiry rejected old plans, one durable receipt reconciled the exact handoff
+--- PASS: TestManualNoPRHandoffFDBRejectsStaleBinding (0.12s)
+PASS
+
+node94
+74f23231fad4fe3def9ee9eb845f336412725545
+9dbb829d52237cca97fbc0d73f929661cca49c5d9cf997cb2db35709268e8e70  resource.test
+PASS
+etcd server=3.6.17; private loopback process
+Database created
+=== RUN   TestReconcileTopologyUsesCompleteIdentityBoundElements
+=== RUN   TestManualNoPRHandoffFDBRejectsStaleBinding
+    static_owner_fdb_test.go:241: changed FC binding rejected the pending transaction with FDB 1020 and rejected old plan retry; reverified owner persisted in FENCING
+    static_owner_fdb_test.go:242: all three proof revocations conflicted with the prepared CAS (1020); reissuance and expiry rejected old plans, one durable receipt reconciled the exact handoff
+--- PASS: TestManualNoPRHandoffFDBRejectsStaleBinding (0.10s)
+PASS
+
+?   	cryovault/api/workerpb	[no test files]
+ok  	cryovault/cmd/cryovaultctl	0.144s
+ok  	cryovault/format/manifest	0.024s
+ok  	cryovault/internal/faulttest	0.016s
+ok  	cryovault/internal/operation	0.042s
+ok  	cryovault/internal/resource	0.051s
+ok  	cryovault/internal/safety	0.021s
+ok  	cryovault/internal/scheduler	0.010s
+ok  	cryovault/internal/staging	0.210s
+ok  	cryovault/internal/workerclient	0.114s
+ok  	cryovault/internal/workerregistry	0.045s
+?   	cryovault/tests/poc_s3/budget_bridge	[no test files]

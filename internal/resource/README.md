@@ -27,10 +27,10 @@ The tests cover sysfs VPD parsing, complete multipath groups, missing evidence, 
 
 人工移交先关闭旧命令入口并读取 `FENCING` 状态的权威绑定。用 `StaticHandoffIntent` 把人工操作 ID 和操作者绑定到设备、新旧完整会话及 FC 发起端、目标路径和当前 epoch。旧路径隔离、旧队列排空和人工批准从三个独立可信入口核验。证明缺失、未知、过期、复用到其他操作，或目标盘点无法精确核对时，`PlanStaticHandoff` 不生成下一所有者。租约失效本身不作物理隔离或排空证明。
 
-成功的计划保留完整上次记录，将新所有权 epoch 递增一位，并给出最早证明截止时间。计划中的新所有者仍为 `FENCING`。权威存储须在证明仍有效时比较并更新旧记录，设备在目标节点另行核实排他性后才可进入后续准入。本地测试采用可信读器夹具。C05、CR4-006 与 AT-054 的真实 FC 隔离和人工移交仍按 [HAL-LLD](../../docs/hal-lld.md) 验收。
+成功的计划保留完整上次记录，将新所有权 epoch 递增一位，并给出三个证明各自的权威记录及非零修订号和最早截止时间。计划中的新所有者仍为 `FENCING`。权威存储须在证明仍有效时比较并更新旧记录，设备在目标节点另行核实排他性后才可进入后续准入。本地测试采用可信读器夹具。C05、CR4-006 与 AT-054 的真实 FC 隔离和人工移交仍按 [HAL-LLD](../../docs/hal-lld.md) 验收。
 
 ```sh
 go test -race -count=20 ./internal/resource -run 'Test(NoPRStaticAssignment|ManualNoPRHandoff)'
 ```
 
-原生并发检查由 S3 workflow 的基础设施套件启动独立 FDB，运行带 `foundationdb` 构建标签的 `TestManualNoPRHandoffFDBRejectsStaleBinding`。它在准备比较更新后变更旧 FC 清单，核对 FDB `1020`、旧计划重试拒绝、新计划写入及目标命令入口仍关闭。此处使用测试夹具提供的证据来源及持久状态键。实际 FC 隔离、生产权威证据接入与设备命令准入继续按 HAL-LLD 验收。
+原生并发检查由 S3 workflow 的基础设施套件启动独立 FDB，运行带 `foundationdb` 构建标签的 `TestManualNoPRHandoffFDBRejectsStaleBinding`。它在准备比较更新后变更旧 FC 清单，并分别撤销三类证明，核对 FDB `1020`、同内容重发和旧计划到期后的拒绝。新计划写入时与同操作回执共用一个提交，结果未知可按原 ID 对账，目标命令入口仍关闭。此处使用测试夹具提供的证据来源及持久状态键。实际 FC 隔离、生产权威证据接入与设备命令准入继续按 HAL-LLD 验收。
