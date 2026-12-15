@@ -147,8 +147,12 @@ class Reaper(Probe):
         if list(tr.get_range(pending.start, pending.stop, limit=1)):
             raise Rejected("directory entries remain")
         for kind in ("pin", "unknown-io"):
+            scoped = tuples.range(self.prefix + (kind, b"A"))
+            # A stale or unknown volume identity is itself a reason to
+            # retain the Attempt's volume references. Read the full prefix
+            # with a one-row limit, including an empty-range conflict.
             if (tr[self.key(kind, b"A")].value is not None or
-                    any(tr[self.key(kind, b"A", v)].value is not None for v in self.volumes)):
+                    list(tr.get_range(scoped.start, scoped.stop, limit=1))):
                 raise Rejected("unresolved I/O or active read pin")
         tr[self.key("bnd", b"A")] = REAPED
         for volume in self.volumes:

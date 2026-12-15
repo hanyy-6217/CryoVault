@@ -7,7 +7,7 @@ from pathlib import Path
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc4.fdb_probe import ABANDONED, VOLUMES, claim_gc, commit, expect_conflict, local_cluster
+from tests.poc4.fdb_probe import ABANDONED, REAPING, VOLUMES, claim_gc, commit, expect_conflict, local_cluster
 from tests.poc4.paged_gc_probe import PAGE_SIZE, REAPED, Reaper, Ticket, changed, check_page, rejected
 
 RUNS = 20
@@ -102,21 +102,31 @@ def revoke_first(db, index):
     second_size = complete_page(probe, Ticket(NEW, 2, PAGE_SIZE, MEMBERS))
 
     old_refs = {probe.key("vol_ref", volume, b"A") for volume in probe.volumes}
-    for kind, volume in (("pin", VOLUMES - 1), ("unknown-io", VOLUMES // 2)):
+    for kind, scope in (("pin", (VOLUMES - 1,)), ("unknown-io", (VOLUMES // 2,)),
+                        ("pin", (b"unknown-volume", b"read-id")),
+                        ("unknown-io", (b"stale-volume", 7, b"operation-id"))):
         pending = probe.prepare_finish(NEW, 2)
-        key = probe.key(kind, b"A", volume)
+        key = probe.key(kind, b"A", *scope)
         probe.db[key] = b"active"
         expect_conflict(pending)
         rejected(lambda: probe.prepare_finish(NEW, 2))
         assert all(probe.db[ref] == b"media-01" for ref in old_refs)
         del probe.db[key]
 
+    winner_io = probe.key("unknown-io", b"B", b"independent-operation")
+    probe.db[winner_io] = b"active"
+    stale_io = probe.transaction()
+    assert stale_io[probe.key("bnd", b"A")].value == REAPING
+    late_key = probe.key("unknown-io", b"A", b"late-operation")
+    stale_io[late_key] = b"active"
     ready = probe.snapshot()
     finish = probe.prepare_finish(NEW, 2)
     commit(finish)
+    expect_conflict(stale_io)
     final = probe.snapshot()
     assert changed(ready, final) == old_refs | {probe.key("bnd", b"A")}
     assert final[probe.key("bnd", b"A")] == REAPED
+    assert final[winner_io] == b"active" and late_key not in final
     assert_preserved(probe, b"B", baseline, final)
     for member in range(MEMBERS):
         assert probe.directory(b"A", member) not in final
@@ -158,7 +168,9 @@ def main():
             print(json.dumps({"run": index, "publish_first_version": a_version, **result}, sort_keys=True), flush=True)
         foreign_volume(db)
         print(json.dumps({"volumes": VOLUMES, "members": MEMBERS, "runs_per_order": RUNS,
-                          "foreign_volume_quarantined": True}, sort_keys=True), flush=True)
+                          "foreign_volume_quarantined": True, "unknown_attempt_io_blocks_finalization": True,
+                          "finalized_attempt_rejects_late_io": True, "winner_io_preserved": True},
+                         sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":
