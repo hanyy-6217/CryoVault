@@ -78,3 +78,17 @@ tar -cf - tests/__init__.py tests/poc_dataplane/{stream,tcp_backpressure,tcp_fra
   ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" "cd '$remote' && tar -xmf -"
 python3.11 -m tests.poc_dataplane.tcp_frame_deadline --via-ssh "$target" "$remote"
 ```
+
+## 两主机双向 TLS 续传
+
+发端使用经完整握手往返测量的时钟偏差上界签发短时实验凭据。发端需要支持显式设置起止时刻的 OpenSSL（已实测 3.5），接收端在私有目录生成私钥，仅将 CSR 返回发端。SSH 转发两端回环端口，应用继续启用 TLS 证书链、有效期及双方身份核验。时钟差上界超过两分钟时停止实验。没有修改系统时钟。
+
+~~~sh
+target=user@authorized-test-node
+remote=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" 'mktemp -d /var/tmp/cryovault-mtls.XXXXXXXX')
+git archive HEAD tests/__init__.py tests/poc_dataplane |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" "tar -xmf - -C '$remote'"
+python3.11 -m tests.poc_dataplane.mtls_resume_ssh "$target" "$remote"
+~~~
+
+发端在已认证连接中发送第一帧和部分第二帧，从接收端实测已读取部分字节后关闭连接。旧接收进程检查没有提交第二帧，然后由测试发端终止。新接收进程先拒绝缺客户端证书、错误 CA 和同一 CA 签发但不匹配发送方名称的连接，再从原 SQLite 断点对照重发与续传。通过独立只读连接核对最终数据，远端保留 spool 与公有证书并删除本次临时私钥。该用例覆盖跨主机 TLS 与 SQLite 落盘。直接网络上的生产身份和 gRPC 接线、权威 FDB 检查点、数据面真实磁带封存仍在各自门禁验收。

@@ -1,0 +1,11 @@
+AT-038 authenticated restart | node99 sender, node94 receiver | source 082c741980474ba435035072f2c9bd58f17e9ef9
+Receiver fixture /var/tmp/cv-two-host-mtls.atQIqcWp/tls-fixture. Verified SSH host key, loopback forwarding, TLS 1.3 and SQLite spool.
+The interrupted receiver was explicitly killed after witnessing its partial frame. Restore and SHA-256 checks completed successfully.
+bash: line 1: 3303428 Killed                  timeout --kill-after=2 35 python3.11 -m tests.poc_dataplane.mtls_resume --interrupt-receiver tls-fixture
+Exit request sent.
+Exit request sent.
+{"certificate_validity_utc": {"not_after": "20261215063121Z", "not_before": "20261215052621Z"}, "final": {"checkpoint": [3, 72745], "sha256": "0ab70a77763214ad7d9c1186caa6b46041619e991e7b7acd8428b51763d51abf"}, "partial_payload_bytes": 21321, "private_keys_transferred": false, "receiver_clock_offset_seconds": [-46.106, -44.834], "receiver_host": "node94", "receiver_processes": [3303429, 3303537], "resume": {"checkpoint": [1, 4096], "denied": ["PEER_DID_NOT_RETURN_A_CERTIFICATE", "TLSV1_ALERT_UNKNOWN_CA", "WRONG_SENDER_SAN"], "sender": "sender.cryo.test", "sha256": "f62f30ea631f19a7c59ef167dbe7714b289e61b066d7c6cbf70dccccf2d2b394", "tls": "TLSv1.3"}, "sender_host": "node99", "transport": "TLSv1.3 over SSH local forwarding", "verified_bytes": 72745}
+notBefore=Dec 15 05:26:21 2026 GMT
+notAfter=Dec 15 06:31:21 2026 GMT
+sha256 Fingerprint=AB:36:F1:AC:69:75:C8:21:C3:59:E0:88:E5:EC:88:94:5D:12:6C:92:98:79:58:B0:67:89:D3:E3:2E:9B:A7:F0
+Both SSH runs removed the ephemeral receiver private key, and neither sender nor CA private key was present on the receiver.
