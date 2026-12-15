@@ -1,0 +1,126 @@
+[
+  {
+    "assumptions": {
+      "copies": 3,
+      "equal_capacity_domains": 4,
+      "reserve_percent": 30,
+      "unavailable_domains": 1
+    },
+    "report_file": "docs/development/evidence/node99-capacity-ten-million-full-6bd9bde-20261215.jsonl",
+    "report_sha256": "2ba03d666eb1106109b534f2d0c357c667bdee1dbce5398d9d1528fb784551fd",
+    "sample": {
+      "allocated_peak_bytes": 17756561408,
+      "chunks": 1,
+      "content_sha256": "74697890366166f93697cafea2aca97f1a9165f735df0074f94c3cce0cd86776",
+      "encoded_bytes": 14199144691,
+      "keys": 130000000,
+      "objects": 10000000,
+      "versions": 1
+    },
+    "scope": "isolated-sample sizing scenario",
+    "tiers": [
+      {
+        "acceptance": "NOT_RUN",
+        "capacity_bytes_per_equal_domain": 253665162972,
+        "logical_encoded_bytes": 141991446910,
+        "objects": 100000000,
+        "pre_loss_capacity_bytes": 1014660651888,
+        "single_copy_peak_bytes": 177565614080,
+        "surviving_capacity_bytes": 760995488915,
+        "tier": "standard"
+      },
+      {
+        "acceptance": "NOT_RUN",
+        "capacity_bytes_per_equal_domain": 2536651629715,
+        "logical_encoded_bytes": 1419914469100,
+        "objects": 1000000000,
+        "pre_loss_capacity_bytes": 10146606518860,
+        "single_copy_peak_bytes": 1775656140800,
+        "surviving_capacity_bytes": 7609954889143,
+        "tier": "enterprise"
+      },
+      {
+        "acceptance": "NOT_RUN",
+        "capacity_bytes_per_equal_domain": 25366516297143,
+        "logical_encoded_bytes": 14199144691000,
+        "objects": 10000000000,
+        "pre_loss_capacity_bytes": 101466065188572,
+        "single_copy_peak_bytes": 17756561408000,
+        "surviving_capacity_bytes": 76099548891429,
+        "tier": "large_scale"
+      },
+      {
+        "acceptance": "NOT_RUN",
+        "capacity_bytes_per_equal_domain": 253665162971429,
+        "logical_encoded_bytes": 141991446910000,
+        "objects": 100000000000,
+        "pre_loss_capacity_bytes": 1014660651885716,
+        "single_copy_peak_bytes": 177565614080000,
+        "surviving_capacity_bytes": 760995488914286,
+        "tier": "follow_up"
+      }
+    ]
+  },
+  {
+    "assumptions": {
+      "copies": 3,
+      "equal_capacity_domains": 4,
+      "reserve_percent": 30,
+      "unavailable_domains": 1
+    },
+    "report_file": "docs/development/evidence/node94-capacity-million-multi-full-bde7176-20261215.jsonl",
+    "report_sha256": "8ece1abe33d49da300bef08844ef47133571d7b12cc8b605383cf3147509a034",
+    "sample": {
+      "allocated_peak_bytes": 7540776960,
+      "chunks": 4,
+      "content_sha256": "9d1bfdbbb2cab085d1816fa66e6b56a58a8cae9c02a8fa2f16e8cc9eee1c1443",
+      "encoded_bytes": 5974381385,
+      "keys": 55000000,
+      "objects": 1000000,
+      "versions": 3
+    },
+    "scope": "isolated-sample sizing scenario",
+    "tiers": [
+      {
+        "acceptance": "NOT_RUN",
+        "capacity_bytes_per_equal_domain": 1077253851429,
+        "logical_encoded_bytes": 597438138500,
+        "objects": 100000000,
+        "pre_loss_capacity_bytes": 4309015405716,
+        "single_copy_peak_bytes": 754077696000,
+        "surviving_capacity_bytes": 3231761554286,
+        "tier": "standard"
+      },
+      {
+        "acceptance": "NOT_RUN",
+        "capacity_bytes_per_equal_domain": 10772538514286,
+        "logical_encoded_bytes": 5974381385000,
+        "objects": 1000000000,
+        "pre_loss_capacity_bytes": 43090154057144,
+        "single_copy_peak_bytes": 7540776960000,
+        "surviving_capacity_bytes": 32317615542858,
+        "tier": "enterprise"
+      },
+      {
+        "acceptance": "NOT_RUN",
+        "capacity_bytes_per_equal_domain": 107725385142858,
+        "logical_encoded_bytes": 59743813850000,
+        "objects": 10000000000,
+        "pre_loss_capacity_bytes": 430901540571432,
+        "single_copy_peak_bytes": 75407769600000,
+        "surviving_capacity_bytes": 323176155428572,
+        "tier": "large_scale"
+      },
+      {
+        "acceptance": "NOT_RUN",
+        "capacity_bytes_per_equal_domain": 1077253851428572,
+        "logical_encoded_bytes": 597438138500000,
+        "objects": 100000000000,
+        "pre_loss_capacity_bytes": 4309015405714288,
+        "single_copy_peak_bytes": 754077696000000,
+        "surviving_capacity_bytes": 3231761554285715,
+        "tier": "follow_up"
+      }
+    ]
+  }
+]

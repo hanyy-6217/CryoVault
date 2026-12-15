@@ -1,0 +1,27 @@
+AT-048 scratch preflight | node99 and node94 | code 1ba29be
+Both 100-million object space checks exited 2 before FDB creation. Both 128-object SSD smoke calibrations exited 0, and the dedicated scratch subdirectory was cleaned.
+Space check: python3.11 -m tests.poc3.capacity_calibration "$release" --objects 10000000 100000000 --profile 1x1 --scratch-directory /home --capacity-baseline "$report" --min-free-gib 80 --space-check
+
+node99
+{"available_bytes": 201645441024, "chunks": 1, "directory": "/home", "estimated_peak_bytes": 177565614080, "objects": 100000000, "report_sha256": "2ba03d666eb1106109b534f2d0c357c667bdee1dbce5398d9d1528fb784551fd", "required_bytes": 263464960000, "reserve_bytes": 85899345920, "scope": "isolated single-process SSD scratch preflight", "shortfall_bytes": 61819518976, "sufficient_space": false, "versions": 1}
+Database created
+phase=baseline 3x4 objects=0 keys=0 encoded=0 storage_steady=True tlog_steady=True allocated=209854464 observed_peak=209854464
+phase=append 3x4 objects=48 keys=2640 encoded=281609 storage_steady=True tlog_steady=True allocated=211075072 observed_peak=211075072
+phase=append 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212418560 observed_peak=212418560
+phase=same_size_rewrite 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212418560 observed_peak=212418560
+full_readback 3x4 objects=128 keys=7040 encoded=751049 seconds=0.110 sha256=6947e6d12421c310665c8da4a56d8110ccb710de24b3b7e18836e3c4f8673c69
+phase=retention_trim 3x4 objects=128 keys=6272 encoded=664917 storage_steady=True tlog_steady=True allocated=212418560 observed_peak=212418560
+phase=retention_refill 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212418560 observed_peak=212418560
+
+node94 | /var/tmp/cv-at048-preflight.gvdnXJeb
+{"available_bytes": 117866790912, "chunks": 1, "directory": "/home", "estimated_peak_bytes": 177565614080, "objects": 100000000, "report_sha256": "2ba03d666eb1106109b534f2d0c357c667bdee1dbce5398d9d1528fb784551fd", "required_bytes": 263464960000, "reserve_bytes": 85899345920, "scope": "isolated single-process SSD scratch preflight", "shortfall_bytes": 145598169088, "sufficient_space": false, "versions": 1}
+Database created
+phase=baseline 3x4 objects=0 keys=0 encoded=0 storage_steady=True tlog_steady=True allocated=209854464 observed_peak=209854464
+phase=append 3x4 objects=48 keys=2640 encoded=281609 storage_steady=True tlog_steady=True allocated=211066880 observed_peak=211066880
+phase=append 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212406272 observed_peak=212406272
+phase=same_size_rewrite 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212406272 observed_peak=212406272
+full_readback 3x4 objects=128 keys=7040 encoded=751049 seconds=0.200 sha256=6947e6d12421c310665c8da4a56d8110ccb710de24b3b7e18836e3c4f8673c69
+phase=retention_trim 3x4 objects=128 keys=6272 encoded=664917 storage_steady=True tlog_steady=True allocated=212406272 observed_peak=212406272
+phase=retention_refill 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212406272 observed_peak=212406272
+0d8b84635d597b56b769a29cb193608e618cc91ba744132da36f499b4b42f926  space.json
+be531400859fa6cbaf1becfbaccc8821b4d17437f0866bbf9a5c80843b229f57  calibration.jsonl
