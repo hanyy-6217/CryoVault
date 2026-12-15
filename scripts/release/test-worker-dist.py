@@ -99,8 +99,10 @@ def run(*args, fail=False):
 
 
 @contextmanager
-def operator(root, release, step, expect=None):
+def operator(root, release, step, expect=None, *, selection=None):
     flags = ["--expect-current", expect] if expect is not None else []
+    if selection is not None:
+        flags.extend(("--expect-selection", selection))
     with subprocess.Popen([sys.executable, "-c", OPERATOR, str(TOOL), str(root), release, step, *flags],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
         try:
@@ -203,6 +205,76 @@ def exercise_stale_activation(root, release_a, release_b):
     assert json.loads(run("status", root)) == {"selected_release_id": release_a}
 
 
+def selection_status(root, release):
+    state = json.loads(run("status", root, "--include-selection"))
+    assert state["selected_release_id"] == release
+    return state["selection_id"]
+
+
+def exercise_selection(root, bundle_a, bundle_b, release_a, release_b, *, pin_legacy):
+    run("init", root)
+    run("stage", root, bundle_a)
+    run("stage", root, bundle_b)
+    assert selection_status(root, None) == "none"
+    if pin_legacy:
+        run("activate", root, release_a, "--expect-current", "none")
+        assert selection_status(root, release_a) == "legacy"
+        assert "only be pinned" in run("activate", root, release_b, "--expect-selection", "legacy",
+                                          "--expect-current", release_a, fail=True)
+        run("activate", root, release_a, "--expect-selection", "legacy", "--expect-current", release_a)
+    else:
+        run("activate", root, release_a, "--expect-selection", "none")
+    first = selection_status(root, release_a)
+    assert len(first) == 32
+    current = root / "current"
+    assert current.resolve() == root / "releases" / release_a
+    run("activate", root, release_b, "--expect-selection", first)
+    second = selection_status(root, release_b)
+    run("activate", root, release_a, "--expect-selection", second)
+    third = selection_status(root, release_a)
+    assert len({first, second, third}) == 3
+    assert "current selection changed" in run("activate", root, release_b, "--expect-selection", first,
+                                              "--expect-current", release_a, fail=True)
+    assert "requires --expect-selection" in run("activate", root, release_b, "--expect-current", release_a, fail=True)
+    assert selection_status(root, release_a) == third
+    if not pin_legacy:
+        return
+
+    marker = root / os.readlink(current)
+    saved = os.readlink(marker)
+    marker.unlink()
+    marker.symlink_to(root)
+    assert "outside managed releases" in run("status", root, "--include-selection", fail=True)
+    marker.unlink()
+    marker.symlink_to(saved)
+
+    # Process loss on either side of current publication. The durable
+    # selection link exists before the pointer can refer to it.
+    with operator(root, release_b, "before-replace", selection=third) as interrupted:
+        expect_barrier(interrupted, "before-replace")
+        assert current.resolve(strict=True) == root / "releases" / release_a
+        interrupted.kill()
+        interrupted.communicate(timeout=10)
+        assert interrupted.returncode == -signal.SIGKILL
+    assert selection_status(root, release_a) == third
+
+    with operator(root, release_b, "after-replace", selection=third) as interrupted:
+        expect_barrier(interrupted, "after-replace")
+        assert current.resolve(strict=True) == root / "releases" / release_b
+        interrupted.kill()
+        interrupted.communicate(timeout=10)
+        assert interrupted.returncode == -signal.SIGKILL
+    fourth = selection_status(root, release_b)
+    assert fourth not in (first, second, third)
+    before = current.lstat()
+    assert "current selection changed" in run("activate", root, release_b, "--expect-selection", third, fail=True)
+    with operator(root, release_b, "activate-resync", selection=fourth) as retry:
+        output, diagnostic = retry.communicate(timeout=15)
+        assert retry.returncode == 0 and output.strip() == f"releases/{release_b}", diagnostic
+    assert os.path.samestat(before, current.lstat())
+    assert selection_status(root, release_b) == fourth
+
+
 def exercise(bundle_a, bundle_b):
     with tempfile.TemporaryDirectory(prefix="cv-dist-test-") as name:
         work = Path(name)
@@ -260,6 +332,9 @@ def exercise(bundle_a, bundle_b):
         exercise_stale_activation(root, release_a, release_b)
         exercise_interrupted_activation_retry(root, release_a, release_b)
 
+        exercise_selection(work / "pinned-legacy", bundle_a, bundle_b, release_a, release_b, pin_legacy=True)
+        exercise_selection(work / "new-selection", bundle_a, bundle_b, release_a, release_b, pin_legacy=False)
+
         with (root / "releases" / release_b / "bin" / "cryo-tape-worker").open("ab") as binary:
             binary.write(b"tampering")
         assert "SHA-256 mismatch" in run("activate", root, release_b, fail=True)
@@ -272,6 +347,7 @@ def exercise(bundle_a, bundle_b):
         assert "expected a bundle directory" in run("status", root, fail=True)
 
     print("Worker development stage, checksum refusal, verified status, stale rollback refusal, pre/post-rename interruption and durable retry passed")
+    print("Invocations fenced by selection ID rejected A→B→A replay, preserved current through interruption, and resynced without a new selection")
 
 
 def main():

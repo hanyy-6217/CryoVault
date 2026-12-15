@@ -25,6 +25,8 @@ import time
 BINARIES = ("cryovaultctl", "cryo-tape-worker", "cryo-changer-worker")
 ROOT_MARKER = "cryovault-development-worker-install-v1\n"
 DIGEST = re.compile(r"[0-9a-f]{64}")
+SELECTION_ID = re.compile(r"[0-9a-f]{32}")
+SELECTION_DIR = "releases/.selections"
 COMMIT = re.compile(r"[0-9a-f]{40}")
 FDB_CLIENT = re.compile(r"7\.4\.8,[0-9a-f]{40},[0-9a-f]{15,16}")
 AT_FDCWD = -100
@@ -380,46 +382,86 @@ def stage(root, bundle, expected_release=None):
         return release_id
 
 
+def selection_directory(root):
+    directory = root / SELECTION_DIR
+    info = directory.lstat()
+    require(stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o077 and info.st_uid == os.geteuid(),
+            "invalid selection directory")
+    return directory
+
+
 def current_pointer(root):
     current = root / "current"
     if not os.path.lexists(current):
-        return ""
+        return "", "none"
     require(current.is_symlink(), "refusing a non-symlink current path")
     pointer = os.readlink(current)
+    if pointer.startswith(SELECTION_DIR + "/"):
+        selection = pointer.removeprefix(SELECTION_DIR + "/")
+        require(SELECTION_ID.fullmatch(selection), "invalid current selection ID")
+        link = selection_directory(root) / selection
+        require(link.is_symlink(), "missing or invalid current selection link")
+        target = os.readlink(link)
+        require(target.startswith("../") and DIGEST.fullmatch(target[3:]),
+                "selection target is outside managed releases")
+        return "releases/" + target[3:], selection
     require(pointer.startswith("releases/") and DIGEST.fullmatch(pointer.removeprefix("releases/")),
             "refusing a current pointer outside managed releases")
-    return pointer
+    return pointer, "legacy"
 
 
-def status(root):
+def status(root, *, include_selection=False):
     with lock_root(root, fcntl.LOCK_SH):
-        pointer = current_pointer(root)
-        if not pointer:
-            return {"selected_release_id": None}
-        release_id = pointer.removeprefix("releases/")
-        require(load_manifest(root / pointer) == release_id, "selected release contents disagree with its ID")
-        return {"selected_release_id": release_id}
+        pointer, selection = current_pointer(root)
+        release_id = pointer.removeprefix("releases/") or None
+        if release_id is not None:
+            require(load_manifest(root / pointer) == release_id, "selected release contents disagree with its ID")
+        result = {"selected_release_id": release_id}
+        if include_selection:
+            result["selection_id"] = selection
+        return result
 
 
-def activate(root, release_id, expect_current=None):
+def stage_selection(root, release_id):
+    directory = root / SELECTION_DIR
+    directory.mkdir(mode=0o700, exist_ok=True)
+    directory = selection_directory(root)
+    selection = secrets.token_hex(16)
+    (directory / selection).symlink_to(f"../{release_id}")
+    sync_path(directory)
+    sync_path(directory.parent)
+    return f"{SELECTION_DIR}/{selection}"
+
+
+def activate(root, release_id, expect_current=None, expect_selection=None):
     require(DIGEST.fullmatch(release_id), "release ID must be a lowercase SHA-256 digest")
     require(expect_current is None or expect_current == "none" or DIGEST.fullmatch(expect_current),
             "--expect-current must be a lowercase SHA-256 digest or none")
+    require(expect_selection is None or expect_selection in ("none", "legacy") or SELECTION_ID.fullmatch(expect_selection),
+            "--expect-selection must be a lowercase selection ID, legacy, or none")
     with lock_root(root) as releases:
         current = root / "current"
-        previous = current_pointer(root)
+        previous, selection = current_pointer(root)
         selected = previous.removeprefix("releases/") or "none"
+        if SELECTION_ID.fullmatch(selection):
+            require(expect_selection is not None, "this installation requires --expect-selection")
+        require(expect_selection is None or expect_selection == selection,
+                f"current selection changed: expected {expect_selection}, found {selection}")
         require(expect_current is None or expect_current == selected,
                 f"current release changed: expected {expect_current}, found {selected}")
+        if expect_selection == "legacy":
+            require(release_id == expect_current == selected,
+                    "legacy selection can only be pinned with --expect-current set to the selected release")
         destination = releases / release_id
         require(load_manifest(destination) == release_id, "requested release contents disagree with its ID")
-        if selected == release_id:
+        if selected == release_id and expect_selection != "legacy":
             # The selected link may have been published by an interrupted activation.
             sync_path(root)
             return previous
         smoke(destination)
+        pointer = f"releases/{release_id}" if expect_selection is None else stage_selection(root, release_id)
         temporary = root / (".current-" + secrets.token_hex(8))
-        temporary.symlink_to(f"releases/{release_id}")
+        temporary.symlink_to(pointer)
         try:
             os.replace(temporary, current)
             sync_path(root)
@@ -451,10 +493,12 @@ def main():
     install.add_argument("--expect-release", help="require this independently verified manifest SHA-256")
     state = commands.add_parser("status", help="verify and report the currently selected local bundle")
     state.add_argument("root", type=Path)
+    state.add_argument("--include-selection", action="store_true", help="include the current selection ID")
     switch = commands.add_parser("activate", help="verify and atomically select an already staged version")
     switch.add_argument("root", type=Path)
     switch.add_argument("release_id")
     switch.add_argument("--expect-current", help="only switch from this release ID, or none")
+    switch.add_argument("--expect-selection", help="only switch from this selection ID, legacy, or none")
     compile_command = commands.add_parser("_compile", help=argparse.SUPPRESS)
     for arg in ("source", "build_dir", "bundle"):
         compile_command.add_argument(arg, type=Path)
@@ -481,9 +525,9 @@ def main():
     elif args.command == "stage":
         print(stage(args.root, args.bundle, args.expect_release))
     elif args.command == "status":
-        print(json.dumps(status(args.root)))
+        print(json.dumps(status(args.root, include_selection=args.include_selection)))
     elif args.command == "activate":
-        previous = activate(args.root, args.release_id, args.expect_current)
+        previous = activate(args.root, args.release_id, args.expect_current, args.expect_selection)
         print(previous or "none")
     else:
         compile_snapshot(args.source, args.build_dir, args.bundle, args.commit, args.epoch, args.builder, args.fdb_sdk)
