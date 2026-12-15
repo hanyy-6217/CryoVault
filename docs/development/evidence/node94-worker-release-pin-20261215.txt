@@ -1,0 +1,16 @@
+2026-12-15T02:13:12Z
+f2cdb166655fc8b8341cbbd33cd68acffbf144ab9676cabe80c161b9b1f7498f  scripts/release/worker-dist.py
+test_bundle_pin_rejects_a_different_manifest_before_smoke (__main__.BuildPublicationTests.test_bundle_pin_rejects_a_different_manifest_before_smoke) ... ok
+test_late_empty_destination_keeps_its_identity (__main__.BuildPublicationTests.test_late_empty_destination_keeps_its_identity) ... ok
+test_native_preflight_rejects_a_different_client_revision (__main__.BuildPublicationTests.test_native_preflight_rejects_a_different_client_revision) ... ok
+test_no_consumer_sees_an_incomplete_bundle (__main__.BuildPublicationTests.test_no_consumer_sees_an_incomplete_bundle) ... ok
+test_preflight_and_stage_verify_the_private_copy_before_smoke (__main__.BuildPublicationTests.test_preflight_and_stage_verify_the_private_copy_before_smoke) ... ok
+test_process_exit_at_publication_leaves_no_output_or_a_whole_bundle (__main__.BuildPublicationTests.test_process_exit_at_publication_leaves_no_output_or_a_whole_bundle) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.084s
+
+OK
+Worker development stage, checksum refusal, verified status, stale rollback refusal, pre/post-rename interruption and durable retry passed
+{"selected_release_id": "6ac497688e5839e08bfe6bc089684f8a2edc5f285ac72b8e96237f82529e288a"}
+Recorded native FDB-tested bundle identity matched preflight, stage and selection: 6ac497688e5839e08bfe6bc089684f8a2edc5f285ac72b8e96237f82529e288a
