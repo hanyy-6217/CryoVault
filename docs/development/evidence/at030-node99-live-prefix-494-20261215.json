@@ -1,0 +1,246 @@
+{
+  "campaign_source_commit": "42bdf1917f1ce8b321bbc9531a92ed065114679e",
+  "format": 2,
+  "scope": "published live prefix",
+  "sessions": [
+    {
+      "archive_events": 1976,
+      "checkpoint_prefix_sha256": "f8d087f8e84abbac08ed9f1eb73e415524ed2436795ac5893e77b60c81545831",
+      "cold_read_denials": 1976,
+      "completed_cycles": 494,
+      "duplicate_archive_denials": 1976,
+      "end_time_basis": "recorded_by_owner",
+      "ended_utc": null,
+      "fault_signals": 741,
+      "first_cycle": 0,
+      "latency_ms": {
+        "ARCHIVE": {
+          "max": 469.853,
+          "p50": 59.885,
+          "p95": 98.15,
+          "p99": 117.825,
+          "samples": 1976
+        },
+        "GET": {
+          "max": 195.077,
+          "p50": 21.759,
+          "p95": 45.683,
+          "p99": 58.851,
+          "samples": 1976
+        },
+        "GET_RESTORED": {
+          "max": 199.655,
+          "p50": 15.587,
+          "p95": 27.491,
+          "p99": 38.462,
+          "samples": 1976
+        },
+        "HEAD": {
+          "max": 178.979,
+          "p50": 15.808,
+          "p95": 32.053,
+          "p99": 41.807,
+          "samples": 1976
+        },
+        "PUT": {
+          "max": 1255.998,
+          "p50": 1028.883,
+          "p95": 1100.192,
+          "p99": 1154.387,
+          "samples": 1976
+        },
+        "RANGE": {
+          "max": 152.389,
+          "p50": 18.998,
+          "p95": 41.261,
+          "p99": 51.699,
+          "samples": 1976
+        },
+        "RESTORE_REQUEST": {
+          "max": 210.489,
+          "p50": 25.731,
+          "p95": 52.338,
+          "p99": 67.095,
+          "samples": 1976
+        }
+      },
+      "report": "session-635b5c4fd49cc12d.json",
+      "resource_windows": {
+        "first": {
+          "cycles": 49,
+          "first_cycle": 0,
+          "resources": {
+            "driver": {
+              "fd": {
+                "after_last": 10,
+                "after_max": 10,
+                "after_min": 10,
+                "before_first": 9,
+                "peak_observed": 23
+              },
+              "rss_kib": {
+                "after_last": 148232,
+                "after_max": 159996,
+                "after_min": 120416,
+                "before_first": 52440,
+                "peak_observed": 179020
+              },
+              "threads": {
+                "after_last": 2,
+                "after_max": 4,
+                "after_min": 2,
+                "before_first": 2,
+                "peak_observed": 15
+              }
+            },
+            "fdb": {
+              "fd": {
+                "after_last": 22,
+                "after_max": 22,
+                "after_min": 22,
+                "before_first": 21,
+                "peak_observed": 24
+              },
+              "rss_kib": {
+                "after_last": 126208,
+                "after_max": 128124,
+                "after_min": 125784,
+                "before_first": 126164,
+                "peak_observed": 128180
+              },
+              "threads": {
+                "after_last": 6,
+                "after_max": 6,
+                "after_min": 6,
+                "before_first": 6,
+                "peak_observed": 6
+              }
+            },
+            "peak_lane_backlog": 4
+          }
+        },
+        "last": {
+          "cycles": 49,
+          "first_cycle": 445,
+          "resources": {
+            "driver": {
+              "fd": {
+                "after_last": 10,
+                "after_max": 10,
+                "after_min": 10,
+                "before_first": 10,
+                "peak_observed": 24
+              },
+              "rss_kib": {
+                "after_last": 165536,
+                "after_max": 171760,
+                "after_min": 163644,
+                "before_first": 164132,
+                "peak_observed": 189972
+              },
+              "threads": {
+                "after_last": 4,
+                "after_max": 5,
+                "after_min": 2,
+                "before_first": 2,
+                "peak_observed": 14
+              }
+            },
+            "fdb": {
+              "fd": {
+                "after_last": 22,
+                "after_max": 22,
+                "after_min": 22,
+                "before_first": 22,
+                "peak_observed": 24
+              },
+              "rss_kib": {
+                "after_last": 134048,
+                "after_max": 134048,
+                "after_min": 133112,
+                "before_first": 133288,
+                "peak_observed": 134048
+              },
+              "threads": {
+                "after_last": 6,
+                "after_max": 6,
+                "after_min": 6,
+                "before_first": 6,
+                "peak_observed": 6
+              }
+            },
+            "peak_lane_backlog": 4
+          }
+        }
+      },
+      "resources": {
+        "driver": {
+          "fd": {
+            "after_last": 10,
+            "after_max": 10,
+            "after_min": 10,
+            "before_first": 9,
+            "peak_observed": 26
+          },
+          "rss_kib": {
+            "after_last": 165536,
+            "after_max": 172816,
+            "after_min": 120416,
+            "before_first": 52440,
+            "peak_observed": 192932
+          },
+          "threads": {
+            "after_last": 4,
+            "after_max": 5,
+            "after_min": 2,
+            "before_first": 2,
+            "peak_observed": 16
+          }
+        },
+        "fdb": {
+          "fd": {
+            "after_last": 22,
+            "after_max": 23,
+            "after_min": 22,
+            "before_first": 21,
+            "peak_observed": 24
+          },
+          "rss_kib": {
+            "after_last": 134048,
+            "after_max": 135356,
+            "after_min": 125784,
+            "before_first": 126164,
+            "peak_observed": 135356
+          },
+          "threads": {
+            "after_last": 6,
+            "after_max": 6,
+            "after_min": 6,
+            "before_first": 6,
+            "peak_observed": 6
+          }
+        },
+        "peak_lane_backlog": 4
+      },
+      "run_window": {
+        "elapsed_seconds": null,
+        "lowest_observed_free_bytes": null,
+        "max_retained_bytes": 75161927680,
+        "min_free_bytes": 25769803776,
+        "pause_seconds": 30.0,
+        "requested_seconds": 604800
+      },
+      "source_commit": "42bdf1917f1ce8b321bbc9531a92ed065114679e",
+      "started_utc": "2026-12-15T02:10:47.682271+00:00",
+      "status": "running",
+      "verified_cycle_artifacts": {
+        "bytes": 1472687426,
+        "files": 10127
+      },
+      "verified_objects": 1976,
+      "verified_payload_bytes": 735850496,
+      "wall_cycle_seconds": 1344.863
+    }
+  ],
+  "verified_cycles": 494
+}

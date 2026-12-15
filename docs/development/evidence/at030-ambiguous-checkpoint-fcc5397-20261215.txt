@@ -1,0 +1,43 @@
+Previous runner, second checkpoint published followed by injected directory sync failure
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/var/tmp/cryovault-at030-checkpoint/tests/poc_endurance/crash_probe.py", line 271, in <module>
+    main()
+  File "/var/tmp/cryovault-at030-checkpoint/tests/poc_endurance/crash_probe.py", line 265, in main
+    results = [exercise_publication_error(args.release, work / "publication-error")]
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/var/tmp/cryovault-at030-checkpoint/tests/poc_endurance/crash_probe.py", line 234, in exercise_publication_error
+    assert resumed.returncode == 0, resumed.stdout + resumed.stderr
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/var/tmp/cryovault-at030-checkpoint/tests/poc_endurance/runner.py", line 533, in <module>
+    main()
+  File "/var/tmp/cryovault-at030-checkpoint/tests/poc_endurance/runner.py", line 528, in main
+    if run(args) in {"artifact_cap", "filesystem_reserve"}:
+       ^^^^^^^^^
+  File "/var/tmp/cryovault-at030-checkpoint/tests/poc_endurance/runner.py", line 442, in run
+    reconcile_abandoned_session(root, count)
+  File "/var/tmp/cryovault-at030-checkpoint/tests/poc_endurance/runner.py", line 245, in reconcile_abandoned_session
+    session_ranges(closed, verified_count)
+  File "/var/tmp/cryovault-at030-checkpoint/tests/poc_endurance/runner.py", line 230, in session_ranges
+    raise ValueError("retained cycles require complete session coverage")
+ValueError: retained cycles require complete session coverage
+
+
+node99
+fcc5397fcc040d5852d728d24357daa26412f5c6
+[{"directory_sync_before_reconcile": true, "durable_before_resume": 2, "last_verified_cycle_count": 3, "original_exit": 1, "phase": "directory-fsync-error-after-rename", "retained_second_checkpoint_inode": true}, {"durable_before_resume": 1, "end_time_basis": "observed_after_lock_reacquisition", "fdb_exited_after_killing_only_runner": true, "last_verified_cycle_count": 3, "phase": "before", "rehashed_wrong_volume_rejected": true, "retained_attempt_bytes": 2229006, "verified_objects": 6}, {"durable_before_resume": 2, "end_time_basis": "observed_after_lock_reacquisition", "fdb_exited_after_killing_only_runner": true, "last_verified_cycle_count": 3, "phase": "after", "rehashed_wrong_volume_rejected": null, "retained_attempt_bytes": 2229006, "verified_objects": 6}]
+
+node94
+fcc5397fcc040d5852d728d24357daa26412f5c6
+[{"directory_sync_before_reconcile": true, "durable_before_resume": 2, "last_verified_cycle_count": 3, "original_exit": 1, "phase": "directory-fsync-error-after-rename", "retained_second_checkpoint_inode": true}, {"durable_before_resume": 1, "end_time_basis": "observed_after_lock_reacquisition", "fdb_exited_after_killing_only_runner": true, "last_verified_cycle_count": 3, "phase": "before", "rehashed_wrong_volume_rejected": true, "retained_attempt_bytes": 2229006, "verified_objects": 6}, {"durable_before_resume": 2, "end_time_basis": "observed_after_lock_reacquisition", "fdb_exited_after_killing_only_runner": true, "last_verified_cycle_count": 3, "phase": "after", "rehashed_wrong_volume_rejected": null, "retained_attempt_bytes": 2229006, "verified_objects": 6}]
+Database created
+Restore failed: tape manifest mismatch
+Restore failed: ServiceUnavailable
+cycle=1 lanes=2 retained_bytes=140914 faults=3
+cycle=2 lanes=2 retained_bytes=2369920 faults=0
+status=duration_complete completed=2 report=/var/tmp/cryovault-at030-ambiguous.0l2foPd7/duration-report
+endurance report verification failed: no single verified session ran the requested 604800 seconds to completion
