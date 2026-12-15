@@ -70,22 +70,25 @@ def run(host, remote):
         second = tcp_restart.resume("spool.db", frames, prefix, final, launch=launch)
         if first == second:
             raise AssertionError("receiver PID did not change after termination")
-        readback = f"""
+        tcp_restart.require_equal(read_remote_spool(host, remote, final), data)
+        return {"remote_pids": [first, second], "resume": prefix, "final": final,
+                "partial_payload_bytes": tcp_restart.PARTIAL_PAYLOAD, "transport": "SSH local forward"}
+
+
+def read_remote_spool(host, remote, final):
+    readback = f"""
 import sqlite3
 import sys
 with sqlite3.connect('file:spool.db?mode=ro', uri=True) as db:
+    db.execute('BEGIN')
     cursor = db.execute('SELECT next_seq,next_offset FROM checkpoint').fetchone()
     if cursor != {tuple(final['checkpoint'])!r}:
         raise RuntimeError(f'unexpected checkpoint: {{cursor}}')
     for payload, in db.execute('SELECT payload FROM segments ORDER BY seq'):
         sys.stdout.buffer.write(payload)
 """
-        command = f"cd {shlex.quote(remote)} && python3.11 -c {shlex.quote(readback)}"
-        retrieved = subprocess.check_output([*SSH, host, command], timeout=10)
-        if retrieved != data:
-            raise AssertionError("remote spool differs from the deterministic input")
-        return {"remote_pids": [first, second], "resume": prefix, "final": final,
-                "partial_payload_bytes": tcp_restart.PARTIAL_PAYLOAD, "transport": "SSH local forward"}
+    command = f"cd {shlex.quote(remote)} && python3.11 -c {shlex.quote(readback)}"
+    return subprocess.check_output([*SSH, host, command], timeout=10)
 
 
 def require_private_remote_directory(host, directory):

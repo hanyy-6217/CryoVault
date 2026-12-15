@@ -69,8 +69,8 @@ def checkpoint(spool):
     return {"checkpoint": list(spool.checkpoint()), "sha256": spool.digest().hex()}
 
 
-def initial_receiver(listener, spool, credits):
-    with accepted(listener) as (connection, reader):
+def initial_receiver(listener, spool, credits, *, accept_connection=accepted):
+    with accept_connection(listener) as (connection, reader):
         acknowledge(connection, reader, spool, credits)
         prefix = checkpoint(spool)
         try:
