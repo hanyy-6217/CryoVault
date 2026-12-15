@@ -1,0 +1,75 @@
+AT-007 bounded staging | node99 short and node94 full mixed, isolated FDB 7.4.8 and directory media
+Archive/recall source d6441fd713d9ec42be00acad78390abd9c30f66d. Additional checkpoint and receipt-failure tests at 8de2eee and 667d566.
+Node94 workdir /home/cv-at007-bounded.DDw6tbEP. Both commands finished with status zero. No real tape I/O.
+b7b25484cdc4b1c0f2bb462ae7e9737719844e3477963918a58571c1a1fbcde5  docs/development/evidence/node94-at007-bounded-archive-receipts-d6441fd-20261215.jsonl
+
+node99
+Database created
+AT-007 fixture: sync failure preserved WRITING, two part files and staging; mismatched upload could not retire files; successful archive retired only its two parts
+AT-007 fixture: committed archive with failed receipt flush preserved exact staging bytes
+Database created
+Archived object 1/3: 4096 bytes
+Archived object 2/3: 1048576 bytes
+Archived object 3/3: 67109075 bytes
+Verified recalled object: 4096 bytes
+Verified recalled object: 1048576 bytes
+Verified recalled object: 67109075 bytes
+{"archive_events": 3, "corpus_id": "acdf18f497aeb6698705ac43bfe24b685ee8d52db1d027f9919a76ce438aadb5", "fixture_parts_retired": 3, "io_timeout_seconds": 120, "media": "simulated", "multipart_objects": 1, "object_sizes": [4096, 1048576, 67109075], "ordered_readback_sha256": "374408b19c6538a90d40a421ab986caa84ff3c5f123bb7a9548abf3be12d8e0b", "peak_rss_kib": 142304, "rss_limit_kib": 262144, "status": "synthetic_corpus_bytes_verified", "verified_bytes": 68161747, "verified_objects": 3, "volume": "mock"}
+RuntimeError: insufficient isolated filesystem headroom: need 52415919948 bytes, have 16706936832
+
+node94 full mixed
+Database created
+AT-007 fixture: sync failure preserved WRITING, two part files and staging; mismatched upload could not retire files; successful archive retired only its two parts
+Database created
+{"archive_events": 5, "corpus_id": "3fcf9ff52ab89cd602c375c4ffa3869e0f318ad0a517a5f229b40b8c4adc41b9", "fixture_parts_retired": 98, "io_timeout_seconds": 720, "media": "simulated", "multipart_objects": 3, "object_sizes": [4096, 1048576, 67108864, 1073741824, 2147483648], "ordered_readback_sha256": "9072356651cecec62afc6d49393cd73e090390fb56ed93b3f4cae9a10b1d02b9", "peak_rss_kib": 143904, "rss_limit_kib": 262144, "status": "synthetic_corpus_bytes_verified", "verified_bytes": 3289387008, "verified_objects": 5, "volume": "mock"}
+Verified five ordinal/key/length/SHA-256 receipts and 98 part records against the deterministic corpus.
+
+node94 active object allocation after the four first archive receipts
+2026-12-15T05:13:57Z
+[(0, 4096, 0), (1, 1048576, 0), (2, 67108864, 2), (3, 1073741824, 32)]
+1644171264	/home/cv-at007-bounded.DDw6tbEP/cryo-at007-multipart-hexpi6k3/parts
+0	/home/cv-at007-bounded.DDw6tbEP/cryo-at007-multipart-hexpi6k3/staging
+1141923840	/home/cv-at007-bounded.DDw6tbEP/cryo-at007-multipart-hexpi6k3/simulated-media
+
+node94 checkpoint and archive receipt failure tests
+test_mixed_custom_large_size_keeps_distinct_identity (tests.poc_s3.test_at007_corpus.CorpusTest.test_mixed_custom_large_size_keeps_distinct_identity) ... ok
+test_mixed_terabyte_metadata_includes_normative_sizes_and_tail (tests.poc_s3.test_at007_corpus.CorpusTest.test_mixed_terabyte_metadata_includes_normative_sizes_and_tail) ... ok
+test_small_cli_round_trip_rejects_partial_readback (tests.poc_s3.test_at007_corpus.CorpusTest.test_small_cli_round_trip_rejects_partial_readback) ... ok
+test_small_mixed_readback_covers_every_object (tests.poc_s3.test_at007_corpus.CorpusTest.test_small_mixed_readback_covers_every_object) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 5.089s
+
+OK
+Database created
+AT-007 fixture: sync failure preserved WRITING, two part files and staging; mismatched upload could not retire files; successful archive retired only its two parts
+AT-007 fixture: committed archive with failed receipt flush preserved exact staging bytes
+
+node94 read-only hardware preflight
+node94
+{"alert_codes": ["23h"], "device": "/dev/sg5", "environment": {"component_temperatures_c": {"0010h": 78}, "deck_relative_humidity_pct": 2, "deck_temperature_c": 38}, "observed_at": "2026-12-15T05:16:41+00:00", "scsi_address": "3:0:2:0", "wwid": "naa.5000e111eb4a80f1"}
+{"alert_codes": ["23h"], "device": "/dev/sg9", "environment": {"component_temperatures_c": {"0010h": 78}, "deck_relative_humidity_pct": 2, "deck_temperature_c": 38}, "observed_at": "2026-12-15T05:16:41+00:00", "scsi_address": "3:0:3:0", "wwid": "naa.5000e111eb4a80f1"}
+PR IN /dev/sg6
+  IBM       3573-TL           1711
+  Peripheral device type: medium changer
+  PR generation=0x2c
+    Key=[redacted]
+      All target ports bit clear
+      Relative port address: 0x1
+      << Reservation holder >>
+      scope: LU_SCOPE,  type: Exclusive Access
+      Transport Id of initiator:
+        FCP-2 World Wide Name:
+      10 00 70 b7 e4 40 81 c1
+PR IN /dev/sg10
+  IBM       3573-TL           1711
+  Peripheral device type: medium changer
+  PR generation=0x2c
+    Key=[redacted]
+      All target ports bit clear
+      Relative port address: 0x1
+      << Reservation holder >>
+      scope: LU_SCOPE,  type: Exclusive Access
+      Transport Id of initiator:
+        FCP-2 World Wide Name:
+      10 00 70 b7 e4 40 81 c1
