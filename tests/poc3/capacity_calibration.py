@@ -7,6 +7,7 @@ from hashlib import sha256, shake_256
 from itertools import product
 import json
 from pathlib import Path
+from shutil import disk_usage
 from stat import S_ISREG
 import time
 
@@ -14,7 +15,7 @@ import fdb
 import fdb.tuple as tuples
 
 from tests.poc3.capacity_probe import (
-    BATCH_SIZE, CHUNK_VALUES, CURRENT_VALUE, PREFIX, VERSION_VALUES, metadata,
+    BATCH_SIZE, CHUNK_VALUES, CURRENT_VALUE, PREFIX, VERSION_VALUES, metadata, percentile_ms, read_samples,
 )
 from tests.poc3.fdb_ha_probe import get_status
 from tests.poc4.fdb_probe import commit, local_cluster
@@ -118,21 +119,24 @@ def stored_value(family, key, value, phase):
     return value
 
 
-def write_phase(db, data_dir, start, stop, versions, chunks, phase, seconds):
+def write_phase(db, data_dir, start, stop, versions, chunks, phase, args):
     keys, encoded = Counter(), Counter()
+    commit_times = []
     peak = filesystem_sample(data_dir)
     peak_total = sum(peak.values())
     phase_start = time.monotonic()
-    deadline = phase_start + seconds
+    deadline = phase_start + args.write_seconds
     next_sample = phase_start
     last_commit = 0
-    for first in range(start, stop, BATCH_SIZE):
+    for first in range(start, stop, args.batch_objects):
         if time.monotonic() >= deadline:
             raise TimeoutError("SSD calibration phase exceeded its bounded write time")
+        if time.monotonic() >= next_sample and disk_usage(data_dir).free < args.min_free_gib * 1024**3:
+            raise RuntimeError("SSD calibration stopped at the filesystem free-space reserve")
         tr = db.create_transaction()
         tr.options.set_timeout(4000)
         affected = [(family, key, value)
-                    for object_id in range(first, min(first + BATCH_SIZE, stop))
+                    for object_id in range(first, min(first + args.batch_objects, stop))
                     for family, key, value in metadata(object_id, versions, chunks)
                     if phase == "append" or family in CHURN_FAMILIES]
         if phase in ("retention_trim", "retention_refill"):
@@ -146,16 +150,20 @@ def write_phase(db, data_dir, start, stop, versions, chunks, phase, seconds):
                 tr[key] = stored_value(family, key, value, phase)
             keys[family] += 1
             encoded[family] += len(key) + len(value)
+        commit_start = time.monotonic_ns()
         commit(tr)
+        commit_times.append(time.monotonic_ns() - commit_start)
         last_commit = tr.get_committed_version()
         now = time.monotonic()
-        if now >= next_sample or first + BATCH_SIZE >= stop:
+        if now >= next_sample or first + args.batch_objects >= stop:
             allocation = filesystem_sample(data_dir)
             peak = {name: max(old, allocation[name]) for name, old in peak.items()}
             peak_total = max(peak_total, sum(allocation.values()))
             next_sample = now + PHYSICAL_INTERVAL
     return {"keys_by_family": dict(keys), "encoded_bytes_by_family": dict(encoded),
             "seconds": time.monotonic() - phase_start, "last_commit_version": last_commit,
+            "batch_objects": args.batch_objects, "commits": len(commit_times),
+            "commit_p95_ms": percentile_ms(commit_times, 95), "commit_p99_ms": percentile_ms(commit_times, 99),
             "sampled_peak_allocated": peak, "sampled_peak_total_allocated": peak_total}
 
 
@@ -256,7 +264,7 @@ def calibrate(release, profile, args, emit):
         phases.append(("same_size_rewrite", args.objects[-1]))
         for label, count in phases:
             metrics = write_phase(db, data_dir, current_count if label == "append" else 0, count,
-                                  versions, chunks, label, args.write_seconds)
+                                  versions, chunks, label, args)
             if label == "append":
                 keys.update(metrics["keys_by_family"])
                 encoded.update(metrics["encoded_bytes_by_family"])
@@ -267,6 +275,13 @@ def calibrate(release, profile, args, emit):
                     assert metrics["encoded_bytes_by_family"][family] == encoded[family]
             samples, steady = observe_idle(release, cluster_file, data_dir, metrics["last_commit_version"], args)
             checked = verify_spread(db, count, versions, chunks, label)
+            if label == "append":
+                point, listing = read_samples(db, count)
+                metrics["namespace_read_latency"] = {
+                    name: {"samples": len(timings), "p95_ms": percentile_ms(timings, 95),
+                           "p99_ms": percentile_ms(timings, 99)}
+                    for name, timings in (("point", point), ("range", listing))
+                }
             phase_complete = record(emit, label, count, profile, baseline, keys, encoded, metrics, checked,
                                     args, samples, steady)
             complete = complete and phase_complete
@@ -278,7 +293,7 @@ def calibrate(release, profile, args, emit):
         if args.retention_cycle:
             affected = current_count // 2
             for label in ("retention_trim", "retention_refill"):
-                metrics = write_phase(db, data_dir, 0, affected, versions, chunks, label, args.write_seconds)
+                metrics = write_phase(db, data_dir, 0, affected, versions, chunks, label, args)
                 changed_keys = Counter(metrics["keys_by_family"])
                 changed_bytes = Counter(metrics["encoded_bytes_by_family"])
                 trimming = label == "retention_trim"
@@ -314,12 +329,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release_dir", type=Path)
     parser.add_argument("--objects", type=int, nargs="+", default=[1024, 4096],
-                        help="increasing cumulative object counts (up to 100,000)")
+                        help="increasing cumulative object counts (up to 1,000,000)")
     parser.add_argument("--profile", type=parse_profile, action="append", help="repeat for multiple version/Chunk profiles")
     parser.add_argument("--report", type=Path, help="exclusive JSON Lines report path")
     parser.add_argument("--sample-seconds", type=float, default=2)
     parser.add_argument("--settle-seconds", type=int, default=30)
     parser.add_argument("--write-seconds", type=int, default=90)
+    parser.add_argument("--batch-objects", type=int, default=BATCH_SIZE)
+    parser.add_argument("--min-free-gib", type=int, default=1, help="free-space reserve for the fixture filesystem")
     parser.add_argument("--full-readback", action="store_true", help="verify every key and value after the rewrite")
     parser.add_argument("--retention-cycle", action="store_true",
                         help="clear and refill auxiliary metadata for half the objects, verifying every row")
@@ -327,10 +344,11 @@ def main():
     parser.add_argument("--tolerance-bytes", type=int, default=256 * 1024)
     args = parser.parse_args()
     if (not __debug__ or not 2 <= len(args.objects) <= 5 or args.objects != sorted(set(args.objects))
-            or not 1 <= args.objects[0] <= args.objects[-1] <= 100000
+            or not 1 <= args.objects[0] <= args.objects[-1] <= 1000000
             or not 0.5 <= args.sample_seconds <= 10
             or not 2 * args.sample_seconds < args.settle_seconds <= 120
-            or not 1 <= args.write_seconds <= 600 or not 1 <= args.verify_seconds <= 600
+            or not 1 <= args.write_seconds <= 3600 or not 1 <= args.verify_seconds <= 3600
+            or not 1 <= args.batch_objects <= 200 or not 1 <= args.min_free_gib <= 100
             or not 0 <= args.tolerance_bytes <= 1048576):
         parser.error("expected assertions and bounded workloads, timing and tolerance")
     profiles = args.profile or [(1, 1), (1, 4), (3, 4)]
