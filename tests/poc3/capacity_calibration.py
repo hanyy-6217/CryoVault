@@ -15,7 +15,7 @@ import time
 import fdb
 import fdb.tuple as tuples
 
-from tests.poc3.capacity_matrix import read_sample, scaled_peak_bytes
+from tests.poc3.capacity_matrix import FILE_CLASSES, STORAGE_FILES, TLOG_FILES, read_sample, scaled_peak_bytes
 from tests.poc3.capacity_probe import (
     BATCH_SIZE, CHUNK_VALUES, CURRENT_VALUE, PREFIX, VERSION_VALUES, metadata, percentile_ms, read_samples,
 )
@@ -35,9 +35,6 @@ READ_PAGE_ATTEMPTS = 6
 RETRYABLE_READ_ERRORS = frozenset((1007, 1009, 1031))
 RETRYABLE_BATCH_ERRORS = frozenset((1020, 1021, 1031))
 CHURN_FAMILIES = frozenset(("event", "idempotency", "q_arc", "q_rep"))
-STORAGE_FILES = ("storage_db", "storage_wal")
-TLOG_FILES = ("tlog_db", "tlog_wal", "tlog_queue")
-FILE_CLASSES = (*STORAGE_FILES, *TLOG_FILES, "other")
 
 
 def file_group(relative):
@@ -417,8 +414,10 @@ def parse_profile(text):
 
 def scratch_preflight(directory, baseline, objects, profile, reserve_gib):
     sample = read_sample(baseline)
-    if sample.profile != profile or sample.objects < REGULAR_OBJECT_LIMIT:
-        raise ValueError("scratch preflight requires a completed 10-million-or-larger sample of the same profile")
+    if (sample.profile != profile or objects > sample.objects * 10 or
+            (objects > REGULAR_OBJECT_LIMIT and sample.objects < REGULAR_OBJECT_LIMIT)):
+        raise ValueError("scratch preflight requires a completed same-profile sample within one order of magnitude; "
+                         "targets above 10 million require a sample of at least 10 million")
     if not directory.is_absolute() or not directory.is_dir():
         raise ValueError("scratch directory must be an existing absolute path")
     available = disk_usage(directory).free
@@ -456,7 +455,8 @@ def main():
     parser.add_argument("--tolerance-bytes", type=int, default=256 * 1024)
     args = parser.parse_args()
     large_run = max(args.objects) > REGULAR_OBJECT_LIMIT
-    phase_limit_seconds = 86400 if large_run else 14400
+    extended_run = large_run or (max(args.objects) == REGULAR_OBJECT_LIMIT and args.capacity_baseline is not None)
+    phase_limit_seconds = 86400 if extended_run else 14400
     if (not __debug__ or not 2 <= len(args.objects) <= 5 or args.objects != sorted(set(args.objects))
             or not 1 <= args.objects[0] <= args.objects[-1] <= ISOLATED_OBJECT_LIMIT
             or not 0.5 <= args.sample_seconds <= 10
@@ -471,7 +471,7 @@ def main():
     if args.scratch_directory is not None and (not args.scratch_directory.is_absolute()
                                                   or not args.scratch_directory.is_dir()):
         parser.error("scratch directory must be an existing absolute path")
-    if large_run and not args.space_check and (not args.report or not args.full_readback):
+    if extended_run and not args.space_check and (not args.report or not args.full_readback):
         parser.error("large calibration requires an exclusive report and full readback")
     if large_run or args.space_check or args.capacity_baseline:
         if not args.scratch_directory or not args.capacity_baseline or len(profiles) != 1:
