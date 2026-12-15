@@ -359,3 +359,4 @@
 - CR4‑006 无 PR 人工移交提案已携带三类证明的修订号及最早期限。原生 FDB 夹具双机复验证明撤销、同内容重发和最早期限，成功路径保留原操作回执且目标仍在 FENCING。[双机输出](evidence/node99-node94-no-pr-proof-revisions-74f2323-20261215.txt)
 - AT‑029 双机验证了开发包选择 ID。A→B→A 后过期操作拒绝，进程中断后可按已核验选择补同步并保持选择 ID。[双机日志](evidence/at029-release-selection-46dab72-20261215.txt)
 - AT‑048 千万多版长跑的 300 万追加阶段完成，Storage/TLog 观察窗通过。等待千万追加、重写及全量读回。[阶段摘要](evidence/at048-node99-3m-multi-append-cd408cb-20261215.jsonl)
+- AT‑035、AT‑036 的格式化模拟查询已绑定原授权请求、卷身份、搬运修订号和原标记。node94 带库模拟竞态套件通过 20 轮。[双机复验](evidence/at035-036-format-observation-749e9fe-20261215.txt)

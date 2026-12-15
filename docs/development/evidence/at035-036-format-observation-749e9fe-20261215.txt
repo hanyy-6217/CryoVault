@@ -1,0 +1,24 @@
+UTC date: 2026-12-15
+Tested implementation: 749e9fe
+Scope: simulated inventory, format evidence and CLI only.
+
+Before the fix, the new regression at baseline a3f9b29 reproduced four incorrect COMPLETION_CANDIDATE results:
+wrong actor, wrong request barcode, stale authorized generation, missing authorization.
+
+node99:
+$ go test -race ./cmd/cryovaultctl ./internal/resource -count=10
+ok  cryovault/cmd/cryovaultctl  6.141s
+ok  cryovault/internal/resource  1.663s
+$ go test ./...
+All Go packages passed or reported no test files.
+
+node94:
+host=node94 directory=/var/tmp/cryovault-format-cli.L7SHe40F
+761bb5ecd38c66d02830a6773e206f7f97a61e714bcc1e9d6f66f55646966247  ctl.test
+$ ./ctl.test -test.run "^TestTapeSimulator" -test.count=20
+PASS
+The extracted files had timestamps about 45 seconds ahead of node94's clock. This replay used time-independent simulator assertions.
+
+Coverage includes exact operation/media binding, explicit empty and nonempty matching original markers,
+missing or conflicting markers and observations, read-only state stability, unresolved export,
+and stale observations after export and reimport to the same registered slot. No device command was sent.
