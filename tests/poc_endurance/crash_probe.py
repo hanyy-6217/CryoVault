@@ -1,6 +1,7 @@
 """Exercise native AT-030 resume before and after durable checkpoint publication."""
 
 import argparse
+import errno
 import fcntl
 import hashlib
 import json
@@ -199,22 +200,95 @@ def exercise(release, work, phase):
             "end_time_basis": old["end_time_basis"]}
 
 
+def publication_error_child(release, report):
+    sync_directory = runner.sync_directory
+
+    def fail_after_replace(path):
+        if path == report / "cycles" and (path / "00000001.json").is_file():
+            raise OSError(errno.EIO, "injected second checkpoint directory sync error")
+        sync_directory(path)
+
+    runner.sync_directory = fail_after_replace
+    sys.argv = [sys.argv[0], str(release), str(report), "--workers", "2", "--cycles", "2"]
+    runner.main()
+
+
+def publication_resume_child(release, report):
+    sync_directory = runner.sync_directory
+    reconcile = runner.reconcile_abandoned_session
+    synchronized = set()
+
+    def observe_sync(path):
+        sync_directory(path)
+        synchronized.add(path)
+
+    def require_sync(root, verified_count):
+        assert verified_count == 2
+        assert {report / "cycles", report / "sessions"} <= synchronized
+        reconcile(root, verified_count)
+
+    runner.sync_directory = observe_sync
+    runner.reconcile_abandoned_session = require_sync
+    sys.argv = [sys.argv[0], str(release), str(report), "--resume", "--workers", "2", "--cycles", "3"]
+    runner.main()
+
+
+def exercise_publication_error(release, work):
+    work.mkdir()
+    report = work / "report"
+    env = dict(os.environ, TMPDIR=str(work))
+    failed = subprocess.run(
+        [sys.executable, "-u", "-m", __spec__.name, str(release), str(report), "--publication-error-child"],
+        capture_output=True, text=True, timeout=45, env=env,
+    )
+    assert failed.returncode != 0 and "injected second checkpoint directory sync error" in failed.stderr, failed.stderr
+    second = report / "cycles" / "00000001.json"
+    evidence = second.stat()
+    original, = (report / "sessions").glob("session-*.json")
+    unknown = runner.read_json(original)
+
+    resumed = subprocess.run(
+        [sys.executable, "-u", "-m", __spec__.name, str(release), str(report), "--publication-resume-child"],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
+    assert resumed.returncode == 0, resumed.stdout + resumed.stderr
+    assert unknown["status"] == "running" and "completed_cycles" not in unknown
+    assert os.path.samestat(evidence, second.stat())
+    recovered = runner.read_json(original)
+    assert recovered["status"] == "owner_lost" and recovered["completed_cycles"] == 2
+    terminal = summarize.summarize(report)
+    assert terminal["verified_cycles"] == 3
+    assert [s["completed_cycles"] for s in terminal["sessions"]] == [2, 1]
+    return {"phase": "directory-fsync-error-after-rename", "original_exit": failed.returncode,
+            "retained_second_checkpoint_inode": True, "directory_sync_before_reconcile": True, "durable_before_resume": 2,
+            "last_verified_cycle_count": 3}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
     parser.add_argument("report", nargs="?", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--fault-child", choices=("before", "after"), help=argparse.SUPPRESS)
     parser.add_argument("--ready", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--publication-error-child", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--publication-resume-child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions are required")
+    if args.publication_error_child:
+        publication_error_child(args.release, args.report)
+        return
+    if args.publication_resume_child:
+        publication_resume_child(args.release, args.report)
+        return
     if args.fault_child:
         crash_point(args.release, args.report, args.fault_child, args.ready)
         return
     with tempfile.TemporaryDirectory(prefix="cryo-endurance-crash-") as temporary:
         work = Path(temporary)
-        print(json.dumps([exercise(args.release, work / phase, phase) for phase in ("before", "after")],
-                         sort_keys=True))
+        results = [exercise_publication_error(args.release, work / "publication-error")]
+        results.extend(exercise(args.release, work / phase, phase) for phase in ("before", "after"))
+        print(json.dumps(results, sort_keys=True))
 
 
 if __name__ == "__main__":

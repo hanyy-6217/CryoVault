@@ -439,6 +439,11 @@ def run(args):
     with report_root(args) as root:
         count = prior_cycles(root, args)
         if args.resume:
+            # A previous process can observe a rename without successfully
+            # syncing its directory. Durably confirm the verified entries
+            # before making a session boundary authoritative.
+            sync_directory(root / "cycles")
+            sync_directory(root / "sessions")
             reconcile_abandoned_session(root, count)
         usage = artifact_usage(root / "attempts")
         session = root / "sessions" / f"session-{secrets.token_hex(8)}.json"
@@ -448,6 +453,7 @@ def run(args):
         status = "cycle_limit"
         last_error = None
         last_attempt = None
+        checkpoint_publication_pending = False
         window = {"requested_seconds": args.run_seconds, "pause_seconds": args.pause,
                   "max_retained_bytes": args.max_bytes, "min_free_bytes": args.min_free_bytes,
                   "elapsed_seconds": None, "lowest_observed_free_bytes": None}
@@ -480,8 +486,10 @@ def run(args):
                     for field in usage:
                         usage[field] += report["retained_artifacts_this_cycle"][field]
                     report["retained_artifacts_total"] = usage
+                    checkpoint_publication_pending = True
                     write_json(root / "cycles" / f"{count:08d}.json", report)
                     count += 1
+                    checkpoint_publication_pending = False
                     print(f"cycle={count} lanes={len(report['lanes'])} retained_bytes={usage['bytes']} "
                           f"faults={len(report['fault_signals'])}", flush=True)
                     if args.pause:
@@ -492,12 +500,15 @@ def run(args):
             last_error = f"{type(error).__name__}: {error}"
             raise
         finally:
-            write_json(session, {
-                "started_utc": started, "ended_utc": utc(), "first_cycle": start_cycle, "completed_cycles": count,
-                "status": status, "error": last_error, "last_attempt": last_attempt, "source_commit": commit_id,
-                "platform": platform.platform(), "fdb_topology": "single process, memory engine, loopback",
-                "artifact_usage": artifact_usage(root / "attempts"), "run_window": window,
-            })
+            # Never close the session with an older count while the publication
+            # could have succeeded. A new owner can prove the boundary on disk.
+            if not checkpoint_publication_pending:
+                write_json(session, {
+                    "started_utc": started, "ended_utc": utc(), "first_cycle": start_cycle, "completed_cycles": count,
+                    "status": status, "error": last_error, "last_attempt": last_attempt, "source_commit": commit_id,
+                    "platform": platform.platform(), "fdb_topology": "single process, memory engine, loopback",
+                    "artifact_usage": artifact_usage(root / "attempts"), "run_window": window,
+                })
         print(f"status={status} completed={count} report={root}", flush=True)
         return status
 
