@@ -1,0 +1,13 @@
+{
+  "bytes": 1073741824,
+  "elapsed_seconds": 91.308,
+  "existing_output_preserved": true,
+  "host": "node94",
+  "max_rss_kib": 18812,
+  "private_temporary_directories_remaining": 0,
+  "reversed_source_order": true,
+  "scope": "synthetic local candidate segments, no physical media",
+  "sha256": "430e2075319d2f0ce580a2024de3ebf20c64c1cfe6560f16d793f0a203a8b51e",
+  "tool_sha256": "370a2279b3c59de4e3bc9df0db72e7d72a908ab86820d3e13f5f3622818793e4",
+  "two_sources": true
+}

@@ -68,3 +68,22 @@ cryovaultctl manifest extract-object-volumes \
   --volume-evidence /path/to/volume-a.json --volume-dir /path/to/spool-a \
   < /path/to/object.json
 ```
+
+### 将大对象写入离线救援文件
+
+两个对象提取命令都支持 `--output FILE`。在已有的本地输出目录内创建仅当前
+用户可访问的临时内容，以 128 KiB 缓冲逐块核对和写入。全部清单、各段读回
+与整对象摘要一致后，先同步文件，再以不覆盖现有路径的方式发布和同步目录。
+验证失败会清除本次临时内容。若命令在发布后、目录同步前异常退出，核对该
+输出的长度和独立对象摘要。标准输出模式继续适用于最多 32 MiB 的小对象。
+
+`--max-bytes` 用于文件输出，默认 1 GiB。可按经过核对的证据与文件系统空间
+显式提高上限。输出为离线候选对象，保留现有逻辑存续和导入授权边界。
+
+```sh
+cryovaultctl manifest extract-object-volumes --output /path/to/new-rescued-object \
+  --max-bytes 2147483648 \
+  --volume-evidence /path/to/a-evidence.json --volume-dir /path/to/a-spool \
+  --volume-evidence /path/to/b-evidence.json --volume-dir /path/to/b-spool \
+  < /path/to/object.json
+```

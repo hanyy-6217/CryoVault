@@ -182,3 +182,13 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 仍使用相同数据分布、10 万和 100 万目标，批大小从 200 改为 80，
 保留 20 GiB 文件系统余量。核对单元、`million-multi.jsonl` 和退出结果；
 两次试验的批提交延迟须按各自批大小解释。
+
+### node94 多版本回执版
+
+原 `cryovault-fdb-million-multi.service` 已失败，10:41:26 CST 记录 FDB 1031。
+在同一环境的离线救援输出结束后，以 `bde7176` 启动
+`cryovault-fdb-million-multi-receipts.service`，路径
+`/home/cryovault-million-multi-receipts.XCMNRcGr`，02:43:08 UTC 启动。
+仍按 80 对象一批，隔离 SSD、三版四 Chunk，十万后增量至百万并全量读回。
+从服务状态和 `million-multi.jsonl` 核对进度、回执次数与终态，前两次失败日志
+保留，批次回执来自本次独立 FDB，未复用旧进程数据。
