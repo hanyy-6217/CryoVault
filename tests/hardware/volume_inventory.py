@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from tests.hardware.drive_element import MAX_PAGE_BYTES, ascii_field, drive_identifier, unit_serial
-from tests.hardware.tapealert_response import observe_scsi_device
+from tests.hardware.tapealert_response import observe_scsi_device, pin_scsi_node
 
 # All element types, volume tags, CurData and DVCID. The full response must fit.
 READ_INVENTORY = "b8 10 00 00 00 ff 03 00 10 00 00 00".split()
@@ -84,15 +84,17 @@ def collect(changer, changer_wwid):
         return location, unit_serial(target, 8)
 
     before = identity()
-    result = subprocess.run(
-        ["sg_raw", "--readonly", "--binary", f"--request={MAX_PAGE_BYTES}", "--timeout=7",
-         str(changer), *READ_INVENTORY],
-        capture_output=True, check=True, timeout=10,
-    )
-    if identity() != before:
-        raise ValueError("library identity changed during observation")
+    with pin_scsi_node(changer, before[0]) as fd:
+        result = subprocess.run(
+            ["sg_raw", "--readonly", "--binary", f"--request={MAX_PAGE_BYTES}", "--timeout=7",
+             f"/proc/self/fd/{fd}", *READ_INVENTORY],
+            capture_output=True, check=True, timeout=10, pass_fds=(fd,),
+        )
+        if identity() != before:
+            raise ValueError("library identity changed during observation")
     elements = parse_inventory(result.stdout)
-    (target, _, _), serial = before
+    binding, serial = before
+    target = binding[0]
     return {
         "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "changer_scsi_address": target.name,

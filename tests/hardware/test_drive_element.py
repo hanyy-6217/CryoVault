@@ -50,12 +50,15 @@ class DriveElementTests(unittest.TestCase):
             (tape / "model").write_text("ULT3580-TD9     \n")
             library_id, tape_id = (library, 1, 10), (tape, 2, 11)
             args = Path("/dev/sg6"), "lib-wwid", Path("/dev/sg5"), "drive-wwid"
-            with patch.object(probe.subprocess, "run") as command:
+            with patch.object(probe.subprocess, "run") as command, \
+                 patch.object(probe, "pin_scsi_node", return_value=nullcontext(55)):
                 command.return_value.stdout = page(descriptor())
                 with patch.object(probe, "observe_scsi_device", side_effect=[library_id, tape_id] * 2):
                     result = probe.collect(*args)
                 self.assertEqual((result["element_address"], result["drive_serial"]), (1, "TESTSERIAL"))
                 self.assertIn("--readonly", command.call_args.args[0])
+                self.assertIn("/proc/self/fd/55", command.call_args.args[0])
+                self.assertEqual(command.call_args.kwargs["pass_fds"], (55,))
                 with patch.object(probe, "observe_scsi_device", side_effect=[
                     library_id, tape_id, library_id, (tape, 3, 11),
                 ]), self.assertRaisesRegex(ValueError, "binding changed"):
@@ -74,3 +77,4 @@ class DriveElementTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+from contextlib import nullcontext

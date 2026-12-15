@@ -1,4 +1,4 @@
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from io import StringIO
 import os
 from pathlib import Path
@@ -54,6 +54,7 @@ class TapeAlertTests(unittest.TestCase):
 
     def test_binding_change_invalidates_readback(self):
         with patch.object(probe, "observe_drive", side_effect=[(Path("a"), 1, 2), (Path("b"), 1, 2)]), \
+             patch.object(probe, "pin_scsi_node", return_value=nullcontext(55)), \
              patch.object(probe.subprocess, "run"):
             with self.assertRaisesRegex(ValueError, "binding changed"):
                 probe.collect(Path("/dev/sg5"), "expected")
@@ -85,6 +86,7 @@ class TapeAlertTests(unittest.TestCase):
                 return SimpleNamespace(stdout=page(bitmap(bytes(8))))
 
             with patch.object(probe, "SCSI_GENERIC_CLASS", root), patch.object(Path, "lstat", lstat), \
+                 patch.object(probe, "pin_scsi_node", return_value=nullcontext(55)), \
                  patch.object(probe.subprocess, "run", side_effect=change_directory) as command:
                 with self.assertRaisesRegex(ValueError, "binding changed"):
                     probe.collect(device, "naa.fixture")
@@ -118,21 +120,41 @@ class TapeAlertTests(unittest.TestCase):
         other = (Path("5:6:7:8"), 9, 10)
         device = Path("/dev/sg5")
         with patch.object(probe, "observe_drive", return_value=original), \
+             patch.object(probe, "pin_scsi_node", return_value=nullcontext(55)), \
              patch.object(probe.subprocess, "run", return_value=alert) as command:
             self.assertNotIn("environment", probe.collect(device, "expected"))
             command.assert_called_once()
         with patch.object(probe, "observe_drive", return_value=original), \
+             patch.object(probe, "pin_scsi_node", return_value=nullcontext(55)), \
              patch.object(probe.subprocess, "run", side_effect=[alert, environment]) as command:
             result = probe.collect(device, "expected", environment=True)
             self.assertEqual(result["environment"]["deck_relative_humidity_pct"], 5)
             self.assertEqual(command.call_count, 2)
             self.assertIn("--readonly", command.call_args.args[0])
             self.assertIn("--page=0x0d,0x01", command.call_args.args[0])
+            for call in command.call_args_list:
+                self.assertEqual(call.args[0][-1], "/proc/self/fd/55")
+                self.assertEqual(call.kwargs["pass_fds"], (55,))
         with patch.object(probe, "observe_drive", side_effect=[original, original, other]), \
+             patch.object(probe, "pin_scsi_node", return_value=nullcontext(55)), \
              patch.object(probe.subprocess, "run", side_effect=[alert, environment]):
             with self.assertRaisesRegex(ValueError, "binding changed"):
                 probe.collect(device, "expected", environment=True)
 
+    def test_opened_node_must_match_the_observed_character_device(self):
+        node = Path("/dev/null")
+        info = node.stat()
+        binding = (Path("fixture"), info.st_dev, info.st_ino, info.st_rdev, 1, 2)
+        with probe.pin_scsi_node(node, binding) as fd:
+            self.assertTrue(os.path.samestat(info, os.fstat(fd)))
+            self.assertFalse(os.get_inheritable(fd))
+        with self.assertRaises(OSError):
+            os.fstat(fd)
+        stale = (binding[0], info.st_dev, info.st_ino + 1, info.st_rdev, 1, 2)
+        with patch.object(probe, "observe_drive", return_value=stale), patch.object(probe.subprocess, "run") as command:
+            with self.assertRaisesRegex(ValueError, "opened device does not match"):
+                probe.collect(node, "fixture")
+            command.assert_not_called()
 
     def test_prometheus_retains_zero_flags_and_omits_missing_sensors(self):
         report = {

@@ -65,19 +65,24 @@ class VolumeInventoryTests(unittest.TestCase):
             (target / "vendor").write_text("IBM\n")
             (target / "model").write_text("3573-TL\n")
             (target / "vpd_pg80").write_bytes(b"\x08\x80\x00\x03LIB")
-            with patch.object(probe.subprocess, "run") as command:
+            identity = (target, 1, 2, 3, 4, 5)
+            with patch.object(probe.subprocess, "run") as command, \
+                 patch.object(probe, "pin_scsi_node", return_value=nullcontext(55)):
                 command.return_value.stdout = sample()
-                with patch.object(probe, "observe_scsi_device", return_value=(target, 1, 2)):
+                with patch.object(probe, "observe_scsi_device", return_value=identity):
                     evidence = probe.collect(Path("/dev/sg6"), "lib-wwid")
                 self.assertIn("--readonly", command.call_args.args[0])
+                self.assertIn("/proc/self/fd/55", command.call_args.args[0])
+                self.assertEqual(command.call_args.kwargs["pass_fds"], (55,))
                 self.assertEqual(evidence["observed"], [{
                     "barcode": "DATA-001",
                     "location": {"library_wwid": "lib-wwid", "kind": "storage", "address": 1001},
                 }])
-                with patch.object(probe, "observe_scsi_device", side_effect=[(target, 1, 2), (target, 1, 3)]), \
+                with patch.object(probe, "observe_scsi_device", side_effect=[identity, (*identity[:-1], 6)]), \
                      self.assertRaisesRegex(ValueError, "identity changed"):
                     probe.collect(Path("/dev/sg6"), "lib-wwid")
 
 
 if __name__ == "__main__":
     unittest.main()
+from contextlib import nullcontext

@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from tests.hardware.tapealert_response import observe_scsi_device
+from tests.hardware.tapealert_response import observe_scsi_device, pin_scsi_node
 
 MAX_PAGE_BYTES = 4096
 # DTE only, no volume tags, CurData and DVCID, with a bounded allocation.
@@ -82,13 +82,14 @@ def collect(changer, changer_wwid, drive, drive_wwid):
         return library, unit_serial(library[0], 8), tape, unit_serial(tape[0], 1), model
 
     before = snapshot()
-    result = subprocess.run(
-        ["sg_raw", "--readonly", "--binary", f"--request={MAX_PAGE_BYTES}", "--timeout=7",
-         str(changer), *READ_ELEMENTS],
-        capture_output=True, check=True, timeout=10,
-    )
-    if snapshot() != before:
-        raise ValueError("library or drive binding changed during observation")
+    with pin_scsi_node(changer, before[0]) as fd:
+        result = subprocess.run(
+            ["sg_raw", "--readonly", "--binary", f"--request={MAX_PAGE_BYTES}", "--timeout=7",
+             f"/proc/self/fd/{fd}", *READ_ELEMENTS],
+            capture_output=True, check=True, timeout=10, pass_fds=(fd,),
+        )
+        if snapshot() != before:
+            raise ValueError("library or drive binding changed during observation")
     library, library_serial, tape, drive_serial, drive_model = before
     for address, element in parse_elements(result.stdout).items():
         if element["drive_serial"] == drive_serial:

@@ -1,6 +1,7 @@
 """Collect the IBM LTO TapeAlert Response (12h) from an explicitly bound drive."""
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
@@ -107,10 +108,22 @@ def observe_drive(device, expected_wwid):
     return observe_scsi_device(device, expected_wwid, 1)
 
 
-def read_log_page(device, expected_wwid, binding, page):
+@contextmanager
+def pin_scsi_node(device, binding):
+    fd = os.open(device, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISCHR(info.st_mode) or (info.st_dev, info.st_ino, info.st_rdev) != binding[1:4]:
+            raise ValueError("opened device does not match the observed SCSI binding")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def read_log_page(device, expected_wwid, binding, fd, page):
     result = subprocess.run(
-        ["sg_logs", "--readonly", "--raw", f"--page={page}", f"--maxlen={MAX_PAGE_BYTES}", str(device)],
-        capture_output=True, check=True, timeout=10,
+        ["sg_logs", "--readonly", "--raw", f"--page={page}", f"--maxlen={MAX_PAGE_BYTES}", f"/proc/self/fd/{fd}"],
+        capture_output=True, check=True, timeout=10, pass_fds=(fd,),
     )
     if observe_drive(device, expected_wwid) != binding:
         raise ValueError("drive binding changed during observation")
@@ -119,15 +132,16 @@ def read_log_page(device, expected_wwid, binding, page):
 
 def collect(device, expected_wwid, *, environment=False):
     binding = observe_drive(device, expected_wwid)
-    alerts = parse_response(read_log_page(device, expected_wwid, binding, "0x12"))
-    report = {
-        "device": str(device),
-        "wwid": expected_wwid,
-        "scsi_address": binding[0].name,
-        "alert_codes": alerts,
-    }
-    if environment:
-        report["environment"] = parse_environment(read_log_page(device, expected_wwid, binding, "0x0d,0x01"))
+    with pin_scsi_node(device, binding) as fd:
+        alerts = parse_response(read_log_page(device, expected_wwid, binding, fd, "0x12"))
+        report = {
+            "device": str(device),
+            "wwid": expected_wwid,
+            "scsi_address": binding[0].name,
+            "alert_codes": alerts,
+        }
+        if environment:
+            report["environment"] = parse_environment(read_log_page(device, expected_wwid, binding, fd, "0x0d,0x01"))
     report["observed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return report
 
