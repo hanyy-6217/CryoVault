@@ -2,9 +2,12 @@
 
 from dataclasses import dataclass, replace
 from hashlib import sha256
+import errno
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 
@@ -30,13 +33,14 @@ class Ticket:
     generation: int = 1
     operation: bytes = b"collect"
     owner: bytes = b"worker-a"
+    owner_epoch: int = 1
 
     def identity(self):
-        return tuples.pack((self.blob, self.generation, self.operation, self.owner))
+        return tuples.pack((self.blob, self.generation, self.operation, self.owner, self.owner_epoch))
 
 
 CLAIM = Ticket()
-OTHER_OWNER = replace(CLAIM, owner=b"worker-b")
+OTHER_OWNER = replace(CLAIM, owner=b"worker-b", owner_epoch=2)
 OTHER_OPERATION = replace(CLAIM, operation=b"another-operation")
 OTHER_GENERATION = replace(CLAIM, generation=2)
 
@@ -50,6 +54,10 @@ class Collector:
         self.generation = self.flow.key("source-generation", "staging", BLOB)
         self.ticket = self.flow.key("collection-ticket", "staging", BLOB)
         self.result = self.flow.key("collection-complete", "staging", BLOB)
+        self.policy = self.flow.key("backend-policy", "staging", BLOB)
+        self.claim_policy = self.flow.key("collection-policy", "staging", BLOB)
+        self.backend_identity = self.flow.key("backend-identity", "staging", BLOB)
+        self.started = self.flow.key("collection-started", "staging", BLOB)
 
     def payload(self, ticket):
         return self.root / f"generation-{ticket.generation}"
@@ -60,6 +68,9 @@ class Collector:
     def seed(self, *, shared=False):
         self.root.mkdir()
         self.payload(CLAIM).write_bytes(BODY)
+        identity = self.payload(CLAIM).stat()
+        self.flow.database[self.backend_identity] = tuples.pack((identity.st_dev, identity.st_ino))
+        self.flow.database[self.policy] = tuples.pack((1, False))
         self.flow.database[self.generation] = tuples.pack((CLAIM.generation,))
         self.flow.database[self.flow.key("policy")] = b"policy-1"
         assert self.flow.add(NAME, BODY) == "1"
@@ -71,8 +82,11 @@ class Collector:
         tr = self.flow.prepare_claim("staging", ticket.blob, ticket.operation)
         if tr is None or tr == "replayed":
             return None
-        if (ticket.blob != BLOB or tr[self.generation].value != tuples.pack((ticket.generation,))
+        if (ticket.blob != BLOB or not ticket.owner or ticket.owner_epoch != 1
+                or tr[self.generation].value != tuples.pack((ticket.generation,))
                 or tr[self.ticket].value is not None):
+            return None
+        if not self.bind_policy(tr):
             return None
         tr[self.ticket] = ticket.identity()
         return tr
@@ -87,26 +101,111 @@ class Collector:
         return self.state(tr) == (b"CLAIMED", ticket.operation, tuples.pack((ticket.generation,)),
                                   ticket.identity(), None)
 
-    def remove(self, ticket):
-        # Only this isolated backend mutates its generation paths. An absent
-        # payload without a matching durable backend receipt stays unresolved.
-        if not self.owns(ticket):
+    def bind_policy(self, tr):
+        policy = tr[self.policy].value
+        _, hold = tuples.unpack(policy)
+        if hold:
+            return False
+        tr[self.claim_policy] = policy
+        return True
+
+    def prepare_policy_change(self, hold):
+        tr = self.flow.transaction()
+        if tr[self.started].value is not None and tr[self.result].value is None:
+            return None
+        epoch, _ = tuples.unpack(tr[self.policy].value)
+        tr[self.policy] = tuples.pack((epoch + 1, hold))
+        return tr
+
+    def prepare_takeover(self, original, successor):
+        tr = self.flow.transaction()
+        if (not self.owns(original, tr) or tr[self.started].value is not None
+                or not successor.owner or successor.owner == original.owner
+                or successor != replace(original, owner=successor.owner, owner_epoch=original.owner_epoch + 1)
+                or not self.bind_policy(tr)):
+            return None
+        tr[self.ticket] = successor.identity()
+        return tr
+
+    def prepare_execution(self, ticket):
+        tr = self.flow.transaction()
+        if not self.owns(ticket, tr) or tr[self.started].value is not None:
+            return None
+        policy = tr[self.policy].value
+        _, hold = tuples.unpack(policy)
+        backend = tr[self.backend_identity].value
+        if (hold or policy != tr[self.claim_policy].value or not backend
+                or self.flow.has_reference_prefix(tr, ("ref", "staging", ticket.blob))
+                or self.flow.has_collection_dependency(tr, "staging", ticket.blob)):
+            return None
+        accepted = tuples.pack((ticket.identity(), policy, backend))
+        tr[self.started] = accepted
+        return tr, accepted
+
+    @staticmethod
+    def open_regular(path):
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ELOOP):
+                return None, None
+            raise
+        stream = os.fdopen(fd, "rb")
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            stream.close()
+            return None, None
+        return stream, info
+
+    def verified_receipt(self, ticket, accepted):
+        if os.path.lexists(self.payload(ticket)):
+            return False
+        receipt, _ = self.open_regular(self.backend_receipt(ticket))
+        if receipt is None:
+            return False
+        with receipt:
+            return receipt.read(len(accepted) + 1) == accepted
+
+    def matches_payload(self, ticket, expected):
+        source, info = self.open_regular(self.payload(ticket))
+        if source is None:
+            return False
+        with source:
+            return ((info.st_dev, info.st_ino) == expected
+                    and sha256(source.read(len(BODY) + 1)).hexdigest() == ticket.blob)
+
+    def remove(self, ticket, *, accept=commit):
+        tr = self.flow.transaction()
+        if not self.owns(ticket, tr):
             return "denied"
-        receipt = self.backend_receipt(ticket)
-        payload = self.payload(ticket)
-        if receipt.exists():
-            return "replayed" if receipt.read_bytes() == ticket.identity() and not payload.exists() else "unknown"
-        if not payload.exists() or sha256(payload.read_bytes()).hexdigest() != ticket.blob:
+        accepted = tr[self.started].value
+        if accepted is not None:
+            return "replayed" if self.verified_receipt(ticket, accepted) else "unknown"
+        pending = self.prepare_execution(ticket)
+        if pending is None:
+            return "denied"
+        authorization, accepted = pending
+        try:
+            accept(authorization)
+        except fdb.FDBError as error:
+            if error.code != UNKNOWN:
+                raise
+            # If acceptance itself is unknown, never send a backend command.
             return "unknown"
-        payload.unlink()
-        save_exclusive(receipt, ticket.identity(), durable=True)
+        _, _, backend = tuples.unpack(accepted)
+        if (os.path.lexists(self.backend_receipt(ticket))
+                or not self.matches_payload(ticket, tuples.unpack(backend))):
+            return "unknown"
+        self.payload(ticket).unlink()
+        save_exclusive(self.backend_receipt(ticket), accepted, durable=True)
         return "removed"
 
     def prepare_complete(self, ticket):
         tr = self.flow.transaction()
-        receipt = self.backend_receipt(ticket)
-        if (not self.owns(ticket, tr) or self.payload(ticket).exists() or not receipt.exists()
-                or receipt.read_bytes() != ticket.identity()):
+        accepted = tr[self.started].value
+        if not self.owns(ticket, tr) or accepted is None or not self.verified_receipt(ticket, accepted):
+            return None
+        if tuples.unpack(accepted)[0] != ticket.identity():
             return None
         tr[self.result] = ticket.identity()
         return tr
@@ -129,7 +228,7 @@ def assert_authorized(collector):
 
 def assert_removed(collector):
     assert not collector.payload(CLAIM).exists()
-    assert collector.backend_receipt(CLAIM).read_bytes() == CLAIM.identity()
+    assert collector.backend_receipt(CLAIM).read_bytes() == collector.flow.database[collector.started]
     assert collector.state()[-1] is None
 
 
@@ -184,12 +283,104 @@ def deterministic(db, root, cluster_file):
     ambiguous = Collector(db, root, "unconfirmed-backend")
     ambiguous.seed()
     commit(ambiguous.prepare(CLAIM))
+    accepted, _ = ambiguous.prepare_execution(CLAIM)
+    commit(accepted)
     ambiguous.payload(CLAIM).unlink()
     assert ambiguous.remove(CLAIM) == "unknown" and ambiguous.prepare_complete(CLAIM) is None
     assert ambiguous.owns(CLAIM) and ambiguous.state()[-1] is None
     print("AT-050 Staging: shared holder blocked both collectors; native 1020 fenced competing "
           "claim and completion; exact owner/operation/generation only; worker exited after "
           "scratch unlink, another completed it; missing backend proof stayed isolated", flush=True)
+
+
+def exercise_execution_fences(db, root):
+    counts = {"policy_first": 0, "takeover_first": 0, "execution_first": 0}
+    for index in range(20):
+        policy = Collector(db, root, f"execution-policy-{index}")
+        policy.seed()
+        commit(policy.prepare(CLAIM))
+        pending, _ = policy.prepare_execution(CLAIM)
+        commit(policy.prepare_policy_change(True))
+        expect_conflict(pending)
+        assert policy.remove(CLAIM) == "denied"
+        assert policy.prepare_takeover(CLAIM, OTHER_OWNER) is None
+        commit(policy.prepare_policy_change(False))
+        assert policy.remove(CLAIM) == "denied"
+        assert policy.payload(CLAIM).read_bytes() == BODY and not policy.backend_receipt(CLAIM).exists()
+        counts["policy_first"] += 1
+
+        takeover = Collector(db, root, f"execution-takeover-{index}")
+        takeover.seed()
+        commit(takeover.prepare(CLAIM))
+        pending, _ = takeover.prepare_execution(CLAIM)
+        assert takeover.prepare_takeover(CLAIM, replace(OTHER_OWNER, owner_epoch=1)) is None
+        commit(takeover.prepare_takeover(CLAIM, OTHER_OWNER))
+        expect_conflict(pending)
+        assert takeover.remove(CLAIM) == "denied" and takeover.prepare_complete(CLAIM) is None
+        assert takeover.payload(OTHER_OWNER).read_bytes() == BODY
+        assert takeover.remove(OTHER_OWNER) == "removed"
+        receipt = takeover.backend_receipt(OTHER_OWNER)
+        receipt_identity = receipt.stat()
+        assert takeover.remove(OTHER_OWNER) == "replayed"
+        assert os.path.samestat(receipt_identity, receipt.stat())
+        commit(takeover.prepare_complete(OTHER_OWNER))
+        assert takeover.flow.database[takeover.result] == OTHER_OWNER.identity()
+        assert takeover.prepare_complete(OTHER_OWNER) is None
+        counts["takeover_first"] += 1
+
+        uncertain = Collector(db, root, f"execution-unknown-{index}")
+        uncertain.seed()
+        commit(uncertain.prepare(CLAIM))
+        pending_policy = uncertain.prepare_policy_change(True)
+        pending_owner = uncertain.prepare_takeover(CLAIM, OTHER_OWNER)
+
+        def lose_acceptance_reply(tr):
+            commit(tr)
+            raise fdb.FDBError(UNKNOWN)
+
+        assert uncertain.remove(CLAIM, accept=lose_acceptance_reply) == "unknown"
+        expect_conflict(pending_policy)
+        expect_conflict(pending_owner)
+        assert uncertain.prepare_policy_change(True) is None
+        assert uncertain.prepare_takeover(CLAIM, OTHER_OWNER) is None
+        # Even if bytes are present, accepted-and-unconfirmed forbids reissuing.
+        assert uncertain.remove(CLAIM) == "unknown" and uncertain.prepare_complete(CLAIM) is None
+        assert uncertain.payload(CLAIM).read_bytes() == BODY and not uncertain.backend_receipt(CLAIM).exists()
+        counts["execution_first"] += 1
+
+    reloaded = Collector(db, root, "execution-recovered-dependency")
+    reloaded.seed()
+    commit(reloaded.prepare(CLAIM))
+    prepared, _ = reloaded.prepare_execution(CLAIM)
+    # Restore a persisted dependency after claim, as in replay of authority.
+    dependency = reloaded.flow.key("shared-dependency", BLOB, b"restore-checkpoint")
+    db[dependency] = tuples.pack((2,))
+    expect_conflict(prepared)
+    assert reloaded.remove(CLAIM) == "denied"
+    assert reloaded.payload(CLAIM).read_bytes() == BODY and db[reloaded.started] is None
+
+    swapped = Collector(db, root, "execution-replaced-inode")
+    swapped.seed()
+    commit(swapped.prepare(CLAIM))
+    payload = swapped.payload(CLAIM)
+    original = payload.with_suffix(".original")
+    payload.rename(original)
+    payload.write_bytes(BODY)
+    assert swapped.remove(CLAIM) == "unknown" and swapped.prepare_complete(CLAIM) is None
+    assert payload.read_bytes() == original.read_bytes() == BODY
+    forged = Collector(db, root, "execution-untrusted-receipt")
+    forged.seed()
+    commit(forged.prepare(CLAIM))
+    pending, receipt = forged.prepare_execution(CLAIM)
+    commit(pending)
+    forged.payload(CLAIM).unlink()
+    alternate_receipt = forged.root / "other-receipt"
+    alternate_receipt.write_bytes(receipt)
+    forged.backend_receipt(CLAIM).symlink_to(alternate_receipt)
+    assert forged.remove(CLAIM) == "unknown" and forged.prepare_complete(CLAIM) is None
+
+    print(json.dumps({**counts, "replaced_same_digest_inode_preserved": True, "symlink_receipt_rejected": True,
+                      "recovered_dependency_blocked": True, "acceptance_response_lost_no_backend_reissue": True}, sort_keys=True), flush=True)
 
 
 def require_loopback(cluster_file):
@@ -229,6 +420,7 @@ def native_client(cluster_file, root, first):
 def exercise(db, root, server):
     cluster_file = server.args[server.args.index("-C") + 1]
     deterministic(db, root, cluster_file)
+    exercise_execution_fences(db, root)
     outcomes = {"committed": 0, "uncommitted": 0}
     for batch in range(MAX_BATCHES):
         first = batch * TRIALS
