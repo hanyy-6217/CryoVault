@@ -357,3 +357,5 @@
 - AT‑030 修复周期文件重命名后目录同步失败导致的会话无法续跑。双机验证已可见轮次复核并补同步后原样保留。另独立核验 node99 原长跑 494 轮活动前缀，仍由原进程运行。[续跑日志](evidence/at030-ambiguous-checkpoint-fcc5397-20261215.txt) · [活动前缀](evidence/at030-node99-live-prefix-494-20261215.json)
 - AT‑052 双机逻辑故障域的存储替换验证新增连续无搬迁采样、逐键三副本地址和全时段确认空档。两机读回一致，完成放置验证分别耗时约 80.9 秒和 85.5 秒。物理故障域仍待验收。[双机日志](evidence/at052-storage-placement-63f8885-20261215.txt)
 - CR4‑006 无 PR 人工移交提案已携带三类证明的修订号及最早期限。原生 FDB 夹具双机复验证明撤销、同内容重发和最早期限，成功路径保留原操作回执且目标仍在 FENCING。[双机输出](evidence/node99-node94-no-pr-proof-revisions-74f2323-20261215.txt)
+- AT‑029 双机验证了开发包选择 ID。A→B→A 后过期操作拒绝，进程中断后可按已核验选择补同步并保持选择 ID。[双机日志](evidence/at029-release-selection-46dab72-20261215.txt)
+- AT‑048 千万多版长跑的 300 万追加阶段完成，Storage/TLog 观察窗通过。等待千万追加、重写及全量读回。[阶段摘要](evidence/at048-node99-3m-multi-append-cd408cb-20261215.jsonl)

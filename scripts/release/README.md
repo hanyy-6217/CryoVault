@@ -60,7 +60,20 @@ python3 "$release_tool" status "$root"
 python3 "$release_tool" activate "$root" "$release_a" --expect-current "$release_b"
 ```
 
-`--expect-current` 在同一个切换锁内与当前版本比较。过期的选择或回滚请求退出，现有版本保持原样。该参数比较当前选中的版本 ID。切换响应未知时，先用 `status` 核对选中版本。确认已选中目标后，用该目标 ID 作为 `--expect-current` 重试原切换，以补齐安装根目录同步。登记包响应未知时重试原 `stage`，复核已登记内容后同步 `releases` 目录。若状态检查发现完整性异常，先保留现场，核对预批准的回滚版本及当前指针，再按维护窗口恢复。
+`--expect-current` 在同一个切换锁内与当前版本 ID 比较。版本 ID 发生变化时拒绝该请求。需识别 A→B→A 中返回同一版本的情况时，启用下方的选择 ID。切换响应未知时，先用 `status` 核对选中版本。确认已选中目标后，用该目标 ID 作为 `--expect-current` 重试原切换，以补齐安装根目录同步。登记包响应未知时重试原 `stage`，复核已登记内容后同步 `releases` 目录。若状态检查发现完整性异常，先保留现场，核对预批准的回滚版本及当前指针，再按维护窗口恢复。
+
+### 用选择 ID 约束升级与回滚
+
+首次启用时，空安装根用 `--expect-selection none` 选择首个版本。已经使用旧版直接指针的根，用当前版本执行一次固定选择。命令会核对该根实际选中的版本，成功后为本次选择登记独立 ID。
+
+~~~sh
+python3 "$release_tool" activate "$root" "$release_a" --expect-selection legacy --expect-current "$release_a"
+python3 "$release_tool" status "$root" --include-selection
+~~~
+
+每次升级或回滚从已核验的状态读取 `selection_id`，随后使用 `--expect-selection "$selection_id"` 提交。选择 ID 变化即拒绝旧请求，即使又选中了同一发布包。启用后，每次切换需要提供选择 ID。`current` 仍可用于访问选中的二进制。管理该根时使用支持选择 ID 的安装工具。
+
+工具先创建并同步独立选择记录，再原子切换 `current` 并同步安装根。如果切换应答未知，读取 `status --include-selection` 核对当前版本及选择 ID。随后使用当前 ID 再次选中同一版本可补做同步，原选择 ID 会保留。保留 `releases/.selections` 和相关发布包以便对账。
 
 以两个不同提交的已构建包运行以下验收。测试使用专用临时安装根，覆盖校验和拒绝、路径保护、重复安装、回滚和并发过期回滚拒绝。并发试验在原子重命名前及重命名后、目录同步前分别暂停安装进程，确认第二个操作者被安装根的锁挡住，再终止第一个进程。两个中断点分别验证旧版或新版始终完整可用。锁释放后，状态读取方返回校验通过的新版本，持旧选择的回滚方退出。重命名前遗留的私有临时链接不会参与后续切换。另在包目录和指针刚完成重命名时分别终止进程。重试使用实际 `fsync` 核对相应父目录已同步，并核对原包目录或指针的 inode 未替换。该证据覆盖进程中断，主机断电耐久性由环境验收验证。
 

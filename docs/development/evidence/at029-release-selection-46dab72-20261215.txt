@@ -1,0 +1,49 @@
+Previous release: delayed ID-only expectation after rollback
+d246fce2a0863b4c1d8fc3f3b9930e6782310664
+none
+releases/599cebdc146b415a8ddd893b88f201dc52a2ee579cd463696568e8939ae8ac37
+releases/c3d6f1e5ab1bf336a59ced746a1cd31a810e86e1717b520594220f4497985beb
+releases/599cebdc146b415a8ddd893b88f201dc52a2ee579cd463696568e8939ae8ac37
+After A→B→A, stale expectation A was accepted and reselected B ({"selected_release_id": "c3d6f1e5ab1bf336a59ced746a1cd31a810e86e1717b520594220f4497985beb"})
+
+node99
+46dab72ef950b8b14b8c111fd98c26f45fda6442
+599cebdc146b415a8ddd893b88f201dc52a2ee579cd463696568e8939ae8ac37  /var/tmp/cryovault-release-current.2FngsBXn/upload/prior/manifest.json
+c3d6f1e5ab1bf336a59ced746a1cd31a810e86e1717b520594220f4497985beb  /var/tmp/cryovault-release-current.2FngsBXn/upload/current/manifest.json
+test_bundle_pin_rejects_a_different_manifest_before_smoke (__main__.BuildPublicationTests.test_bundle_pin_rejects_a_different_manifest_before_smoke) ... ok
+test_late_empty_destination_keeps_its_identity (__main__.BuildPublicationTests.test_late_empty_destination_keeps_its_identity) ... ok
+test_native_preflight_rejects_a_different_client_revision (__main__.BuildPublicationTests.test_native_preflight_rejects_a_different_client_revision) ... ok
+test_no_consumer_sees_an_incomplete_bundle (__main__.BuildPublicationTests.test_no_consumer_sees_an_incomplete_bundle) ... ok
+test_preflight_and_stage_verify_the_private_copy_before_smoke (__main__.BuildPublicationTests.test_preflight_and_stage_verify_the_private_copy_before_smoke) ... ok
+test_process_exit_at_publication_leaves_no_output_or_a_whole_bundle (__main__.BuildPublicationTests.test_process_exit_at_publication_leaves_no_output_or_a_whole_bundle) ... ok
+test_concurrent_target_and_incomplete_root_are_preserved (__main__.InstallRootPublicationTests.test_concurrent_target_and_incomplete_root_are_preserved) ... ok
+test_init_syncs_complete_private_root_before_publication (__main__.InstallRootPublicationTests.test_init_syncs_complete_private_root_before_publication) ... ok
+test_interrupted_init_leaves_an_absent_or_usable_root (__main__.InstallRootPublicationTests.test_interrupted_init_leaves_an_absent_or_usable_root) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.065s
+
+OK
+Worker development stage, checksum refusal, verified status, stale rollback refusal, pre/post-rename interruption and durable retry passed
+Invocations fenced by selection ID rejected A→B→A replay, preserved current through interruption, and resynced without a new selection
+
+node94
+46dab72ef950b8b14b8c111fd98c26f45fda6442
+c71aae4b3c1da1574ed8cc3267b3671e9285008a97f097e5f4ab15d6825c3369  /var/tmp/cryovault-worker-upgrade.TJo7IeUJ/bundle-a/manifest.json
+397ec843c7f0fc263a587e3c297a744f50d53fd455fab5f148d91eed866782d8  /var/tmp/cryovault-worker-upgrade.TJo7IeUJ/current/manifest.json
+test_bundle_pin_rejects_a_different_manifest_before_smoke (__main__.BuildPublicationTests.test_bundle_pin_rejects_a_different_manifest_before_smoke) ... ok
+test_late_empty_destination_keeps_its_identity (__main__.BuildPublicationTests.test_late_empty_destination_keeps_its_identity) ... ok
+test_native_preflight_rejects_a_different_client_revision (__main__.BuildPublicationTests.test_native_preflight_rejects_a_different_client_revision) ... ok
+test_no_consumer_sees_an_incomplete_bundle (__main__.BuildPublicationTests.test_no_consumer_sees_an_incomplete_bundle) ... ok
+test_preflight_and_stage_verify_the_private_copy_before_smoke (__main__.BuildPublicationTests.test_preflight_and_stage_verify_the_private_copy_before_smoke) ... ok
+test_process_exit_at_publication_leaves_no_output_or_a_whole_bundle (__main__.BuildPublicationTests.test_process_exit_at_publication_leaves_no_output_or_a_whole_bundle) ... ok
+test_concurrent_target_and_incomplete_root_are_preserved (__main__.InstallRootPublicationTests.test_concurrent_target_and_incomplete_root_are_preserved) ... ok
+test_init_syncs_complete_private_root_before_publication (__main__.InstallRootPublicationTests.test_init_syncs_complete_private_root_before_publication) ... ok
+test_interrupted_init_leaves_an_absent_or_usable_root (__main__.InstallRootPublicationTests.test_interrupted_init_leaves_an_absent_or_usable_root) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.113s
+
+OK
+Worker development stage, checksum refusal, verified status, stale rollback refusal, pre/post-rename interruption and durable retry passed
+Invocations fenced by selection ID rejected A→B→A replay, preserved current through interruption, and resynced without a new selection
