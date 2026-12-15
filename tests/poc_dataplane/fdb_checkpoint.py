@@ -120,17 +120,24 @@ class Authority(Probe):
         return tr
 
 
-def checkpoint_without_reply(cluster, path, stage):
+def apply_without_reply(cluster, proof, stage):
     if not re.fullmatch(r"cryovault:poc4@127\.0\.0\.1:[0-9]+\n", cluster.read_text()):
         raise ValueError("expected disposable loopback FDB")
     authority = Authority(fdb.open(str(cluster)))
-    spool = Spool(path, IDENTITY)
-    proof = read_spool_proof(spool, fixture_frame(1))
     pending = authority.prepare(proof)
     assert pending is not None
     if stage == "after-commit":
         commit(pending)
     os._exit(LOST)
+
+
+def checkpoint_without_reply(cluster, path, stage):
+    spool = Spool(path, IDENTITY)
+    try:
+        proof = read_spool_proof(spool, fixture_frame(1))
+    finally:
+        spool.close()
+    apply_without_reply(cluster, proof, stage)
 
 
 def fail_read(action, reason):

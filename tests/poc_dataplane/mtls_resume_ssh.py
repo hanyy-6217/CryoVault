@@ -89,7 +89,7 @@ def interrupt(host, work, remote, local, first, second, prefix):
         return receiver.pid
 
 
-def run(host, remote):
+def run(host, remote, *, inspect_spool=None):
     require_private_remote_directory(host, remote)
     remote_host, offset, validity = clock_window(host)
     with tempfile.TemporaryDirectory(prefix="cv-ssh-mtls-") as directory:
@@ -97,12 +97,17 @@ def run(host, remote):
         data, frames, prefix, final = tcp_restart.fixture()
         with provision_receiver(host, remote, local, validity):
             original = interrupt(host, local, remote, local, *frames[:2], prefix)
+            spool_dir = f"{remote}/{TLS_FIXTURE_DIR}"
+            if inspect_spool is not None:
+                inspect_spool(spool_dir, "interrupted")
             resumed, evidence = mtls_resume.resume_client(
                 tls_receiver(host, local, remote, "tls-resume", "--receiver"), local, frames, prefix, final,
             )
             if resumed == original:
                 raise AssertionError("receiver PID did not change after termination")
-            retrieved = read_remote_spool(host, f"{remote}/{TLS_FIXTURE_DIR}", final)
+            if inspect_spool is not None:
+                inspect_spool(spool_dir, "resumed")
+            retrieved = read_remote_spool(host, spool_dir, final)
             tcp_restart.require_equal(retrieved, data)
     return {
         "transport": "TLSv1.3 over SSH local forwarding", "sender_host": socket.gethostname(),

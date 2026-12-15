@@ -92,3 +92,14 @@ python3.11 -m tests.poc_dataplane.mtls_resume_ssh "$target" "$remote"
 ~~~
 
 发端在已认证连接中发送第一帧和部分第二帧，从接收端实测已读取部分字节后关闭连接。旧接收进程检查没有提交第二帧，然后由测试发端终止。新接收进程先拒绝缺客户端证书、错误 CA 和同一 CA 签发但不匹配发送方名称的连接，再从原 SQLite 断点对照重发与续传。通过独立只读连接核对最终数据，远端保留 spool 与公有证书并删除本次临时私钥。该用例覆盖跨主机 TLS 与 SQLite 落盘。直接网络上的生产身份和 gRPC 接线、权威 FDB 检查点、数据面真实磁带封存仍在各自门禁验收。
+
+## 两主机续传与隔离 FDB 断点
+
+沿用上一节的 SSH、OpenSSL 和远端夹具准备步骤。发端另需本地的 FoundationDB 7.4 隔离测试发行目录，包含 `fdbserver.x86_64`、`fdbcli.x86_64`、客户端库和 Python 绑定。使用新建的远端私有目录执行。
+
+~~~sh
+LD_LIBRARY_PATH="$release" PYTHONPATH="$release/python" \
+  python3.11 -m tests.poc_dataplane.mtls_fdb_ssh run "$target" "$remote" "$release"
+~~~
+
+发端在旧进程终止后和新进程读回后分别经 SSH 导出只读 SQLite 一致性快照。探针重新校验帧及其顺序，再请求本地隔离 FDB 事务推进权威断点。部分帧无持久证据时不能推进。第二帧分别注入提交前退出和提交后无应答，核对真实事务收据，原样重试不重复推进。更换所有者后拒绝旧代次请求。生产路径仍需完成接收端证据交付、gRPC 与 FDB 接线、故障域和真带验证。
