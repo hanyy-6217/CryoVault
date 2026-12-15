@@ -1,0 +1,25 @@
+AT-048 isolated FDB SSD workload terminal evidence. Source layouts: node99 6bd9bde, node94 bde7176.
+2ba03d666eb1106109b534f2d0c357c667bdee1dbce5398d9d1528fb784551fd  docs/development/evidence/node99-capacity-ten-million-full-6bd9bde-20261215.jsonl
+8ece1abe33d49da300bef08844ef47133571d7b12cc8b605383cf3147509a034  docs/development/evidence/node94-capacity-million-multi-full-bde7176-20261215.jsonl
+node99
+MainPID=0
+Result=success
+ExecMainStatus=0
+Id=cryovault-fdb-ten-million.service
+ActiveState=inactive
+StateChangeTimestamp=
+readback 1x1: 129378000 rows and 14085940691 encoded bytes verified so far
+full_readback 1x1 objects=10000000 keys=130000000 encoded=14199144691 seconds=3021.811 sha256=74697890366166f93697cafea2aca97f1a9165f735df0074f94c3cce0cd86776
+cryovault-fdb-ten-million.service: Deactivated successfully.
+cryovault-fdb-ten-million.service: Consumed 2h 14min 56.153s CPU time, 3.3G memory peak.
+node94
+MainPID=0
+Result=success
+ExecMainStatus=0
+Id=cryovault-fdb-million-multi-receipts.service
+ActiveState=inactive
+StateChangeTimestamp=
+readback 3x4: 54141000 rows and 5817470718 encoded bytes verified so far
+full_readback 3x4 objects=1000000 keys=55000000 encoded=5974381385 seconds=1771.441 sha256=9d1bfdbbb2cab085d1816fa66e6b56a58a8cae9c02a8fa2f16e8cc9eee1c1443
+cryovault-fdb-million-multi-receipts.service: Deactivated successfully.
+cryovault-fdb-million-multi-receipts.service: Consumed 1h 34min 17.183s CPU time, 3.9G memory peak.
