@@ -193,6 +193,14 @@ jobs:
           assert reserve["run_window"]["lowest_observed_free_bytes"] < reserve["run_window"]["min_free_bytes"]
           PYRESERVE
           python -u -m tests.poc_endurance.crash_probe "$dir"
+          duration_report="$RUNNER_TEMP/cryovault-endurance-duration"
+          python -u -m tests.poc_endurance.runner "$dir" "$duration_report" --workers 2 --run-seconds 3
+          python -m tests.poc_endurance.summarize "$duration_report" --require-duration 3 > "$RUNNER_TEMP/endurance-duration.json"
+          if python -m tests.poc_endurance.summarize "$report" --require-duration 1 > "$RUNNER_TEMP/endurance-duration-invalid.json" 2> "$report/duration-rejection.log"; then
+            exit 1
+          fi
+          grep -F 'no single verified session' "$report/duration-rejection.log"
+          test ! -s "$RUNNER_TEMP/endurance-duration-invalid.json"
           python - "$report" <<'PYTEST'
           import json
           from pathlib import Path

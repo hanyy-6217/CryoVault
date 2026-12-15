@@ -110,6 +110,13 @@ def exercise(release, work, phase):
                 logs.seek(0)
                 raise AssertionError(f"{phase} checkpoint was not reached: {logs.read()}")
             expect_locked(report)
+            live = summarize.summarize(report, live_prefix=True)
+            expected = 1 if phase == "before" else 2
+            current, = live["sessions"]
+            assert live["scope"] == "published live prefix" and live["verified_cycles"] == expected
+            assert current["status"] == "running" and current["ended_utc"] is None
+            assert current["verified_objects"] == expected * 2
+            assert "retained" not in live and current["verified_cycle_artifacts"]["bytes"] > 0
             assert child.poll() is None
             daemon_pid = int(identity[1])
             assert os.getpgid(daemon_pid) == child.pid
@@ -145,6 +152,12 @@ def exercise(release, work, phase):
     pending, = (report / "sessions").glob("session-*.json")
     initial = runner.read_json(pending)
     assert initial["status"] == "running"
+    try:
+        summarize.summarize(report, live_prefix=True)
+    except ValueError as error:
+        assert "active report owner" in str(error)
+    else:
+        raise AssertionError("published live statistics after owner loss")
     abandoned, = (report / "attempts").glob("cycle-00000001-*")
     retained = runner.artifact_usage(abandoned)
     assert retained["bytes"] > 0
