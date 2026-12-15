@@ -147,7 +147,7 @@ def verify(corpus, command, *, checkpoint_path=None, run_id=None):
     return {**result, "acceptance_run_id": run_id}
 
 
-def verify_readbacks(corpus, open_readback, *, checkpoint=None):
+def verify_readbacks(corpus, open_readback, *, checkpoint=None, record=None):
     aggregate = hashlib.sha256(b"cryovault-at007-v1-readback:" + bytes.fromhex(corpus.identity))
     verified_bytes = 0
     verified_objects = 0
@@ -176,6 +176,8 @@ def verify_readbacks(corpus, open_readback, *, checkpoint=None):
             with checkpoint:
                 checkpoint.execute("INSERT INTO readback VALUES (?, ?, ?, ?)",
                                    (ordinal, received, digest, aggregate.digest()))
+        if record is not None:
+            record(ordinal, key, received, digest.hex())
         verified_bytes += received
         verified_objects += 1
         if verified_objects % 1024 == 0:

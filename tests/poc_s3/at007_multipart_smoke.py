@@ -3,6 +3,7 @@
 import argparse
 from contextlib import closing, contextmanager, nullcontext
 from itertools import islice
+import hashlib
 import json
 import os
 import re
@@ -108,6 +109,71 @@ def retire_fixture_sources(flow, key, obj, location, upload_id, selected):
     return len(sources) - 1
 
 
+def persist_receipt(file, receipt):
+    line = json.dumps(receipt, sort_keys=True) + "\n"
+    file.write(line)
+    file.flush()
+    os.fsync(file.fileno())
+    return sha256(line.encode())
+
+
+def receipt_file_digest(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def verify_receipts(work, corpus, result):
+    archive_path = work / "archived.jsonl"
+    recall_path = work / "recalled.jsonl"
+    aggregate = hashlib.sha256(b"cryovault-at007-v1-readback:" + bytes.fromhex(corpus.identity))
+    size = count = 0
+    with archive_path.open("rb") as archives, recall_path.open("rb") as recalls:
+        for ordinal, (raw_archive, raw_recall) in enumerate(zip(archives, recalls, strict=True)):
+            if ordinal >= corpus.count:
+                raise ValueError("unexpected extra archive or recall evidence")
+            archive = json.loads(raw_archive)
+            recall = json.loads(raw_recall)
+            obj, placement = archive["object"], archive["placement"]
+            key = corpus.key(ordinal)
+            if (archive["ordinal"] != ordinal or archive["key"] != key or archive["corpus_id"] != corpus.identity
+                    or placement["state"] != "COMMITTED" or f'"{obj["etag"]}"' != archive["etag"]
+                    or obj["size"] != corpus.length(ordinal)):
+                raise ValueError(f"invalid archive evidence at ordinal {ordinal}")
+            expected = recall_evidence(corpus, ordinal, key, obj, placement, archive["volume"],
+                                       sha256(raw_archive), obj["size"], obj["sha256"])
+            if recall != expected:
+                raise ValueError(f"recall evidence does not match archive at ordinal {ordinal}")
+            size += recall["size"]
+            count += 1
+            aggregate.update(recall["size"].to_bytes(8, "big") + bytes.fromhex(recall["sha256"]))
+    if ((count, size, aggregate.hexdigest()) !=
+            (result["verified_objects"], result["verified_bytes"], result["ordered_readback_sha256"])
+            or (count, size) != (corpus.count, corpus.total_bytes)):
+        raise ValueError("persisted receipts do not cover the verified corpus")
+    return {"archive_receipts_sha256": receipt_file_digest(archive_path),
+            "recall_receipts_sha256": receipt_file_digest(recall_path)}
+
+
+def recall_evidence(corpus, ordinal, key, obj, location, volume, archive_digest, length, digest):
+    return {"ordinal": ordinal, "key": key, "corpus_id": corpus.identity, "object_id": obj["id"],
+            "attempt": location["attempt"], "volume": volume, "etag": f'"{obj["etag"]}"', "size": length,
+            "sha256": digest, "archive_receipt_sha256": archive_digest, "cold_get_denied": True}
+
+
+def media_phase(path, phase, corpus, tape, *, mount=None):
+    row = {"phase": phase, "corpus_id": corpus.identity, "media": "ltfs" if tape else "simulated"}
+    if tape:
+        row.update({"volume": tape.barcode, "drive_wwid": tape.drive_wwid,
+                    "changer_wwid": tape.changer_wwid, "slot": tape.slot})
+        if mount is None:
+            row["home_inventory"] = tape.verify_at_home()
+        else:
+            row["mount"] = str(mount)
+    with path.open("a", encoding="utf-8", newline="\n") as journal:
+        persist_receipt(journal, row)
+    sync_directory(path.parent)
+
+
 def archive_corpus(flow, client, media, corpus, sync, receipts):
     archived = {}
     parts_retired = 0
@@ -122,21 +188,20 @@ def archive_corpus(flow, client, media, corpus, sync, receipts):
         flow.archive(key, media, sync)
         object_after_archive, location, _ = flow.state(key)
         assert object_after_archive == obj and location["state"] == "COMMITTED"
-        archived[key] = (obj, location, etag)
-        receipts.write(json.dumps({"ordinal": ordinal, "key": key, "object": obj, "placement": location,
-                                   "volume": flow.volume, "etag": etag, "upload_id": upload_id,
-                                   "part_count": len(selected)}, sort_keys=True) + "\n")
-        receipts.flush()
-        os.fsync(receipts.fileno())
+        archive_digest = persist_receipt(receipts, {
+            "ordinal": ordinal, "key": key, "corpus_id": corpus.identity, "object": obj, "placement": location,
+            "volume": flow.volume, "etag": etag, "upload_id": upload_id, "part_count": len(selected),
+        })
+        archived[key] = (obj, location, etag, archive_digest)
         parts_retired += retire_fixture_sources(flow, key, obj, location, upload_id, selected)
         print(f"Archived object {ordinal + 1}/{corpus.count}: {obj['size']} bytes", file=sys.stderr)
     assert not list((flow.work / "staging").iterdir())
     assert not list(flow.parts.iterdir())
-    assert len(flow.archive_events()) == len({obj["id"] for obj, _, _ in archived.values()}) == corpus.count
+    assert len(flow.archive_events()) == len({obj["id"] for obj, _, _, _ in archived.values()}) == corpus.count
     return archived, parts_retired
 
 
-def recall_corpus(flow, client, corpus, archived, io_timeout):
+def recall_corpus(flow, client, corpus, archived, io_timeout, receipts):
     now = flow.clock()
     flow.clock = lambda: now
 
@@ -144,7 +209,7 @@ def recall_corpus(flow, client, corpus, archived, io_timeout):
     def readback(key):
         nonlocal now
         request = {"Bucket": BUCKET, "Key": key}
-        obj, location, etag = archived[key]
+        obj, location, etag, _ = archived[key]
         require_scratch(flow.work, scratch_budget(obj["size"]))
         assert flow.state(key) == (obj, location, {"state": "NONE"})
         head = client.head_object(**request)
@@ -165,7 +230,14 @@ def recall_corpus(flow, client, corpus, archived, io_timeout):
         (flow.work / "restore" / restore["id"]).unlink()
         print(f"Verified recalled object: {obj['size']} bytes", file=sys.stderr)
 
-    result = at007_corpus.verify_readbacks(corpus, readback)
+    def record(ordinal, key, length, digest):
+        obj, location, _, archive_digest = archived[key]
+        if digest != obj["sha256"] or length != obj["size"]:
+            raise ValueError(f"{key}: verified corpus does not match archived identity")
+        persist_receipt(receipts, recall_evidence(corpus, ordinal, key, obj, location, flow.volume,
+                                                 archive_digest, length, digest))
+
+    result = at007_corpus.verify_readbacks(corpus, readback, record=record)
     assert len(flow.archive_events()) == corpus.count
     return result
 
@@ -187,13 +259,20 @@ def exercise(db, work, corpus, tape, io_timeout):
                     flow, client, target, corpus, tape.sync if tape else lambda: sync_media(media), receipts,
                 )
 
+    phases = work / "media-phases.jsonl"
+    media_phase(phases, "archive_released", corpus, tape)
     flow = Multipart(db, work, volume=volume, **limits)
     with tape.mounted(read_only=True) if tape else nullcontext(media) as target:
+        media_phase(phases, "recall_open", corpus, tape, mount=target)
         flow.restore_volume = target
         flow.restore_gate.set()
         with gateway(flow, auth, MultipartHandler) as endpoint, closing(acceptance.sdk(endpoint, auth, read_timeout=io_timeout)) as client:
-            result = recall_corpus(flow, client, corpus, archived, io_timeout)
-    return {**result, "archive_events": len(archived), "fixture_parts_retired": parts_retired,
+            with (work / "recalled.jsonl").open("x") as receipts:
+                sync_directory(work)
+                result = recall_corpus(flow, client, corpus, archived, io_timeout, receipts)
+    media_phase(phases, "recall_released", corpus, tape)
+    evidence = verify_receipts(work, corpus, result)
+    return {**result, **evidence, "media_phases_sha256": receipt_file_digest(phases), "archive_events": len(archived), "fixture_parts_retired": parts_retired,
             "media": "ltfs" if tape else "simulated", "volume": volume}
 
 

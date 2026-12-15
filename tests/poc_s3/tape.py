@@ -20,6 +20,7 @@ class Tape:
         self.barcode = args.barcode
         self.slot = args.slot
         self.changer = args.changer
+        self.changer_wwid = args.changer_wwid
         self.drive = args.drive
         self.drive_wwid = args.drive_wwid
         self.wpaths = args.handles.split(",")
@@ -103,12 +104,16 @@ class Tape:
             raise RuntimeError("expected test cartridge was not returned to its home slot")
         print(f"Drive empty, {self.barcode} returned to slot {self.slot}; reservation cleared", flush=True)
 
-    @contextmanager
-    def mounted(self, read_only):
+    def verify_at_home(self):
         self.verify_clear()
         inventory = self.inventory()
         if not self.at_home(inventory) or "Data Transfer Element 0:Empty" not in inventory or self.has_holders():
             raise RuntimeError("drive is occupied or expected cartridge is not at its home slot")
+        return inventory
+
+    @contextmanager
+    def mounted(self, read_only):
+        self.verify_at_home()
         self.verify_drive_health()
         with socket.socket() as port:
             port.bind(("127.0.0.1", 17600))

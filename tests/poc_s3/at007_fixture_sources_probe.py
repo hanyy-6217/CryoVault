@@ -1,6 +1,7 @@
 """Keep failed or unrelated upload files outside AT-007 fixture cleanup."""
 
 import argparse
+import json
 from contextlib import closing
 from pathlib import Path
 import tempfile
@@ -10,7 +11,7 @@ import fdb
 from tests.poc4.fdb_probe import local_cluster
 from tests.poc_s3.acceptance import sdk
 from tests.poc_s3.at007_corpus import Corpus, DEFAULT_SEED
-from tests.poc_s3.at007_multipart_smoke import archive_corpus, retire_fixture_sources, sync_media
+from tests.poc_s3.at007_multipart_smoke import archive_corpus, exercise as full_cycle, retire_fixture_sources, sync_media, verify_receipts
 from tests.poc_s3.multipart import MIN_PART, Multipart, MultipartHandler
 from tests.poc_s3.s3_flow import gateway
 
@@ -102,6 +103,36 @@ def exercise_receipt_failure(db, root):
     print("AT-007 fixture: committed archive with failed receipt flush preserved exact staging bytes", flush=True)
 
 
+def exercise_recall_receipts(db, root):
+    root.mkdir()
+    corpus = Corpus(8192, 4096, DEFAULT_SEED, (4096,))
+    result = full_cycle(db, root, corpus, None, 15)
+    assert result["verified_objects"] == 2
+    assert verify_receipts(root, corpus, result)["recall_receipts_sha256"] == result["recall_receipts_sha256"]
+    phases = [json.loads(row) for row in (root / "media-phases.jsonl").read_text().splitlines()]
+    assert [row["phase"] for row in phases] == ["archive_released", "recall_open", "recall_released"]
+    assert all(row["media"] == "simulated" for row in phases)
+    path = root / "recalled.jsonl"
+    original = path.read_text().splitlines(keepends=True)
+    first = json.loads(original[0])
+    for rows in (
+        [json.dumps(first | {"attempt": "different-attempt"}) + "\n", original[1]],
+        [json.dumps(first | {"archive_receipt_sha256": "0" * 64}) + "\n", original[1]],
+        original[1:],
+        original[::-1],
+    ):
+        path.write_text("".join(rows))
+        try:
+            verify_receipts(root, corpus, result)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("altered recall receipts passed verification")
+    path.write_text("".join(original))
+    print("AT-007 receipt review: altered attempt, wrong archive digest, missing and reordered rows rejected",
+          flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
@@ -112,6 +143,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="cv-at007-source-test-") as work, local_cluster(args.release.resolve()) as db:
         exercise(db, Path(work))
         exercise_receipt_failure(db, Path(work) / 'receipt-failure')
+    with tempfile.TemporaryDirectory(prefix="cv-at007-receipt-test-") as work, local_cluster(args.release.resolve()) as db:
+        exercise_recall_receipts(db, Path(work) / "recall-evidence")
 
 
 if __name__ == "__main__":
