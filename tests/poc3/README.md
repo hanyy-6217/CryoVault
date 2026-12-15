@@ -141,6 +141,8 @@ Storage 与 TLog 各自需要连续三个样本的相关计数落在容差内。
 
 对较大样本可启用 `--full-readback`。重写后静止测试写入，按有序分页复核整个测试子空间的键和值，核对条数、编码字节数及按长度前缀封装的 SHA‑256。任何缺失、额外记录或内容变化均使试验失败。每页独立使用短读事务，完整读回还受 `--verify-seconds` 约束。
 
+`--retention-cycle` 在隔离样本中删除前一半对象的 `q_arc`、`q_rep`、幂等和事件键，随后按原键和长度补写不同内容。两个阶段均全量核对键值和摘要，并按 Storage 持久版本及 TLog 观察窗口记录分配和采样峰值。其余键保持原值，可用来比较逻辑减少与实际磁盘空间变化。裁剪范围由夹具固定，生产裁剪仍须通过各消费者、异地确认及检查点门禁。
+
 ```sh
 LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.capacity_calibration /path/to/fdb \
   --objects 10000 40000 100000 --profile 3x4 --sample-seconds 2 --settle-seconds 120 \

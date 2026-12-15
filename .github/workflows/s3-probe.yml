@@ -89,7 +89,7 @@ jobs:
           python -u -m tests.poc3.capacity_probe "$dir" --objects 1000
           python -m unittest -v tests.poc3.test_zone_trace
           python -u -m tests.poc3.capacity_calibration "$dir" --objects 48 128 --profile 3x4 \
-            --sample-seconds 0.5 --settle-seconds 45 --full-readback
+            --sample-seconds 0.5 --settle-seconds 60 --full-readback --retention-cycle
       - name: Verify cartridge catalog on scheduler restart
         if: matrix.suite == 'infrastructure'
         run: |
