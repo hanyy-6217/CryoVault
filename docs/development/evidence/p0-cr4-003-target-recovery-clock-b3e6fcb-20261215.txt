@@ -1,0 +1,41 @@
+CR4-003 / AT-045 / AT-051 target receive-to-scoped-read measurement.
+UTC date: 2026-12-15. Tested implementation: b3e6fcba2db2361ba34bc1fb4dd61e853a7e1a7f.
+Source node99 private run: /var/tmp/cryovault-dr-target-clock.r4IVhlzz.
+Independent native FoundationDB 7.4.8 on node99 and node94, transferred over the authorized SSH channel.
+Scope: isolated FDB process stopped; directory media; limited read verification; no production site failover or write enable.
+Separate receive and restore processes; injected two-second wait before the receipt retry.
+Verified same-boot metric, unchanged receipt inode and digest, no restore before receipt, and a real legacy-receipt restore with a null receive interval. Boot change and invalid clock order were unit-tested.
+--- source ---
+Database created
+{"checkpoint": 20580938, "package_sha256": "9fc7cb2180116ff3415100079c3bfcc6274b966c86741d4c3963b4247138c169", "source": "node99", "source_offline_verified": true}
+--- target ---
+target=node94 dir=/var/tmp/cryovault-dr-target-clock.MjDUPk9x
+{"receive_verify_sync_ms": 7.505943, "received_sha256": "337cda5e4e0b122ae3e3c407381e6b55063681be8498d3af9e92958d51550958", "target": "node94"}
+{"receive_verify_sync_ms": 4.329988, "received_sha256": "337cda5e4e0b122ae3e3c407381e6b55063681be8498d3af9e92958d51550958", "target": "node94"}
+    raise ValueError("missing durable receipt for the received recovery package")
+ValueError: missing durable receipt for the received recovery package
+{"receive_verify_sync_ms": 44.151521, "received_sha256": "9fc7cb2180116ff3415100079c3bfcc6274b966c86741d4c3963b4247138c169", "target": "node94"}
+{"receive_verify_sync_ms": 12.678652, "received_sha256": "9fc7cb2180116ff3415100079c3bfcc6274b966c86741d4c3963b4247138c169", "target": "node94"}
+retry preserved inode 150525439 and 0aa7462c3189052404c235474906181d7c60bc81c344919239ce9280915d23f1  package.received
+Database created
+CR4-003 physical recovery: reordered/missing predecessor suppressed logical reads; missing migration page held both cursors at 13, retirement stayed applied
+AT-045 known prefix: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads
+CR4-003 physical recovery: replayed 4 exact-once receipts through 18; old version retired, survivor relocated, no auto-unlock
+CR4-003 byte evidence: logical_watermark=18 byte_watermark=16; survivor verified 5400 B SHA-256 37866605e694098f269793553c79a9ae9d8bd7f0723e48ee0b1251a278064155; missing/corrupt media suppressed; staging-only source bytes unavailable offsite
+AT-045 source-loss scope: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads
+AT-045 native restore: scope unknown after source loss, offsite confirmed/applied=18, acknowledged delete=21 (source FDB commit version 35728852) absent; valid old bytes denied globally, then only reconciled unaffected bytes exposed; unpinned, changed, duplicate or stale scope denied; absent watermarks or missing loss markers denied; valid reappearing offline bytes denied and write unlock remained blocked
+AT-051 shared monotonic clock (ns relative to first source commit attempt): source commit brackets={11: (0, 4061288), 13: (4127449, 7591764), 16: (8614505, 12488325), 18: (13343826, 16039279), 21: (19317529, 21549426)}; source loss bracket=(58536308, 90388379); latest source acknowledgement seq=21, FDB version=35728852, age at loss in ms=[36.987, 71.071]
+AT-051 missing migration page: logical seq=13 RPO_ms=[50.945, 86.261]; readable-byte seq=13 RPO_ms=[50.945, 86.261]; logical-to-byte gap_ms=[0.000, 0.000]
+AT-051 complete prefix and local-only Staging: logical seq=18 RPO_ms=[42.497, 77.045]; readable-byte seq=16 RPO_ms=[46.048, 81.774]; logical-to-byte gap_ms=[0.856, 7.425]
+{"byte_watermark": 16, "checkpoint": 20580938, "checkpoint_sha256": "e1cf53c1258308f7a262fda7495264dcbaa385dd1197df57c649db7d04678d2f", "logical_watermark": 18, "package_sha256": "9fc7cb2180116ff3415100079c3bfcc6274b966c86741d4c3963b4247138c169", "pre_replay_restore_ms": 905.804911, "restored_keys": 15, "source": "node99", "target": "node94", "target_receive_clock_status": "measured", "target_receive_start_to_scoped_read_ms": 6752.516239, "target_reconciliation_ms": 259.287044, "target_scoped_read_recovery_ms": 4355.790604, "write_scope_alone_denied": true, "write_unlock": false}
+Database created
+CR4-003 physical recovery: reordered/missing predecessor suppressed logical reads; missing migration page held both cursors at 13, retirement stayed applied
+AT-045 known prefix: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads
+CR4-003 physical recovery: replayed 4 exact-once receipts through 18; old version retired, survivor relocated, no auto-unlock
+CR4-003 byte evidence: logical_watermark=18 byte_watermark=16; survivor verified 5400 B SHA-256 37866605e694098f269793553c79a9ae9d8bd7f0723e48ee0b1251a278064155; missing/corrupt media suppressed; staging-only source bytes unavailable offsite
+AT-045 source-loss scope: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads
+AT-045 native restore: scope unknown after source loss, offsite confirmed/applied=18, acknowledged delete=21 (source FDB commit version 35728852) absent; valid old bytes denied globally, then only reconciled unaffected bytes exposed; unpinned, changed, duplicate or stale scope denied; absent watermarks or missing loss markers denied; valid reappearing offline bytes denied and write unlock remained blocked
+AT-051 shared monotonic clock (ns relative to first source commit attempt): source commit brackets={11: (0, 4061288), 13: (4127449, 7591764), 16: (8614505, 12488325), 18: (13343826, 16039279), 21: (19317529, 21549426)}; source loss bracket=(58536308, 90388379); latest source acknowledgement seq=21, FDB version=35728852, age at loss in ms=[36.987, 71.071]
+AT-051 missing migration page: logical seq=13 RPO_ms=[50.945, 86.261]; readable-byte seq=13 RPO_ms=[50.945, 86.261]; logical-to-byte gap_ms=[0.000, 0.000]
+AT-051 complete prefix and local-only Staging: logical seq=18 RPO_ms=[42.497, 77.045]; readable-byte seq=16 RPO_ms=[46.048, 81.774]; logical-to-byte gap_ms=[0.856, 7.425]
+{"byte_watermark": 16, "checkpoint": 20580938, "checkpoint_sha256": "e1cf53c1258308f7a262fda7495264dcbaa385dd1197df57c649db7d04678d2f", "logical_watermark": 18, "package_sha256": "9fc7cb2180116ff3415100079c3bfcc6274b966c86741d4c3963b4247138c169", "pre_replay_restore_ms": 776.816814, "restored_keys": 15, "source": "node99", "target": "node94", "target_receive_clock_status": "legacy_receipt", "target_receive_start_to_scoped_read_ms": null, "target_reconciliation_ms": 296.488856, "target_scoped_read_recovery_ms": 4262.545377, "write_scope_alone_denied": true, "write_unlock": false}

@@ -17,7 +17,7 @@
 | P4-11 在途读与格式化 | 原生读准入 `1021`、旧槽接管与过期租约、错卷和未隔离情形有断言。[旧卷派工复验](../poc-4-validation-plan.md#at034-旧卷读派工重放) · [Worker 在途崩溃](evidence/node94-worker-crash-42245b2-20261213.json) | 真机记录实际队列和 SCSI 命令因果关系，确认未决旧命令已完成或可靠隔离。 |
 | P4-12 介质凭据与封存 | 清单字段、跨 Attempt 凭据、部分同步、缺卷和设备换代均有拒绝路径。[封存故障证据](evidence/node94-p4-seal-recovery-20261213.json) | 核对真实同步终态、卷头和 LTFS 重挂结果。 |
 | P4-13 事件顺序及游标 | 同提交内两事件、缺页、重复、并发及成员进度 `1021`，真实 `1007` 后沿冻结上界续读。[双页复验与窗口复验](../poc-4-validation-plan.md#p4-13-双页成员处理复验) | 接入实际队列检查业务任务唯一性与连续消费水位。 |
-| P4-14 确认、重放及裁剪 | 检查点边界、缺页、双侧结果未知、目标代次变更和保留水位已取证，原生备份另有从 node99 到 node94 的恢复记录。[双侧未知](evidence/node94-p4-dr-target-unknown-20261213.json) · [跨主机恢复](evidence/node99-node94-dr-backup-transfer-20261215.txt) | 与 CR4-003 联验站点故障、授权目标身份、介质字节及恢复策略冻结。 |
+| P4-14 确认、重放及裁剪 | 检查点边界、缺页、双侧结果未知、目标代次变更和保留水位已取证，原生备份另有从 node99 到 node94 的恢复记录。[双侧未知](evidence/node94-p4-dr-target-unknown-20261213.json) · [跨主机恢复](evidence/node99-node94-dr-backup-transfer-20261215.txt) · [接收至只读实测](evidence/p0-cr4-003-target-recovery-clock-b3e6fcb-20261215.txt) | 与 CR4-003 联验站点故障、授权目标身份、介质字节及恢复策略冻结。 |
 
 本轮从 `a40e678` 执行十个公开探针入口，十项均以零退出。P4-10 的新增并发分支另在 node99 和 node94 验证，四类迟到依赖及并发退役均触发原生 `1020`。[十项原始输出及哈希](evidence/node99-poc4-review-a40e678-20261215.txt) · [双机生命周期复验](evidence/p4-committed-retirement-63cb834-20261215.txt)
 
