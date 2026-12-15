@@ -3,9 +3,12 @@
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
+import fcntl
 import hashlib
 import json
+from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 
@@ -92,7 +95,39 @@ def read_digest(reader, key, length):
     return received, digest.digest()
 
 
-def verify(corpus, command):
+@contextmanager
+def open_checkpoint(path, corpus, command, run_id):
+    command_hash = hashlib.sha256(json.dumps(command).encode("utf-8")).digest()
+    identity = (run_id, corpus.identity, command_hash)
+    # Lock the checkpoint for the complete readback session, even between
+    # SQLite commits, so another runner cannot issue overlapping recalls.
+    with path.open("ab") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError("checkpoint is in use by another verifier") from error
+        database = sqlite3.connect(path)
+        try:
+            database.execute("PRAGMA synchronous = FULL")
+            with database:
+                database.execute("BEGIN IMMEDIATE")
+                tables = database.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+                if not tables:
+                    database.execute("CREATE TABLE run (id TEXT, corpus TEXT, reader BLOB)")
+                    database.execute("INSERT INTO run VALUES (?, ?, ?)", identity)
+                    database.execute("""CREATE TABLE readback (
+                        ordinal INTEGER PRIMARY KEY, length INTEGER NOT NULL,
+                        sha256 BLOB NOT NULL, prefix_sha256 BLOB NOT NULL
+                    )""")
+                elif sorted(tables) != [("readback",), ("run",)] or database.execute(
+                        "SELECT id, corpus, reader FROM run").fetchall() != [identity]:
+                    raise ValueError("checkpoint does not match the acceptance run, corpus and readback command")
+            yield database
+        finally:
+            database.close()
+
+
+def verify(corpus, command, *, checkpoint_path=None, run_id=None):
     @contextmanager
     def open_readback(key):
         with subprocess.Popen([*command, key], stdout=subprocess.PIPE) as fetch:
@@ -105,33 +140,56 @@ def verify(corpus, command):
                 if fetch.poll() is None:
                     fetch.kill()
 
-    return verify_readbacks(corpus, open_readback)
+    if checkpoint_path is None:
+        return verify_readbacks(corpus, open_readback)
+    with open_checkpoint(checkpoint_path, corpus, command, run_id) as checkpoint:
+        result = verify_readbacks(corpus, open_readback, checkpoint=checkpoint)
+    return {**result, "acceptance_run_id": run_id}
 
 
-def verify_readbacks(corpus, open_readback):
+def verify_readbacks(corpus, open_readback, *, checkpoint=None):
     aggregate = hashlib.sha256(b"cryovault-at007-v1-readback:" + bytes.fromhex(corpus.identity))
     verified_bytes = 0
     verified_objects = 0
-    for ordinal in range(corpus.count):
+    if checkpoint is not None:
+        for ordinal, length, digest, prefix in checkpoint.execute(
+                "SELECT ordinal, length, sha256, prefix_sha256 FROM readback ORDER BY ordinal"):
+            if (ordinal != verified_objects or ordinal >= corpus.count or length != corpus.length(ordinal)
+                    or not isinstance(digest, bytes) or len(digest) != aggregate.digest_size):
+                raise ValueError("checkpoint contains an invalid or non-contiguous readback")
+            aggregate.update(length.to_bytes(8, "big") + digest)
+            if aggregate.digest() != prefix:
+                raise ValueError("checkpoint readback digest does not match its prefix")
+            verified_bytes += length
+            verified_objects += 1
+    resumed_objects = verified_objects
+    for ordinal in range(resumed_objects, corpus.count):
         key, length = corpus.key(ordinal), corpus.length(ordinal)
         with open_readback(key) as reader:
             received, digest = read_digest(reader, key, length)
             if digest != corpus.expected_digest(ordinal):
                 raise ValueError(f"{key}: readback SHA-256 mismatch")
         aggregate.update(received.to_bytes(8, "big") + digest)
+        if checkpoint is not None:
+            with checkpoint:
+                checkpoint.execute("INSERT INTO readback VALUES (?, ?, ?, ?)",
+                                   (ordinal, received, digest, aggregate.digest()))
         verified_bytes += received
         verified_objects += 1
         if verified_objects % 1024 == 0:
             print(f"verified {verified_objects}/{corpus.count} objects, {verified_bytes} bytes", file=sys.stderr)
     if verified_bytes != corpus.total_bytes or verified_objects != corpus.count:
         raise ValueError("readback did not cover the entire corpus")
-    return {
+    summary = {
         "status": "synthetic_corpus_bytes_verified",
         "corpus_id": corpus.identity,
         "verified_objects": verified_objects,
         "verified_bytes": verified_bytes,
         "ordered_readback_sha256": aggregate.hexdigest(),
     }
+    if checkpoint is not None:
+        summary["previously_verified_objects"] = resumed_objects
+    return summary
 
 
 def main(argv=None):
@@ -148,6 +206,8 @@ def main(argv=None):
     emit = commands.add_parser("emit", parents=[options], help="write one object's raw payload to stdout")
     emit.add_argument("ordinal", type=int)
     verify_command = commands.add_parser("verify", parents=[options], help="validate full readback from a command")
+    verify_command.add_argument("--checkpoint", type=Path, help="persist completed readbacks in a private run database")
+    verify_command.add_argument("--run-id", help="identifier of the acceptance run using the checkpoint")
     verify_command.add_argument("readback", nargs=argparse.REMAINDER, help="command that accepts an appended object ID")
     args = parser.parse_args(argv)
     if not 1 <= args.total_bytes <= TOTAL_BYTES:
@@ -184,8 +244,11 @@ def main(argv=None):
                 command = command[1:]
             if not command:
                 parser.error("verify requires a readback command after --")
-            print(json.dumps(verify(corpus, command)))
-    except (OSError, ValueError) as error:
+            if (args.checkpoint is None and args.run_id is not None) or (
+                    args.checkpoint is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", args.run_id or "")):
+                parser.error("--checkpoint and a valid --run-id must be supplied together")
+            print(json.dumps(verify(corpus, command, checkpoint_path=args.checkpoint, run_id=args.run_id)))
+    except (OSError, ValueError, sqlite3.Error) as error:
         print(f"AT-007 corpus: {error}", file=sys.stderr)
         return 1
     return 0

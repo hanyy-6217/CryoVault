@@ -1,6 +1,8 @@
+import fcntl
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -28,6 +30,17 @@ if path.name == '000000000002.bin':
         body = bytes([body[0] ^ 1]) + body[1:]
 sys.stdout.buffer.write(body)
 if mode == 'failure' and path.name == '000000000002.bin':
+    sys.exit(7)
+"""
+RESTARTABLE_READER = """
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+path = root / sys.argv[2]
+with (root / 'calls').open('a') as calls:
+    calls.write(path.name + '\\n')
+sys.stdout.buffer.write(path.read_bytes())
+if path.name == '000000000001.bin' and (root / 'fail').exists():
     sys.exit(7)
 """
 
@@ -133,6 +146,55 @@ class CorpusTest(unittest.TestCase):
     def run_verifier(self, directory, mode):
         return subprocess.run([*MODULE, "verify", *OPTIONS, "--", sys.executable, "-c", READER,
                                directory, mode], capture_output=True, timeout=10)
+
+    def test_checkpoint_resumes_only_successful_reader_exits(self):
+        corpus = Corpus(201, 80, DEFAULT_SEED)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for ordinal in range(corpus.count):
+                path = root / corpus.key(ordinal)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"".join(corpus.payload(ordinal)))
+            checkpoint = root / "readback.db"
+            reader = [sys.executable, "-c", RESTARTABLE_READER, directory]
+            command = [*MODULE, "verify", *OPTIONS, "--checkpoint", str(checkpoint), "--run-id", "test-01",
+                       "--", *reader]
+            (root / "fail").touch()
+            failed = subprocess.run(command, capture_output=True, timeout=10)
+            self.assertEqual(failed.returncode, 1, failed.stderr)
+            self.assertFalse(failed.stdout)
+            with sqlite3.connect(checkpoint) as database:
+                self.assertEqual(database.execute("SELECT ordinal FROM readback").fetchall(), [(0,)])
+            (root / "fail").unlink()
+            (root / "calls").unlink()
+            completed = subprocess.run(command, capture_output=True, check=True, timeout=10)
+            summary = json.loads(completed.stdout)
+            self.assertEqual(summary.pop("acceptance_run_id"), "test-01")
+            self.assertEqual(summary.pop("previously_verified_objects"), 1)
+            self.assertEqual((root / "calls").read_text().splitlines(),
+                             ["000000000001.bin", "000000000002.bin"])
+            self.assertEqual(summary, verify(corpus, reader))
+
+            with checkpoint.open("rb") as owner:
+                fcntl.flock(owner, fcntl.LOCK_EX)
+                denied = subprocess.run(command, capture_output=True, timeout=10)
+                self.assertEqual(denied.returncode, 1, denied.stderr)
+                self.assertIn(b"checkpoint is in use", denied.stderr)
+                self.assertFalse(denied.stdout)
+
+            for field, replacement in [("test-01", "test-02"), ("201", "202"), (directory, directory + "/.")]:
+                other = [replacement if value == field else value for value in command]
+                denied = subprocess.run(other, capture_output=True, timeout=10)
+                self.assertEqual(denied.returncode, 1, denied.stderr)
+                self.assertIn(b"checkpoint does not match", denied.stderr)
+                self.assertFalse(denied.stdout)
+
+            with sqlite3.connect(checkpoint) as database:
+                database.execute("UPDATE readback SET sha256 = ? WHERE ordinal = 0", (bytes(32),))
+            denied = subprocess.run(command, capture_output=True, timeout=10)
+            self.assertEqual(denied.returncode, 1, denied.stderr)
+            self.assertIn(b"does not match its prefix", denied.stderr)
+            self.assertFalse(denied.stdout)
 
 
 if __name__ == "__main__":
