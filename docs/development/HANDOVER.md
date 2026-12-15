@@ -229,3 +229,5 @@ node99 的原生备份目录位于 `/var/tmp/cryovault-durable-dr.sMRM66sS/packa
 AT‑048 下一档使用 [容量规划](AT048-CAPACITY.md) 中的只读空间预检。隔离 1 亿样本需要同 profile 已完成的千万档报告与独立临时挂载。现有 /home 实测不足，等获得可用专盘后先重跑预检。生产多域容量和 RTO 单独核对。
 
 原 AT‑030 服务运行期间用模块 `tests.poc_endurance.summarize` 和 `--live-prefix` 核对发布前缀，无需停止或重启。正常退出后用 `--require-duration 604800` 读取完整终态。活动摘要的已验证周期保留量不包含未确认尝试。两类输出见 [AT‑030 取证说明](../../tests/poc_endurance/README.md#活动前缀和连续时长核验)。
+
+Go 模拟命令在创建新日志前按 C++ 门控核对时长和操作 ID。已存在的有效或遗留意图仍按原记录查证；合法派发遇应答丢失仍保留 UNKNOWN。两台测试机的队列使用实际 C++ 进程和隔离数据库，所有设备命令均为模拟。[验收记录](ACCEPTANCE.md)

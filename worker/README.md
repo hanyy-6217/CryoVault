@@ -33,7 +33,7 @@ cryo-tape-worker --socket /private/tape.sock --sysfs /path/to/fixture \
 ```
 
 - `Health` 返回进程会话、fence、入口状态与在途计数。每次启动生成新的进程会话，旧会话请求会被拒绝。
-- `SimulateCommand` 核对节点、Worker、会话及 fence。单进程同一时间只允许一个模拟命令，持续时间为 1～2,000 毫秒。已进入模拟执行的命令走到完成边界再释放在途计数。
+- `SimulateCommand` 核对节点、Worker、会话及 fence。单进程同一时间只允许一个模拟命令，持续时间为 1～2,000 毫秒。已进入模拟执行的命令走到完成边界再释放在途计数。 Go 在写入新意图前核验相同的时长与操作 ID 字符范围，拒绝无效请求且不改变队列。已存在的原意图仍以操作日志对账；已派发命令丢失 RPC 应答时保持 UNKNOWN。
 - `Drain` 要求匹配的 Worker 会话和高于启动值的 Stop Epoch。它先关闭本地命令入口，再等待在途计数归零。完成后返回匹配会话、Stop Epoch 和排空证据。同一 Stop Epoch 可重查，过期身份或 Stop Epoch 被拒绝。已受理的 Drain 即使丢失应答或等待超时，也保持入口关闭。模拟 Worker 无恢复入口的 RPC。
 
 跨进程或未送达 RPC 的情况仍由控制面按权威 Stop Epoch 隔离，并等待相应会话的证据。CTest 在两个 Worker 上验证拒绝默认命令、会话变化、排空超时、丢应答与新旧 Stop Epoch。模拟 RPC 只执行有界延迟和进程内状态更新，使用的 sysfs 仍是只读盘点路径。

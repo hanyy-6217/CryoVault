@@ -1,0 +1,28 @@
+node94
+2026-12-15T05:01:39Z
+{"alert_codes": ["23h"], "device": "/dev/sg5", "environment": {"component_temperatures_c": {"0010h": 78}, "deck_relative_humidity_pct": 2, "deck_temperature_c": 38}, "observed_at": "2026-12-15T05:01:39+00:00", "scsi_address": "3:0:2:0", "wwid": "naa.5000e111eb4a80f1"}
+{"alert_codes": ["23h"], "device": "/dev/sg9", "environment": {"component_temperatures_c": {"0010h": 78}, "deck_relative_humidity_pct": 2, "deck_temperature_c": 38}, "observed_at": "2026-12-15T05:01:39+00:00", "scsi_address": "3:0:3:0", "wwid": "naa.5000e111eb4a80f1"}
+PR IN /dev/sg6
+  IBM       3573-TL           1711
+  Peripheral device type: medium changer
+  PR generation=0x2c
+    Key=[redacted]
+      All target ports bit clear
+      Relative port address: 0x1
+      << Reservation holder >>
+      scope: LU_SCOPE,  type: Exclusive Access
+      Transport Id of initiator:
+        FCP-2 World Wide Name:
+      10 00 70 b7 e4 40 81 c1
+PR IN /dev/sg10
+  IBM       3573-TL           1711
+  Peripheral device type: medium changer
+  PR generation=0x2c
+    Key=[redacted]
+      All target ports bit clear
+      Relative port address: 0x1
+      << Reservation holder >>
+      scope: LU_SCOPE,  type: Exclusive Access
+      Transport Id of initiator:
+        FCP-2 World Wide Name:
+      10 00 70 b7 e4 40 81 c1

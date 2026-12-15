@@ -1,0 +1,46 @@
+CV-004 / CV-020 HAL queue admission | source ee68aa7f6ffcc7ef05a3ef0442e1d261f270aa74
+Real C++ Worker processes in simulator mode, native private loopback etcd 3.6.17 and FDB 7.4.8. No physical commands.
+
+Rocky 9 CTest
+Internal ctest changing into directory: /out/build
+Test project /out/build
+    Start 1: worker_process_isolation
+1/2 Test #1: worker_process_isolation .........   Passed    0.25 sec
+    Start 2: worker_command_gate
+2/2 Test #2: worker_command_gate ..............   Passed    4.22 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   4.48 sec
+
+node99 native integration
+etcd server=3.6.17; private loopback process
+etcd server=3.6.17; private loopback process
+    site_restore_integration_test.go:312: AT-046: old authority still RUNNING and old signed receipt live; isolated source and restored site produced zero new intents, readonly survived snapshot and token replay
+--- PASS: TestRealWorkerDisasterSiteFence (0.51s)
+    stop_integration_test.go:275: Go HAL preflight rejected overlong commands and unsupported IDs before dispatch or journaling
+    stop_integration_test.go:392: native etcd paused after HALT acceptance: two closed Worker entrances, no new journal intent, resumed same-epoch HALTED
+    stop_integration_test.go:407: registered two-signer recovery advanced authority and FDB mirror; only the registered replacement could dispatch
+    stop_integration_test.go:409: AT-040 native DRAIN_SCHEDULING: 24 denied admission attempts, zero new command intents, prior work completed once at the same drain epoch
+    stop_integration_test.go:412: SIGKILL of in-flight C++ Tape Worker retained UNKNOWN; replacement did not reissue it, and both databases stayed HALT_IMMEDIATE without original session proof
+--- PASS: TestRealWorkerScopedStop (5.80s)
+PASS
+
+node94 | /var/tmp/cv-hal-admission.jIHKBftE
+82283b38f7be11528f8834e30d5910c6c3bd1a1bc61aa34e2fc42bd02546b6f2  bin/cryo-tape-worker
+7961279d5abd566f582c14b019658f1ef0de409f09fa6df81ce9c98f34c99efd  bin/cryo-changer-worker
+a34ba65c8108f7f81f217d1eb0c9e14143d2d2d8d12eef112294c16276de2093  bin/worker-command-client
+c3cb6b65947c8db3c6b6b018cb0aba5840074db1ba865e7796395fc88276ddcd  bin/worker.test
+C++ simulation queue boundaries passed on both roles.
+etcd server=3.6.17; private loopback process
+Database created
+etcd server=3.6.17; private loopback process
+    site_restore_integration_test.go:312: AT-046: old authority still RUNNING and old signed receipt live; isolated source and restored site produced zero new intents, readonly survived snapshot and token replay
+--- PASS: TestRealWorkerDisasterSiteFence (0.29s)
+    stop_integration_test.go:275: Go HAL preflight rejected overlong commands and unsupported IDs before dispatch or journaling
+    stop_integration_test.go:392: native etcd paused after HALT acceptance: two closed Worker entrances, no new journal intent, resumed same-epoch HALTED
+    stop_integration_test.go:407: registered two-signer recovery advanced authority and FDB mirror; only the registered replacement could dispatch
+    stop_integration_test.go:409: AT-040 native DRAIN_SCHEDULING: 24 denied admission attempts, zero new command intents, prior work completed once at the same drain epoch
+    stop_integration_test.go:412: SIGKILL of in-flight C++ Tape Worker retained UNKNOWN; replacement did not reissue it, and both databases stayed HALT_IMMEDIATE without original session proof
+--- PASS: TestRealWorkerScopedStop (5.52s)
+PASS
