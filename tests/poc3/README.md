@@ -183,3 +183,23 @@ LD_LIBRARY_PATH=/path/to/fdb python3.11 -u -m tests.poc3.fdb_transient_probe /pa
 ```
 
 将探测时限改为 `4` 可复跑默认配置。增加 `--partition-seconds 3` 可观察接近两个配置检测窗口的暂态故障。这个模式记录是否切换代次，并要求故障解除后继续确认新业务、逐条核对全部确认记录且零终态失败。最长确认空档以前一条实际确认作起点，首个新请求确认根据注入后的请求开始时间筛选。各轮按实时角色选择目标区，需结合放置差异解读测量值。物理网络分区、长时故障和真实 HA 门禁仍按 AT‑052 另行覆盖。
+
+### v1.1 百万对象基线
+
+在有独立空间的文件系统创建新的临时目录，将 `TMPDIR` 指向该目录。每种
+版本和 Chunk 分布分别启动一个隔离的原生 SSD 实例，先装载 10 万对象，再
+增量写至 100 万。该命令将每批对象数固定在 200，以便重复比较。
+
+```sh
+export TMPDIR=/path/to/isolated/scratch
+export LD_LIBRARY_PATH=/path/to/fdb
+python3.11 -u -m tests.poc3.capacity_calibration /path/to/fdb \
+  --objects 100000 1000000 --profile 1x1 --profile 3x4 --batch-objects 200 \
+  --sample-seconds 2 --settle-seconds 120 --write-seconds 2400 --verify-seconds 2400 \
+  --min-free-gib 20 --full-readback --report /path/to/new-million-report.jsonl
+```
+
+报告按阶段列出批提交、命名空间点查和范围读取的 P95/P99、落盘观测与各键
+族编码字节。最终逐键比较预期样本并计算内容摘要。写入阶段以实际 FDB 数据
+目录为准，在低于配置的文件系统空闲保留量时终止。延迟来自隔离探针直接访问
+FDB，容量、业务吞吐、复制放大和故障恢复仍按实际部署档位验收。
