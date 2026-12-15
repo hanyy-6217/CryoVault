@@ -145,3 +145,18 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 ## AT‑007 读回复验中断恢复
 
 每次验收使用独立运行 ID 和私有检查点文件。用同一命令恢复独立读回复验前，核对介质、归档批次、端点和冷态召回记录。恢复前若需移动工作目录，保留检查点数据库和 SQLite 日志。归档最终 JSON 及数据库的同时保留真实写入、同步、退带重挂和清缓存证据。[命令与回归](../../tests/poc_s3/README-at007.md#大容量召回复验的中断续跑)
+
+## AT‑030 node99 长时隔离负载
+
+2026‑12‑15 02:10 UTC 在 node99 启动 `cryovault-at030-168h.service`，运行目录
+`/home/cryovault-at030-168h.6dwmXH6L`，源码 `42bdf19`。四条并行通道，每轮间隔
+30 秒，每两轮注入三类模拟介质故障。计划窗口 604,800 秒，模拟保留数据上限
+70 GiB，文件系统余量 24 GiB，服务内存上限 6 GiB。首轮四对象和三类故障
+均已持久化。该运行在独立回环 FDB 与目录模拟介质上执行。
+
+用 `systemctl show cryovault-at030-168h -p MainPID -p ActiveState -p SubState -p Result -p ExecMainStatus`
+核对进程，用同一服务的日志与 `report/cycles` 核对进度。进程退出后用同目录
+的 `repo` 与 `fdb/python:deps` 依赖执行
+`python3.11 -m tests.poc_endurance.summarize report`，核对是否为 `duration_complete`、
+实测单调时钟、所有对象摘要以及故障和资源趋势。提前停机或重启形成独立会话。
+正式 AT‑030 仍要求真实多节点、介质、生产负载与物理故障环境。
