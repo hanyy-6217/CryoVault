@@ -1,0 +1,1061 @@
+{
+  "node": "node94",
+  "paths": [
+    {
+      "drive_element": {
+        "changer_scsi_address": "3:0:2:1",
+        "changer_serial": "55L3A7802K19LL01",
+        "changer_wwid": "naa.5000e111eb4a80f4",
+        "drive_scsi_address": "3:0:2:0",
+        "drive_serial": "11EB4A80F1",
+        "drive_wwid": "naa.5000e111eb4a80f1",
+        "element_address": 1,
+        "full": false,
+        "observed_at": "2026-12-15T02:27:48+00:00",
+        "product": "ULT3580-TD9"
+      },
+      "health": {
+        "alert_codes": [
+          "23h"
+        ],
+        "device": "/dev/sg5",
+        "environment": {
+          "component_temperatures_c": {
+            "0010h": 77
+          },
+          "deck_relative_humidity_pct": 2,
+          "deck_temperature_c": 37
+        },
+        "observed_at": "2026-12-15T02:27:48+00:00",
+        "scsi_address": "3:0:2:0",
+        "wwid": "naa.5000e111eb4a80f1"
+      },
+      "inventory": {
+        "changer_scsi_address": "3:0:2:1",
+        "changer_serial": "55L3A7802K19LL01",
+        "changer_wwid": "naa.5000e111eb4a80f4",
+        "elements": [
+          {
+            "address": 0,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "transport"
+          },
+          {
+            "accessible": true,
+            "address": 1,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "drive_serial": "11EB4A80F1",
+            "exception": false,
+            "full": false,
+            "kind": "drive",
+            "product": "ULT3580-TD9"
+          },
+          {
+            "accessible": true,
+            "address": 101,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "RC0017L9",
+            "exception": false,
+            "full": true,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 102,
+            "asc": 48,
+            "ascq": 3,
+            "barcode": "CLNU03L1",
+            "exception": true,
+            "full": true,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 103,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 104,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 105,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 1001,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0017L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1002,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0018L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1003,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0014L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1004,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0015L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1005,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0016L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1006,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "L00283L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1007,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "RC0018L9",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1008,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1009,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1010,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1011,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1012,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1013,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1014,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1015,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1016,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1017,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1018,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1019,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1020,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1021,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1022,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1023,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1024,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1025,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1026,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1027,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1028,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1029,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1030,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1031,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1032,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1033,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1034,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1035,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          }
+        ],
+        "observed": [
+          {
+            "barcode": "RC0017L9",
+            "location": {
+              "address": 101,
+              "kind": "import_export",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0017L8",
+            "location": {
+              "address": 1001,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0018L8",
+            "location": {
+              "address": 1002,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0014L8",
+            "location": {
+              "address": 1003,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0015L8",
+            "location": {
+              "address": 1004,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0016L8",
+            "location": {
+              "address": 1005,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "L00283L8",
+            "location": {
+              "address": 1006,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "RC0018L9",
+            "location": {
+              "address": 1007,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          }
+        ],
+        "observed_at": "2026-12-15T02:27:48+00:00"
+      }
+    },
+    {
+      "drive_element": {
+        "changer_scsi_address": "3:0:3:1",
+        "changer_serial": "55L3A7802K19LL01",
+        "changer_wwid": "naa.5000e111eb4a80f4",
+        "drive_scsi_address": "3:0:3:0",
+        "drive_serial": "11EB4A80F1",
+        "drive_wwid": "naa.5000e111eb4a80f1",
+        "element_address": 1,
+        "full": false,
+        "observed_at": "2026-12-15T02:27:49+00:00",
+        "product": "ULT3580-TD9"
+      },
+      "health": {
+        "alert_codes": [
+          "23h"
+        ],
+        "device": "/dev/sg9",
+        "environment": {
+          "component_temperatures_c": {
+            "0010h": 77
+          },
+          "deck_relative_humidity_pct": 2,
+          "deck_temperature_c": 37
+        },
+        "observed_at": "2026-12-15T02:27:49+00:00",
+        "scsi_address": "3:0:3:0",
+        "wwid": "naa.5000e111eb4a80f1"
+      },
+      "inventory": {
+        "changer_scsi_address": "3:0:3:1",
+        "changer_serial": "55L3A7802K19LL01",
+        "changer_wwid": "naa.5000e111eb4a80f4",
+        "elements": [
+          {
+            "address": 0,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "transport"
+          },
+          {
+            "accessible": true,
+            "address": 1,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "drive_serial": "11EB4A80F1",
+            "exception": false,
+            "full": false,
+            "kind": "drive",
+            "product": "ULT3580-TD9"
+          },
+          {
+            "accessible": true,
+            "address": 101,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "RC0017L9",
+            "exception": false,
+            "full": true,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 102,
+            "asc": 48,
+            "ascq": 3,
+            "barcode": "CLNU03L1",
+            "exception": true,
+            "full": true,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 103,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 104,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 105,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "import_export"
+          },
+          {
+            "accessible": true,
+            "address": 1001,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0017L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1002,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0018L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1003,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0014L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1004,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0015L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1005,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "AA0016L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1006,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "L00283L8",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1007,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": "RC0018L9",
+            "exception": false,
+            "full": true,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1008,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1009,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1010,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1011,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1012,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1013,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1014,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1015,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1016,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1017,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1018,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1019,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1020,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1021,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1022,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1023,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1024,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1025,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1026,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1027,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1028,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1029,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1030,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1031,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1032,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1033,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1034,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          },
+          {
+            "accessible": true,
+            "address": 1035,
+            "asc": 0,
+            "ascq": 0,
+            "barcode": null,
+            "exception": false,
+            "full": false,
+            "kind": "storage"
+          }
+        ],
+        "observed": [
+          {
+            "barcode": "RC0017L9",
+            "location": {
+              "address": 101,
+              "kind": "import_export",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0017L8",
+            "location": {
+              "address": 1001,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0018L8",
+            "location": {
+              "address": 1002,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0014L8",
+            "location": {
+              "address": 1003,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0015L8",
+            "location": {
+              "address": 1004,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "AA0016L8",
+            "location": {
+              "address": 1005,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "L00283L8",
+            "location": {
+              "address": 1006,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          },
+          {
+            "barcode": "RC0018L9",
+            "location": {
+              "address": 1007,
+              "kind": "storage",
+              "library_wwid": "naa.5000e111eb4a80f4"
+            }
+          }
+        ],
+        "observed_at": "2026-12-15T02:27:48+00:00"
+      }
+    }
+  ],
+  "scope": "read-only LOG SENSE and READ ELEMENT STATUS",
+  "source_sha256": {
+    "drive_element.py": "733577a1ceac7ab4c14fa3314b156bdbb0173ad5c10e2d6b93c681c3b358b738",
+    "tapealert_response.py": "1661fd1496d5801fd17ae795d9978c2391c9bd8d88734a879d5c62d1f95e095a",
+    "volume_inventory.py": "d82119e813d106f8f4dad73758e022a57814ea180eddcc94766b7c8982c14b74"
+  }
+}
