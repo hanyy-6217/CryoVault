@@ -1,0 +1,6 @@
+2026-12-15T02:49:46Z
+09e18ba0bc8e727ba06736de18fb82735a980136cdfc03d865444e3d6cce3e1e  scheduler.test
+7a2ef61c041b3fde36c2f2b2ee0135af5b7702ba332092ec634ae59a736ae5aa  tests/poc4/cartridge_catalog_probe.py
+PASS
+Database created
+{"activated_catalog_sha256": "2e2d698c8e4c66655e3d543cc27a1190165afa732d63384228b5314ab5c9a7f5", "allocator_processes": [{"case": "baseline", "exit_code": 0, "pid": 2969010}, {"case": "contradictory_first_inventory", "exit_code": 0, "pid": 2969016}, {"case": "missing_first_tapealert", "exit_code": 0, "pid": 2969021}, {"case": "unavailable_authority", "exit_code": 0, "pid": 2969145}, {"case": "recovered_authority", "exit_code": 0, "pid": 2969150}, {"case": "catalog_activation", "exit_code": 0, "pid": 2969155}], "authority_outage_fdb_code": 1031, "catalog_sha256": "84b20ab316aa89722439c3533ce991bf5269fde37714f9fffae0bbb88221714e", "stale_decision_fdb_code": 1020}

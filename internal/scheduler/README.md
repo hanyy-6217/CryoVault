@@ -26,7 +26,7 @@ The tests race two copies with reversed source and target, verify that a blocked
 
 ## TapeAlert and cleaning claims
 
-Managed drives use `AssessTapeAlerts` with the complete codes from the identity-bound TapeAlert Response page. A failed observation is supplied as `nil` and isolates the drive. Once an allocator observes a managed drive, an omitted health value for the same drive also isolates it, including after a snapshot temporarily omits the drive. Deployments must populate managed-drive health before the first dispatch and after allocator restart.
+Managed drives use `AssessTapeAlerts` with the complete codes from the identity-bound TapeAlert Response page. A failed observation is supplied as `nil` and isolates the drive. Once an allocator observes a managed drive, an omitted health value for the same drive also isolates it, including after a snapshot temporarily omits the drive. With an authoritative cartridge catalog, every drive needs explicit health on the first snapshot, including after allocator restart. An omitted reading isolates that drive and leaves independently verified drives eligible.
 
 IBM LTO `14h` blocks new data work on the affected drive and allows an emergency cleaning request. `15h` allows data work and makes a normal maintenance request eligible for the existing aging and fairness rules. Other active flags, including `16h`, `17h` and `23h`, isolate the drive from both kinds of dispatch pending independent reconciliation. [IBM LTO TapeAlert flags](https://www.ibm.com/docs/en/ts4300-tape-library?topic=flags-tapealert-supported-by-drive)
 
