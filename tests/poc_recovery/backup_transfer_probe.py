@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 import hashlib
 import json
+import os
 import re
 import shutil
 import socket
@@ -40,6 +41,67 @@ def package_digest(root):
     return digest.hexdigest()
 
 
+def receipt_path(package):
+    return package.with_name(package.name + ".received")
+
+
+def receipt_bytes(package, expected):
+    return tuples.pack((socket.gethostname(), str(package), expected))
+
+
+def check_receipt(package, expected):
+    path = receipt_path(package)
+    body = receipt_bytes(package, expected)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("missing durable receipt for the received recovery package")
+    with path.open("rb") as stream:
+        if stream.read(len(body) + 1) != body:
+            raise ValueError("durable receipt does not match this recovery package")
+
+
+def sync_directory(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def receive_package(package, expected):
+    started = time.monotonic_ns()
+    if package_digest(package) != expected:
+        raise ValueError("recovery package does not match the pinned source digest")
+
+    directories = [package]
+    for path in sorted(package.rglob("*")):
+        mode = path.lstat().st_mode
+        if stat.S_ISDIR(mode):
+            directories.append(path)
+        elif stat.S_ISREG(mode):
+            with path.open("rb") as stream:
+                os.fsync(stream.fileno())
+        else:
+            raise ValueError(f"unexpected recovery package entry: {path}")
+    for directory in reversed(directories):
+        sync_directory(directory)
+    sync_directory(package.parent)
+    if package_digest(package) != expected:
+        raise ValueError("recovery package changed during receipt verification")
+
+    # Publish a fully synced receipt with no overwrite, including on replay.
+    with tempfile.TemporaryDirectory(prefix=".cv-receive-", dir=package.parent) as directory:
+        candidate = Path(directory) / "receipt"
+        persist(candidate, receipt_bytes(package, expected))
+        try:
+            os.link(candidate, receipt_path(package))
+        except FileExistsError:
+            check_receipt(package, expected)
+    sync_directory(package.parent)
+    print(json.dumps({"target": socket.gethostname(), "received_sha256": expected,
+                      "receive_verify_sync_ms": (time.monotonic_ns() - started) / 1e6},
+                     sort_keys=True), flush=True)
+
+
 def export_package(release, tools, package):
     backup_cli, _, agent_binary = tools
     package.mkdir(mode=0o700)
@@ -74,8 +136,10 @@ def export_package(release, tools, package):
 
 def restore_package(release, tools, package, expected, work):
     _, restore_cli, agent_binary = tools
+    recovery_start_ns = time.monotonic_ns()
     if package_digest(package) != expected:
         raise ValueError("recovery package does not match the pinned source digest")
+    check_receipt(package, expected)
     staged = work / "received"
     shutil.copytree(package, staged, symlinks=True)
     if package_digest(staged) != expected:
@@ -119,22 +183,28 @@ def restore_package(release, tools, package, expected, work):
                       "logical_watermark": complete.logical, "byte_watermark": complete.readable_bytes,
                       "pre_replay_restore_ms": (restored_ns - started) / 1e6,
                       "target_reconciliation_ms": (end_ns - restored_ns) / 1e6,
+                      "target_scoped_read_recovery_ms": (end_ns - recovery_start_ns) / 1e6,
                       "package_sha256": expected, "write_unlock": False}, sort_keys=True), flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("export", "restore"))
+    parser.add_argument("mode", choices=("export", "receive", "restore"))
     parser.add_argument("release", type=Path)
     parser.add_argument("client_root", type=Path)
     parser.add_argument("package", type=Path)
     parser.add_argument("--expected-sha256")
     args = parser.parse_args()
-    if not __debug__ or (args.mode == "restore" and not re.fullmatch(r"[0-9a-f]{64}", args.expected_sha256 or "")):
-        parser.error("restore requires assertions and the source's independently pinned package SHA-256")
+    if not __debug__:
+        parser.error("the probe requires enabled assertions")
+    if args.mode != "export" and not re.fullmatch(r"[0-9a-f]{64}", args.expected_sha256 or ""):
+        parser.error("receive and restore require the source's independently pinned package SHA-256")
     release, package = args.release.resolve(), args.package.absolute()
-    tools = backup_tools(release, args.client_root.resolve())
     fdb.api_version(740)
+    if args.mode == "receive":
+        receive_package(package, args.expected_sha256)
+        return
+    tools = backup_tools(release, args.client_root.resolve())
     if args.mode == "export":
         export_package(release, tools, package)
     else:

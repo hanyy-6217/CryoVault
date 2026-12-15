@@ -12,8 +12,8 @@ import fdb.tuple as tuples
 
 from tests.poc4.fdb_probe import Probe, commit, expect_conflict, local_cluster
 from tests.poc_recovery.reconciliation_report import (
-    encode_report, has_reviewed_report, prepare_report, prepare_report_approval, receipt_prefix_digest,
-    report_key, stamp_evidence,
+    encode_report, prepare_report, prepare_report_approval, receipt_prefix_digest, report_key,
+    reviewed_report_fingerprint, stamp_evidence,
 )
 from tests.poc_recovery.replay_probe import Batch, Event, batch_digest, confirmed_prefix, digest
 
@@ -37,6 +37,7 @@ def record_authority_change(fixture, tr):
     mode = fixture.key("mode")
     if tr[mode].value == READY:
         tr[mode] = READONLY
+        del tr[report_key(fixture, "write-permit")]
 
 
 def update_evidence(fixture, changes):
@@ -243,6 +244,10 @@ def verify_format_transition_replay(db):
           "conflicted with the prepared FDB transaction; +1 transition and idempotent replay passed", flush=True)
 
 
+def operation_permit(fixture, action, fingerprint):
+    return tuples.pack((fixture.prefix[-1], action, fingerprint))
+
+
 def prepare_unlock(fixture):
     tr = fixture.transaction()
     if (tr[fixture.key("mode")].value != READONLY or
@@ -267,8 +272,10 @@ def prepare_unlock(fixture):
             return None
         if generation != tr[fixture.key("verified-generation", location)].value:
             return None
-    if not has_reviewed_report(fixture, tr, END):
+    fingerprint = reviewed_report_fingerprint(fixture, tr, END)
+    if fingerprint is None:
         return None
+    tr[report_key(fixture, "write-permit")] = operation_permit(fixture, "business-put", fingerprint)
     tr[fixture.key("mode")] = READY
     return tr
 
@@ -320,14 +327,18 @@ def save_report(fixture):
     return report, fingerprint
 
 
-def prepare_normal_operation(fixture, action):
-    tr = fixture.transaction()
-    if tr[fixture.key("mode")].value != READY or not has_reviewed_report(fixture, tr, END):
-        return None
-    if action == "destroy" and tr[fixture.key("independent-destroy-permit")].value is None:
-        return None
+def prepare_normal_operation(fixture, action, permit=None):
     assert action in ("business-put", "destroy")
-    tr[fixture.key("normal-operation", action)] = b"ISSUED"
+    tr = fixture.transaction()
+    if permit is None or tr[fixture.key("mode")].value != READY:
+        return None
+    fingerprint = reviewed_report_fingerprint(fixture, tr, END)
+    if fingerprint is None or permit != operation_permit(fixture, action, fingerprint):
+        return None
+    authority = "write-permit" if action == "business-put" else "independent-destroy-permit"
+    if tr[report_key(fixture, authority)].value != permit:
+        return None
+    tr[fixture.key("normal-operation", action)] = permit
     return tr
 
 
@@ -580,22 +591,50 @@ def exercise(source_db, restored_db, directory):
     update_evidence(restored, {("approval",): b"verified"})
     assert prepare_unlock(restored) is None
     final_review = review_current_report(restored)
+    active_authority = report_key(restored, "write-permit")
+    prior_permit = operation_permit(restored, "business-put", final_review)
+    duplicate_unlock = prepare_unlock(restored)
     commit(prepare_unlock(restored))
+    expect_conflict(duplicate_unlock)
     assert restored_db[restored.key("mode")] == READY
-    assert prepare_normal_operation(restored, "destroy") is None
-    commit(prepare_normal_operation(restored, "business-put"))
-    assert restored_db[restored.key("normal-operation", "business-put")] == b"ISSUED"
-    stale_write = prepare_normal_operation(restored, "business-put")
+    assert restored_db[active_authority] == prior_permit
+    assert prepare_normal_operation(restored, "business-put") is None
+    assert prepare_normal_operation(restored, "destroy", prior_permit) is None
+    assert prepare_normal_operation(
+        restored, "destroy", operation_permit(restored, "destroy", final_review)) is None
+    other_run = Probe(restored_db, "different-recovery-run")
+    assert prepare_normal_operation(
+        restored, "business-put", operation_permit(other_run, "business-put", final_review)) is None
+    commit(prepare_normal_operation(restored, "business-put", prior_permit))
+    issued = restored.key("normal-operation", "business-put")
+    assert restored_db[issued] == prior_permit
+    stale_write = prepare_normal_operation(restored, "business-put", prior_permit)
     assert stale_write is not None
     update_evidence(restored, {("audit-domain", "mirror"): b"rack-a"})
     expect_conflict(stale_write)
-    assert prepare_normal_operation(restored, "business-put") is None
-    assert prepare_normal_operation(restored, "destroy") is None
+    assert prepare_normal_operation(restored, "business-put", prior_permit) is None
+    assert prepare_normal_operation(restored, "destroy", prior_permit) is None
     assert restored_db[restored.key("mode")] == READONLY
+    assert restored_db[active_authority] is None
     update_evidence(restored, {("audit-domain", "mirror"): b"rack-b"})
     assert prepare_report_approval(restored, END, READONLY, final_review) is None
     assert prepare_unlock(restored) is None
-    assert prepare_normal_operation(restored, "business-put") is None
+    assert prepare_normal_operation(restored, "business-put", prior_permit) is None
+    renewed_review = review_current_report(restored)
+    current_permit = operation_permit(restored, "business-put", renewed_review)
+    assert current_permit != prior_permit
+    commit(prepare_unlock(restored))
+    assert prepare_normal_operation(restored, "business-put", prior_permit) is None
+    assert restored_db[issued] == prior_permit
+    commit(prepare_normal_operation(restored, "business-put", current_permit))
+    assert restored_db[issued] == current_permit
+    assert prepare_normal_operation(
+        restored, "destroy", operation_permit(restored, "destroy", renewed_review)) is None
+    print("AT-044 scoped write permits: duplicate unlock conflicted; wrong run, missing permit and "
+          "destruction denied; automatic readonly removed old authority; renewed unlock rejected "
+          "the previous request and accepted the new permit", flush=True)
+    update_evidence(restored, {("audit-domain", "mirror"): b"rack-a"})
+    update_evidence(restored, {("audit-domain", "mirror"): b"rack-b"})
     restored_db.clear(report_key(restored, "evidence-revision"))
     report, abandoned = save_report(restored)
     assert {row["code"] for row in report["dimensions"]["D4"]} == {"evidence_revision_missing"}

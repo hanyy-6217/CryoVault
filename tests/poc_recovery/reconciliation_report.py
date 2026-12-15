@@ -229,9 +229,9 @@ def prepare_report_approval(fixture, expected_end, readonly_mode, fingerprint):
     return tr
 
 
-def has_reviewed_report(fixture, tr, expected_end):
+def reviewed_report_fingerprint(fixture, tr, expected_end):
     fingerprint = current_complete_report(fixture, tr, expected_end)
     if fingerprint is None:
-        return False
+        return None
     approval = tr[report_key(fixture, "approval", fingerprint)].value
-    return approval == tuples.pack((REVIEWER, fingerprint))
+    return fingerprint if approval == tuples.pack((REVIEWER, fingerprint)) else None
