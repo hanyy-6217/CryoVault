@@ -4,6 +4,7 @@ import argparse
 from dataclasses import replace
 import json
 from pathlib import Path
+import struct
 import tempfile
 
 import fdb
@@ -61,6 +62,32 @@ def source_batch(probe, predecessor, seq, operation, identifier, payload):
     return Batch(predecessor, seq, (event,), batch_digest((event,)))
 
 
+def format_generation(value):
+    if (not isinstance(value, bytes) or not 1 <= len(value) <= 20 or not value.isdigit()
+            or (len(value) > 1 and value.startswith(b"0")) or int(value) >= 2**64):
+        raise ReplayRejected("invalid format generation encoding")
+    return int(value)
+
+
+def apply_format_change(fixture, tr, event, payload):
+    intent, volume = (fixture.key(kind, event.version) for kind in ("format-intent", "volume"))
+    if event.operation == "format-intent":
+        format_generation(payload)
+        if tr[volume].value != payload or tr[intent].value is not None:
+            raise ReplayRejected("format intent does not match an unclaimed current generation")
+        tr[intent] = payload
+        return
+    try:
+        old, new, proof = tuples.unpack(payload)
+    except (ValueError, TypeError, IndexError, struct.error) as error:
+        raise ReplayRejected("invalid format result page") from error
+    if (format_generation(new) != format_generation(old) + 1 or not isinstance(proof, bytes) or not proof
+            or tr[intent].value != old or tr[volume].value != old):
+        raise ReplayRejected("format result does not match the current intent and next generation")
+    tr[volume] = new
+    del tr[intent]
+
+
 def apply_change(fixture, tr, event, payload):
     version = fixture.key("version", event.version)
     location = fixture.key("location", event.version)
@@ -79,15 +106,8 @@ def apply_change(fixture, tr, event, payload):
         expected, replacement = tuples.unpack(payload)
         assert tr[location].value == expected
         tr[location] = replacement
-    elif event.operation == "format-intent":
-        tr[fixture.key("format-intent", event.version)] = payload
-    elif event.operation == "format-result":
-        old, new, proof = tuples.unpack(payload)
-        assert tr[fixture.key("format-intent", event.version)].value == old
-        assert tr[fixture.key("volume", event.version)].value == old
-        assert proof and old != new
-        tr[fixture.key("volume", event.version)] = new
-        del tr[fixture.key("format-intent", event.version)]
+    elif event.operation in ("format-intent", "format-result"):
+        apply_format_change(fixture, tr, event, payload)
     else:
         raise ValueError(f"unsupported recovery event {event.operation}")
 
@@ -160,6 +180,67 @@ def prepare_apply(fixture, event, previous, pages):
     tr[fixture.key("cursor")] = tuples.pack((event.sequence,))
     record_authority_change(fixture, tr)
     return tr
+
+
+def verify_format_transition_replay(db):
+    result = "format-result"
+    intent = "format-intent"
+    cases = (
+        ("stale-intent", intent, b"4", None),
+        ("duplicate-intent", intent, b"5", b"5"),
+        ("no-intent", result, tuples.pack((b"5", b"6", b"verified")), None),
+        ("old-authority", result, tuples.pack((b"4", b"5", b"verified")), b"4"),
+        ("unchanged", result, tuples.pack((b"5", b"5", b"verified")), b"5"),
+        ("rollback", result, tuples.pack((b"5", b"4", b"verified")), b"5"),
+        ("skipped", result, tuples.pack((b"5", b"7", b"verified")), b"5"),
+        ("noncanonical", result, tuples.pack((b"5", b"06", b"verified")), b"5"),
+        ("unbounded", result, tuples.pack((b"5", b"18446744073709551616", b"verified")), b"5"),
+        ("missing-proof", result, tuples.pack((b"5", b"6", b"")), b"5"),
+        ("malformed", result, tuples.pack((b"5", b"6")), b"5"),
+        ("normal", result, tuples.pack((b"5", b"6", b"verified")), b"5"),
+        ("authority-race", result, tuples.pack((b"5", b"6", b"verified")), b"5"),
+    )
+    for label, operation, payload, pending in cases:
+        fixture = Probe(db, f"format-replay-{label}")
+        volume = "test-volume"
+        event = Event(11, operation, volume, digest(payload))
+        pages = {event.page_digest: payload}
+        batch = Batch(CHECKPOINT, event.sequence, (event,), batch_digest((event,)))
+        end, events = confirmed_prefix(CHECKPOINT, (batch,), pages)
+        assert end == 11 and tuple(events) == (event,)
+        state = {("volume", volume): b"5", ("mode",): READONLY, ("cursor",): tuples.pack((CHECKPOINT,))}
+        if pending is not None:
+            state[(intent, volume)] = pending
+        update_evidence(fixture, state)
+        confirm_events(fixture, events, end)
+
+        if label in ("normal", "authority-race"):
+            prepared = prepare_apply(fixture, event, CHECKPOINT, pages)
+            if label == "normal":
+                commit(prepared)
+                assert prepare_apply(fixture, event, CHECKPOINT, pages) is None
+                assert db[fixture.key("volume", volume)] == b"6"
+                assert db[fixture.key(intent, volume)] is None
+                assert db[fixture.key("applied", event.sequence)] == replay_identity(event, CHECKPOINT)
+                assert db[fixture.key("cursor")] == tuples.pack((end,))
+                assert db[fixture.key("mode")] == READONLY
+                continue
+            update_evidence(fixture, {("volume", volume): b"6"})
+            expect_conflict(prepared)
+
+        try:
+            prepare_apply(fixture, event, CHECKPOINT, pages)
+        except ReplayRejected:
+            pass
+        else:
+            raise AssertionError(f"format replay admitted invalid transition: {label}")
+        assert db[fixture.key("volume", volume)] == (b"6" if label == "authority-race" else b"5")
+        assert db[fixture.key(intent, volume)] == pending
+        assert db[fixture.key("applied", event.sequence)] is None
+        assert db[fixture.key("cursor")] == tuples.pack((CHECKPOINT,))
+        assert db[fixture.key("mode")] == READONLY
+    print("CR4-003 format replay: 11 invalid confirmed pages rejected; authoritative generation change "
+          "conflicted with the prepared FDB transaction; +1 transition and idempotent replay passed", flush=True)
 
 
 def prepare_unlock(fixture):
@@ -309,6 +390,7 @@ def review_current_report(fixture):
 
 
 def exercise(source_db, restored_db, directory):
+    verify_format_transition_replay(restored_db)
     source = Probe(source_db, "disaster-source")
     restored = Probe(restored_db, "disaster-target")
     snapshot = {
