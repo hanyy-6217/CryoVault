@@ -1,0 +1,29 @@
+109e5ab896bcc883bb1702d22f641f9270b8c808
+Database created
+Previous probe removed its private scratch file despite the recovered checkpoint dependency
+
+node99
+49a2120e72e70492aff77bc09f3f5564c5a4477e
+Database created
+AT-050: 20 current-version expiry races, one marker/event/receipt, historical data and hold intact
+AT-023/050: 20 each: hold/policy or head change rejected stale expiry; late tape reference conflicted; both collectors blocked while existing read pins held
+AT-023/050: 20 per publish/claim ordering; losing transaction conflicted and the live Staging reference was always readable
+AT-050 physical retention: 20 trials per ordering, native 1020 fenced both claim or authorization transactions; old replay could not restore authority after hold and release; no unsafe authorization/accounting records; stable-policy control recorded once
+AT-050 shared recovery dependency: native 1020 for both collectors when one checkpoint won, and for stale checkpoint registration when either collector won; 20 trials per ordering; wrong generation and partial release did not grant collection; metadata authorization recorded once per source after final release
+CR4-002 native 1021 retirement outcomes: {'committed': 17, 'uncommitted': 6} over 1 batches; one matching retirement event, shared holder blocked both collectors, claims idempotent
+AT-050 Staging: shared holder blocked both collectors; native 1020 fenced competing claim and completion; exact owner/operation/generation only; worker exited after scratch unlink, another completed it; missing backend proof stayed isolated
+{"acceptance_response_lost_no_backend_reissue": true, "execution_first": 20, "policy_first": 20, "recovered_dependency_blocked": true, "replaced_same_digest_inode_preserved": true, "symlink_receipt_rejected": true, "takeover_first": 20}
+AT-050 native 1021 Staging claim outcomes: {'committed': 28, 'uncommitted': 4} over 1 batches of 160; every unknown resolved before a single scratch removal
+
+node94
+49a2120e72e70492aff77bc09f3f5564c5a4477e
+Database created
+AT-050: 20 current-version expiry races, one marker/event/receipt, historical data and hold intact
+AT-023/050: 20 each: hold/policy or head change rejected stale expiry; late tape reference conflicted; both collectors blocked while existing read pins held
+AT-023/050: 20 per publish/claim ordering; losing transaction conflicted and the live Staging reference was always readable
+AT-050 physical retention: 20 trials per ordering, native 1020 fenced both claim or authorization transactions; old replay could not restore authority after hold and release; no unsafe authorization/accounting records; stable-policy control recorded once
+AT-050 shared recovery dependency: native 1020 for both collectors when one checkpoint won, and for stale checkpoint registration when either collector won; 20 trials per ordering; wrong generation and partial release did not grant collection; metadata authorization recorded once per source after final release
+CR4-002 native 1021 retirement outcomes: {'committed': 19, 'uncommitted': 7} over 1 batches; one matching retirement event, shared holder blocked both collectors, claims idempotent
+AT-050 Staging: shared holder blocked both collectors; native 1020 fenced competing claim and completion; exact owner/operation/generation only; worker exited after scratch unlink, another completed it; missing backend proof stayed isolated
+{"acceptance_response_lost_no_backend_reissue": true, "execution_first": 20, "policy_first": 20, "recovered_dependency_blocked": true, "replaced_same_digest_inode_preserved": true, "symlink_receipt_rejected": true, "takeover_first": 20}
+AT-050 native 1021 Staging claim outcomes: {'committed': 18, 'uncommitted': 8} over 1 batches of 160; every unknown resolved before a single scratch removal
