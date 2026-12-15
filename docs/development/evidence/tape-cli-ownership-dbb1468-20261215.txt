@@ -1,0 +1,24 @@
+Old implementation reproducing both failures
+--- FAIL: TestTapeSimulatorLockReplacementCannotAdmitSecondOwner (0.01s)
+    tape_simulator_test.go:293: second operator acquired the namespace via the replacement lock
+--- FAIL: TestTapeSimulatorRejectsReboundDirectoryAndStateSymlink (0.01s)
+    tape_simulator_test.go:322: operator published its intent to the replacement directory
+FAIL
+FAIL	cryovault/cmd/cryovaultctl	0.037s
+FAIL
+
+node99
+dbb14682111a2dad3a0f6d61e5fb7531fcbabec3
+ok  	cryovault/cmd/cryovaultctl	4.571s
+ok  	cryovault/internal/resource	1.699s
+ok  	cryovault/internal/operation	1.427s
+{"action": "import", "after-move": "UNKNOWN", "final": "SUCCEEDED", "move_revision": 1, "placement": "IN_POOL"}
+{"action": "export", "after-move": "UNKNOWN", "final": "SUCCEEDED", "move_revision": 2, "placement": "AT_EXPORT_SLOT"}
+
+node94
+dbb14682111a2dad3a0f6d61e5fb7531fcbabec3
+8c838003653840d3e308a05ab32c4ce96c24470506bbc77ba3ac8fab757dd632  ctl.test
+3632f6c73be877254b31ded265f0ff282b7a08e8f199075bdec104f58b58e262  cryovaultctl
+PASS
+{"action": "import", "after-move": "UNKNOWN", "final": "SUCCEEDED", "move_revision": 1, "placement": "IN_POOL"}
+{"action": "export", "after-move": "UNKNOWN", "final": "SUCCEEDED", "move_revision": 2, "placement": "AT_EXPORT_SLOT"}
