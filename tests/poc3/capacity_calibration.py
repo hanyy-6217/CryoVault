@@ -111,13 +111,14 @@ def observe_idle(release, cluster_file, data_dir, last_commit, args):
         time.sleep(min(args.sample_seconds, max(0, deadline - time.monotonic())))
 
 
-def stored_value(family, key, value, churned):
-    if churned and family in CHURN_FAMILIES:
-        return shake_256(b"same-size-rewrite/" + key).digest(len(value))
+def stored_value(family, key, value, phase):
+    if phase in ("same_size_rewrite", "retention_refill") and family in CHURN_FAMILIES:
+        salt = b"same-size-rewrite/" if phase == "same_size_rewrite" else b"retention-refill/"
+        return shake_256(salt + key).digest(len(value))
     return value
 
 
-def write_phase(db, data_dir, start, stop, versions, chunks, churn, seconds):
+def write_phase(db, data_dir, start, stop, versions, chunks, phase, seconds):
     keys, encoded = Counter(), Counter()
     peak = filesystem_sample(data_dir)
     peak_total = sum(peak.values())
@@ -130,14 +131,21 @@ def write_phase(db, data_dir, start, stop, versions, chunks, churn, seconds):
             raise TimeoutError("SSD calibration phase exceeded its bounded write time")
         tr = db.create_transaction()
         tr.options.set_timeout(4000)
-        for object_id in range(first, min(first + BATCH_SIZE, stop)):
-            for family, key, value in metadata(object_id, versions, chunks):
-                if churn and family not in CHURN_FAMILIES:
-                    continue
-                value = stored_value(family, key, value, churn)
-                tr[key] = value
-                keys[family] += 1
-                encoded[family] += len(key) + len(value)
+        affected = [(family, key, value)
+                    for object_id in range(first, min(first + BATCH_SIZE, stop))
+                    for family, key, value in metadata(object_id, versions, chunks)
+                    if phase == "append" or family in CHURN_FAMILIES]
+        if phase in ("retention_trim", "retention_refill"):
+            before = [(tr[key], stored_value(family, key, value, "same_size_rewrite")
+                       if phase == "retention_trim" else None) for family, key, value in affected]
+            assert all(actual.value == expected for actual, expected in before), "unexpected auxiliary metadata"
+        for family, key, value in affected:
+            if phase == "retention_trim":
+                del tr[key]
+            else:
+                tr[key] = stored_value(family, key, value, phase)
+            keys[family] += 1
+            encoded[family] += len(key) + len(value)
         commit(tr)
         last_commit = tr.get_committed_version()
         now = time.monotonic()
@@ -151,13 +159,13 @@ def write_phase(db, data_dir, start, stop, versions, chunks, churn, seconds):
             "sampled_peak_allocated": peak, "sampled_peak_total_allocated": peak_total}
 
 
-def verify_spread(db, count, versions, chunks, churned):
+def verify_spread(db, count, versions, chunks, phase):
     objects = sorted({0, count // 2, count - 1})
     checked = 0
     for object_id in objects:
         tr = db.create_transaction()
         tr.options.set_timeout(4000)
-        rows = [(tr[key], stored_value(family, key, value, churned))
+        rows = [(tr[key], stored_value(family, key, value, phase))
                 for family, key, value in metadata(object_id, versions, chunks)]
         for actual, expected in rows:
             assert actual.value == expected, f"metadata readback failed for object {object_id}"
@@ -165,7 +173,7 @@ def verify_spread(db, count, versions, chunks, churned):
     return checked
 
 
-def expected_rows(count, versions, chunks):
+def expected_rows(count, versions, chunks, *, trimmed=0, refilled=0):
     schema = (
         [(family, size, (range(count), range(versions))) for family, size in VERSION_VALUES]
         + [(family, size, (range(count), range(versions), range(chunks))) for family, size in CHUNK_VALUES]
@@ -173,16 +181,19 @@ def expected_rows(count, versions, chunks):
     )
     for family, size, indices in sorted(schema):
         for suffix in product(*indices):
+            if family in CHURN_FAMILIES and suffix[0] < trimmed:
+                continue
             key = tuples.pack(PREFIX + (family,) + suffix)
-            yield key, stored_value(family, key, shake_256(key).digest(size), True)
+            phase = "retention_refill" if suffix[0] < refilled else "same_size_rewrite"
+            yield key, stored_value(family, key, shake_256(key).digest(size), phase)
 
 
-def verify_full(db, count, versions, chunks, seconds):
+def verify_full(db, count, versions, chunks, seconds, *, trimmed=0, refilled=0):
     # The isolated fixture has no writers during this pass. Use short read
     # transactions rather than pinning a version beyond FDB's MVCC lifetime.
     bounds = tuples.range(PREFIX)
     cursor = bounds.start
-    expected = expected_rows(count, versions, chunks)
+    expected = expected_rows(count, versions, chunks, trimmed=trimmed, refilled=refilled)
     checked = encoded = 0
     digest = sha256()
     start = time.monotonic()
@@ -241,12 +252,12 @@ def calibrate(release, profile, args, emit):
         current_count = 0
         complete = record(emit, "baseline", 0, profile, baseline, keys, encoded, None, 0, args,
                           baseline_samples, baseline_settled)
-        phases = [("append", count, False) for count in args.objects]
-        phases.append(("same_size_rewrite", args.objects[-1], True))
-        for label, count, churn in phases:
-            metrics = write_phase(db, data_dir, 0 if churn else current_count, count, versions, chunks,
-                                  churn, args.write_seconds)
-            if not churn:
+        phases = [("append", count) for count in args.objects]
+        phases.append(("same_size_rewrite", args.objects[-1]))
+        for label, count in phases:
+            metrics = write_phase(db, data_dir, current_count if label == "append" else 0, count,
+                                  versions, chunks, label, args.write_seconds)
+            if label == "append":
                 keys.update(metrics["keys_by_family"])
                 encoded.update(metrics["encoded_bytes_by_family"])
                 current_count = count
@@ -255,7 +266,7 @@ def calibrate(release, profile, args, emit):
                     assert metrics["keys_by_family"][family] == keys[family]
                     assert metrics["encoded_bytes_by_family"][family] == encoded[family]
             samples, steady = observe_idle(release, cluster_file, data_dir, metrics["last_commit_version"], args)
-            checked = verify_spread(db, count, versions, chunks, churn)
+            checked = verify_spread(db, count, versions, chunks, label)
             phase_complete = record(emit, label, count, profile, baseline, keys, encoded, metrics, checked,
                                     args, samples, steady)
             complete = complete and phase_complete
@@ -264,6 +275,28 @@ def calibrate(release, profile, args, emit):
             assert (verified["keys"], verified["encoded_bytes"]) == (keys.total(), encoded.total())
             emit({"phase": "full_readback", "objects": current_count, "versions": versions,
                   "chunks": chunks, **verified})
+        if args.retention_cycle:
+            affected = current_count // 2
+            for label in ("retention_trim", "retention_refill"):
+                metrics = write_phase(db, data_dir, 0, affected, versions, chunks, label, args.write_seconds)
+                changed_keys = Counter(metrics["keys_by_family"])
+                changed_bytes = Counter(metrics["encoded_bytes_by_family"])
+                trimming = label == "retention_trim"
+                if trimming:
+                    keys.subtract(changed_keys)
+                    encoded.subtract(changed_bytes)
+                else:
+                    keys.update(changed_keys)
+                    encoded.update(changed_bytes)
+                samples, steady = observe_idle(release, cluster_file, data_dir, metrics["last_commit_version"], args)
+                verified = verify_full(db, current_count, versions, chunks, args.verify_seconds,
+                                       trimmed=affected if trimming else 0, refilled=0 if trimming else affected)
+                assert (verified["keys"], verified["encoded_bytes"]) == (keys.total(), encoded.total())
+                metrics["affected_objects"] = affected
+                metrics["full_readback"] = verified
+                phase_complete = record(emit, label, current_count, profile, baseline, keys, encoded, metrics,
+                                        verified["keys"], args, samples, steady)
+                complete = complete and phase_complete
         return complete
 
 
@@ -288,6 +321,8 @@ def main():
     parser.add_argument("--settle-seconds", type=int, default=30)
     parser.add_argument("--write-seconds", type=int, default=90)
     parser.add_argument("--full-readback", action="store_true", help="verify every key and value after the rewrite")
+    parser.add_argument("--retention-cycle", action="store_true",
+                        help="clear and refill auxiliary metadata for half the objects, verifying every row")
     parser.add_argument("--verify-seconds", type=int, default=180)
     parser.add_argument("--tolerance-bytes", type=int, default=256 * 1024)
     args = parser.parse_args()
