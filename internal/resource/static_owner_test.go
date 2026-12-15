@@ -41,8 +41,8 @@ func evidenceReader(authority string, kind resource.HandoffProofKind, validUntil
 	return resource.HandoffReader{Authority: authority,
 		Read: func(_ context.Context, intent operation.Intent) (resource.HandoffProof, error) {
 			return resource.HandoffProof{Authority: authority, Kind: kind, Intent: intent,
-				Outcome:    operation.Outcome{State: operation.Succeeded, Evidence: authority + "-record"},
-				ValidUntil: validUntil}, nil
+				Outcome:  operation.Outcome{State: operation.Succeeded, Evidence: authority + "-record"},
+				Revision: 1, ValidUntil: validUntil}, nil
 		}}
 }
 
@@ -212,6 +212,15 @@ func TestManualNoPRHandoffRejectsUnsafeIdentityAndUnknownEvidence(t *testing.T) 
 				read := readers.PathIsolation.Read
 				readers.PathIsolation.Read = func(ctx context.Context, _ operation.Intent) (resource.HandoffProof, error) {
 					return read(ctx, intent)
+				}
+			}},
+		{"missing authority revision", resource.ErrHandoffProof,
+			func(_ *resource.StaticBinding, _ *resource.ManualHandoff, _ *resource.TargetInventory, readers *resource.ManualHandoffReaders) {
+				read := readers.QueueDrain.Read
+				readers.QueueDrain.Read = func(ctx context.Context, intent operation.Intent) (resource.HandoffProof, error) {
+					proof, err := read(ctx, intent)
+					proof.Revision = 0
+					return proof, err
 				}
 			}},
 		{"proof expiry", resource.ErrHandoffProof,

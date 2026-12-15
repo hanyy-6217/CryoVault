@@ -85,10 +85,13 @@ const (
 )
 
 type HandoffProof struct {
-	Authority  string
-	Kind       HandoffProofKind
-	Intent     operation.Intent
-	Outcome    operation.Outcome
+	Authority string
+	Kind      HandoffProofKind
+	Intent    operation.Intent
+	Outcome   operation.Outcome
+	// Revision identifies the current authority record. Revocation and
+	// reissuance must both change it, even when the evidence text repeats.
+	Revision   uint64
 	ValidUntil time.Time
 }
 
@@ -108,9 +111,11 @@ type ManualHandoffReaders struct {
 }
 
 type StaticHandoffPlan struct {
-	Intent     operation.Intent
-	Previous   StaticBinding
-	Next       StaticBinding
+	Intent   operation.Intent
+	Previous StaticBinding
+	Next     StaticBinding
+	// Evidence is the exact authority snapshot for the ownership CAS.
+	Evidence   [3]HandoffProof
 	ValidUntil time.Time
 }
 
@@ -255,60 +260,62 @@ func PlanStaticHandoff(ctx context.Context, current StaticBinding, request Manua
 		return StaticHandoffPlan{}, fmt.Errorf("%w: %s", ErrHandoffTarget, report.State)
 	}
 	intent := handoffIntent(request)
-	validUntil, err := verifyHandoffProofs(ctx, intent, readers, clock)
+	proofs, validUntil, err := verifyHandoffProofs(ctx, intent, readers, clock)
 	if err != nil {
 		return StaticHandoffPlan{}, err
 	}
 	next := current
 	next.Owner = request.To
 	next.OwnerEpoch++
-	return StaticHandoffPlan{Intent: intent, Previous: current, Next: next, ValidUntil: validUntil}, nil
+	return StaticHandoffPlan{Intent: intent, Previous: current, Next: next, Evidence: proofs, ValidUntil: validUntil}, nil
 }
 
 func verifyHandoffProofs(ctx context.Context, intent operation.Intent, readers ManualHandoffReaders,
-	clock func() time.Time) (time.Time, error) {
+	clock func() time.Time) ([3]HandoffProof, time.Time, error) {
 	checks := [...]struct {
 		kind   HandoffProofKind
 		reader HandoffReader
 	}{{PathIsolation, readers.PathIsolation}, {QueueDrained, readers.QueueDrain}, {ManualApproval, readers.ManualApproval}}
 
 	if clock == nil {
-		return time.Time{}, ErrHandoffProof
+		return [3]HandoffProof{}, time.Time{}, ErrHandoffProof
 	}
 	authorities := make(map[string]bool, len(checks))
 	for _, check := range checks {
 		reader := check.reader
 		if !ownerLabel.MatchString(reader.Authority) || authorities[reader.Authority] || reader.Read == nil {
-			return time.Time{}, fmt.Errorf("%w: invalid independent authority for %s", ErrHandoffProof, check.kind)
+			return [3]HandoffProof{}, time.Time{}, fmt.Errorf("%w: invalid independent authority for %s", ErrHandoffProof, check.kind)
 		}
 		authorities[reader.Authority] = true
 	}
 
-	deadline := time.Time{}
-	for _, check := range checks {
+	var proofs [3]HandoffProof
+	var deadline time.Time
+	for i, check := range checks {
 		if err := ctx.Err(); err != nil {
-			return time.Time{}, fmt.Errorf("%w: %w", ErrHandoffProof, err)
+			return [3]HandoffProof{}, time.Time{}, fmt.Errorf("%w: %w", ErrHandoffProof, err)
 		}
 		proof, err := check.reader.Read(ctx, intent)
 		if err != nil {
-			return time.Time{}, fmt.Errorf("%w: %s: %w", ErrHandoffProof, check.kind, err)
+			return [3]HandoffProof{}, time.Time{}, fmt.Errorf("%w: %s: %w", ErrHandoffProof, check.kind, err)
 		}
 		if proof.Authority != check.reader.Authority || proof.Kind != check.kind || proof.Intent != intent ||
-			proof.Outcome.State != operation.Succeeded || strings.TrimSpace(proof.Outcome.Evidence) == "" {
-			return time.Time{}, fmt.Errorf("%w: mismatched or inconclusive %s", ErrHandoffProof, check.kind)
+			proof.Revision == 0 || proof.Outcome.State != operation.Succeeded || strings.TrimSpace(proof.Outcome.Evidence) == "" {
+			return [3]HandoffProof{}, time.Time{}, fmt.Errorf("%w: mismatched or inconclusive %s", ErrHandoffProof, check.kind)
 		}
+		proofs[i] = proof
 		if deadline.IsZero() || proof.ValidUntil.Before(deadline) {
 			deadline = proof.ValidUntil
 		}
 		if !clock().Before(proof.ValidUntil) {
-			return time.Time{}, fmt.Errorf("%w: expired %s", ErrHandoffProof, check.kind)
+			return [3]HandoffProof{}, time.Time{}, fmt.Errorf("%w: expired %s", ErrHandoffProof, check.kind)
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return time.Time{}, fmt.Errorf("%w: %w", ErrHandoffProof, err)
+		return [3]HandoffProof{}, time.Time{}, fmt.Errorf("%w: %w", ErrHandoffProof, err)
 	}
 	if !clock().Before(deadline) {
-		return time.Time{}, fmt.Errorf("%w: proof expired during verification", ErrHandoffProof)
+		return [3]HandoffProof{}, time.Time{}, fmt.Errorf("%w: proof expired during verification", ErrHandoffProof)
 	}
-	return deadline, nil
+	return proofs, deadline, nil
 }
