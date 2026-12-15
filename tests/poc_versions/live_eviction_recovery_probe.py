@@ -110,6 +110,53 @@ def reject_unproven(db, root):
             "stale_generation_blocked": True}
 
 
+def reject_rebound_directory(db, root):
+    before = Tiered(db, root / "rebound-before", "rebound-before")
+    commit(before.prepare_evict())
+    ticket = db[before.backend_ticket]
+    original = before.staged.stat()
+    old_directory = before.staged.parent.with_name("detached-staging")
+    before.staged.parent.rename(old_directory)
+    before.staged.parent.mkdir()
+    (old_directory / before.staged.name).rename(before.staged)
+    assert before.staged.stat().st_ino == original.st_ino
+    assert not before.finish_eviction()
+    state_pending(before, ticket)
+    assert before.staged.read_bytes() == BODY and not before.quarantine_path(ticket).exists()
+    signed_history(before)
+
+    after = Tiered(db, root / "rebound-after", "rebound-after")
+    commit(after.prepare_evict())
+    ticket = db[after.backend_ticket]
+    original = after.staged.stat()
+    old_directory = after.staged.parent.with_name("detached-staging")
+
+    def replace_directory():
+        after.staged.parent.rename(old_directory)
+        after.staged.parent.mkdir()
+        save_exclusive(after.staged, BODY, durable=True)
+
+    assert not after.finish_eviction(after_sync=replace_directory)
+    state_pending(after, ticket)
+    assert after.staged.read_bytes() == BODY and after.staged.stat().st_ino != original.st_ino
+    kept = old_directory / after.quarantine_path(ticket).name
+    assert kept.read_bytes() == BODY and kept.stat().st_ino == original.st_ino
+    signed_history(after)
+    assert not after.finish_eviction()
+    state_pending(after, ticket)
+    after.staged.parent.rename(after.staged.parent.with_name("replacement-staging"))
+    old_directory.rename(after.staged.parent)
+    assert after.finish_eviction()
+    assert db[after.completion] == ticket
+    assert not after.finish_eviction()
+    verify_versions(after, hot=False)
+    signed_history(after)
+    assert after.quarantine_path(ticket).stat().st_ino == original.st_ino
+    return {"rebound_directory_blocked_with_original_file": True,
+            "rebound_after_sync_left_receipt_pending": True,
+            "original_directory_reconciled_once": True, "signed_history_remained_readable": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
@@ -128,6 +175,7 @@ def main():
             for phase in EXIT_CODES:
                 print(json.dumps(recover(db, Path(work), cluster_file, phase), sort_keys=True), flush=True)
             print(json.dumps(reject_unproven(db, Path(work)), sort_keys=True), flush=True)
+            print(json.dumps(reject_rebound_directory(db, Path(work)), sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":

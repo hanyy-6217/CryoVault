@@ -110,13 +110,14 @@ class Tiered(VersionFlow):
         if alternate is None:
             return None
         ticket, selected = alternate
+        parent = self.cache_parent_identity()
         original = self.staged.lstat()
-        if not stat.S_ISREG(original.st_mode):
+        if parent is None or not stat.S_ISREG(original.st_mode):
             return None
         generation, = tuples.unpack(tr[self.generation].value)
         tr[self.stage_guard] = b"EVICTING"
         tr[self.ticket] = ticket
-        tr[self.backend_ticket] = tuples.pack((generation, original.st_dev, original.st_ino, ticket))
+        tr[self.backend_ticket] = tuples.pack((generation, original.st_dev, original.st_ino, parent, ticket))
         for slot in selected:
             tr[self.dependency(slot)] = ticket
         return tr
@@ -124,35 +125,59 @@ class Tiered(VersionFlow):
     def quarantine_path(self, backend_ticket):
         return self.staged.with_name("evicted-" + sha256(backend_ticket).hexdigest())
 
+    def cache_parent_identity(self):
+        try:
+            parent = self.staged.parent.lstat()
+        except FileNotFoundError:
+            return None
+        return (parent.st_dev, parent.st_ino) if stat.S_ISDIR(parent.st_mode) else None
+
     @staticmethod
-    def matches_cache_file(path, device, inode):
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    def cache_entry_exists(directory, name):
+        try:
+            os.stat(name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return True
+
+    @staticmethod
+    def matches_cache_file(directory, name, device, inode):
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         with os.fdopen(fd, "rb") as stream:
             metadata = os.fstat(stream.fileno())
             return (stat.S_ISREG(metadata.st_mode) and (metadata.st_dev, metadata.st_ino) == (device, inode)
                     and sha256(stream.read(len(BODY) + 1)).hexdigest() == BLOB)
 
     def move_cache_file(self, backend_ticket, after_rename, after_sync):
-        _, device, inode, _ = tuples.unpack(backend_ticket)
-        quarantine = self.quarantine_path(backend_ticket)
+        _, device, inode, parent, _ = tuples.unpack(backend_ticket)
+        quarantine = self.quarantine_path(backend_ticket).name
+        staged = self.staged.name
+        if self.cache_parent_identity() != parent:
+            return False
         directory = os.open(self.staged.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fcntl.flock(directory, fcntl.LOCK_EX)
-            if os.path.lexists(quarantine):
-                if os.path.lexists(self.staged) or not self.matches_cache_file(quarantine, device, inode):
+            opened = os.fstat(directory)
+            if (opened.st_dev, opened.st_ino) != parent or self.cache_parent_identity() != parent:
+                return False
+            if self.cache_entry_exists(directory, quarantine):
+                if (self.cache_entry_exists(directory, staged)
+                        or not self.matches_cache_file(directory, quarantine, device, inode)):
                     return False
             else:
-                if not os.path.lexists(self.staged) or not self.matches_cache_file(self.staged, device, inode):
+                if (not self.cache_entry_exists(directory, staged)
+                        or not self.matches_cache_file(directory, staged, device, inode)):
                     return False
-                self.staged.rename(quarantine)
+                os.rename(staged, quarantine, src_dir_fd=directory, dst_dir_fd=directory)
                 if after_rename is not None:
                     after_rename()
             os.fsync(directory)
             if after_sync is not None:
                 after_sync()
+            return (self.cache_parent_identity() == parent and not self.cache_entry_exists(directory, staged)
+                    and self.matches_cache_file(directory, quarantine, device, inode))
         finally:
             os.close(directory)
-        return True
 
     def finish_eviction(self, *, after_rename=None, after_sync=None):
         tr = self.transaction()
@@ -168,7 +193,10 @@ class Tiered(VersionFlow):
                 any(tr[self.dependency(slot)].value != ticket for slot in slots) or
                 tr[self.stage_ref].value != b"LIVE" or tr[self.completion].value is not None):
             return False
-        generation, _, _, authorized = tuples.unpack(backend_ticket)
+        fields = tuples.unpack(backend_ticket)
+        if len(fields) != 5:
+            return False
+        generation, _, _, _, authorized = fields
         if authorized != ticket or tr[self.generation].value != tuples.pack((generation,)):
             return False
         for slot in slots:
