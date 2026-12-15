@@ -224,6 +224,20 @@ class CorpusTest(unittest.TestCase):
             self.assertIn(b"does not match its prefix", denied.stderr)
             self.assertFalse(denied.stdout)
 
+            with sqlite3.connect(checkpoint) as database:
+                chain = hashlib.sha256(b"cryovault-at007-v1-readback:" + bytes.fromhex(corpus.identity))
+                for ordinal, length, digest in database.execute(
+                        "SELECT ordinal, length, sha256 FROM readback ORDER BY ordinal").fetchall():
+                    chain.update(length.to_bytes(8, "big") + digest)
+                    database.execute("UPDATE readback SET prefix_sha256 = ? WHERE ordinal = ?",
+                                     (chain.digest(), ordinal))
+            (root / "calls").unlink()
+            denied = subprocess.run(command, capture_output=True, timeout=10)
+            self.assertEqual(denied.returncode, 1, denied.stderr)
+            self.assertIn(b"checkpoint SHA-256 differs from corpus at ordinal 0", denied.stderr)
+            self.assertFalse(denied.stdout)
+            self.assertFalse((root / "calls").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

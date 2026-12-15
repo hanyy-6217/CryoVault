@@ -160,6 +160,8 @@ def verify_readbacks(corpus, open_readback, *, checkpoint=None):
             aggregate.update(length.to_bytes(8, "big") + digest)
             if aggregate.digest() != prefix:
                 raise ValueError("checkpoint readback digest does not match its prefix")
+            if digest != corpus.expected_digest(ordinal):
+                raise ValueError(f"checkpoint SHA-256 differs from corpus at ordinal {ordinal}")
             verified_bytes += length
             verified_objects += 1
     resumed_objects = verified_objects
