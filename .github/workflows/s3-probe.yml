@@ -242,6 +242,37 @@ jobs:
           LD_LIBRARY_PATH="$dir" python -u -m tests.poc_recovery.backup_restore_probe "$dir" "$dir/client-sdk"
           LD_LIBRARY_PATH="$dir" python -u -m tests.poc_recovery.backup_replay_probe "$dir" "$dir/client-sdk"
           LD_LIBRARY_PATH="$dir" python -u -m tests.poc_recovery.target_checkpoint_rebuild_probe "$dir" "$dir/client-sdk"
+      - name: Require durable transfer receipt before native restore
+        if: matrix.suite == 'infrastructure'
+        run: |
+          dir="$RUNNER_TEMP/cryovault-fdb"
+          transfer=$(mktemp -d "$RUNNER_TEMP/cryovault-backup-transfer.XXXXXXXX")
+          export LD_LIBRARY_PATH="$dir"
+          transfer_probe() {
+            local mode=$1
+            local package=$2
+            shift 2
+            python -u -m tests.poc_recovery.backup_transfer_probe "$mode" "$dir" "$dir/client-sdk" "$package" "$@"
+          }
+          transfer_probe export "$transfer/source" | tee "$transfer/export.log"
+          digest=$(tail -n 1 "$transfer/export.log" | python -c 'import json,sys; print(json.load(sys.stdin)["package_sha256"])')
+          package="$transfer/target"
+          cp -a "$transfer/source" "$package"
+          if transfer_probe restore "$package" --expected-sha256 "$digest" > "$transfer/no-receipt.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'missing durable receipt' "$transfer/no-receipt.log"
+          printf 'invalid receipt' > "$package.received"
+          if transfer_probe receive "$package" --expected-sha256 "$digest" > "$transfer/conflict.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'durable receipt does not match' "$transfer/conflict.log"
+          mv "$package.received" "$transfer/rejected-receipt"
+          transfer_probe receive "$package" --expected-sha256 "$digest"
+          inode=$(stat -c %i "$package.received")
+          transfer_probe receive "$package" --expected-sha256 "$digest"
+          test "$inode" = "$(stat -c %i "$package.received")"
+          transfer_probe restore "$package" --expected-sha256 "$digest"
 
   isolated-s3:
     needs: probes

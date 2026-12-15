@@ -45,14 +45,17 @@ LD_LIBRARY_PATH=/path/to/fdb \
 ```sh
 python3.11 -m tests.poc_recovery.backup_transfer_probe export \
   "$fdb_release" "$verified_client_root" "$new_package"
+python3.11 -m tests.poc_recovery.backup_transfer_probe receive \
+  "$target_fdb_release" "$target_client_root" "$received_package" \
+  --expected-sha256 "$pinned_source_digest"
 python3.11 -m tests.poc_recovery.backup_transfer_probe restore \
   "$target_fdb_release" "$target_client_root" "$received_package" \
   --expected-sha256 "$pinned_source_digest"
 ```
 
 中间通过已授权渠道将交付目录复制到目标主机，独立传递源端摘要。
-目标先核对整个交付包及私有副本，再创建目标 FDB。恢复检查点并核对完整键
-空间后，逐项验证缺页、迟到回执、已删除旧对象的隔离和按范围开放。
-目标不连接源 FDB。RPO 区间仅使用源端单调时钟；目标的恢复和对账用时
-由目标单调时钟分别测量。此试验使用模拟介质和两台测试主机，生产异地
-故障域、实际异地落盘机制和业务 RPO/RTO 仍按 ADR-009 与 QA-PLAN 验收。
+`receive` 验证整个包，逐文件和目录同步落盘并原子发布绑定主机、路径和摘要的收讫回执。
+相同回执的重试保持原记录。包缺失、摘要不符、收讫未完成或同一位置的回执身份冲突时拒绝恢复。
+`restore` 在另一个进程重新验证包、回执及私有副本后才创建目标 FDB。恢复检查点并核对完整键空间后，逐项验证缺页、迟到回执、已删除旧对象的隔离和按范围开放。
+
+RPO 区间仅使用源端单调时钟。目标分别记录包验证与同步、检查点恢复、对账，以及收到已落盘包后至完成有限只读验证的用时。源停机至真实站点业务恢复仍需独立演练。本试验使用模拟介质和两台测试主机，生产异地故障域、实际异地存储及业务 RPO/RTO 按 ADR-009 与 QA-PLAN 验收。

@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | CR4-001 | [P4-01～P4-14 送审证据及真实 HAL 联验准备](development/POC4-REVIEW.md) · [DB-LLD](db-lld-cr4-001.md) · [POC‑4 关闭矩阵](poc-4-validation-plan.md#3-送审与关闭) · [分页回收原生异常探针](../tests/poc4/README-paged-gc.md) · [50,000 成员发布的并发读](../tests/poc4/README-concurrent-publication.md) · [派生任务与旧副本位置竞争](development/ACCEPTANCE.md#2026-12-12-增量证据) · [node94 原始输出](development/evidence/node94-poc4-regression-20261212.txt) | 逐项审查权威发布键、COMMITTED 判定、Attempt 隔离与记录归属。确认模型的排空及封存输入如何由 HAL 取证；为后续真实加载、取消、切换与错误卷用例确认环境。 |
 | CR4-002 | [版本与回收 LLD](cr4-002-version-reclaim-lld.md) · [生命周期、共享引用与原生结果未知探针](../tests/poc_versions/README-lifecycle-retry.md) · [Staging 领取与后端中断](development/ACCEPTANCE.md) · [共享后端与真带联验准备](cr4-002-version-reclaim-lld.md#4-共享-staging-与真实-reclaim-联验准备) | 核对普通删除、覆盖、当前过期、永久淘汰及缓存迁出各自的影响。确认生产共用引用接口和结果未知的后端处理。明确标记或逻辑淘汰之后何时允许实际删除。 |
-| CR4-003 | [灾备 LLD](cr4-003-recovery-lld.md) · [连续重放与权威服务不可达探针](../tests/poc_recovery/README-native-replay.md) · [原生备份及后续重放](../tests/poc_recovery/README-backup-replay.md) · [目标确认与源端裁剪](poc-4-validation-plan.md#p4-14-异地确认与源端裁剪复验) | 核对业务和事件的事务边界、检查点及连续前缀、已确认删除的防复活、全局解除只读。以异地拓扑冻结 ADR‑009 和 RPO/RTO 测量口径，明确旧站点隔离与介质读回的验证范围。 |
+| CR4-003 | [灾备 LLD](cr4-003-recovery-lld.md) · [连续重放与权威服务不可达探针](../tests/poc_recovery/README-native-replay.md) · [原生备份及后续重放](../tests/poc_recovery/README-backup-replay.md) · [目标确认与源端裁剪](poc-4-validation-plan.md#p4-14-异地确认与源端裁剪复验) · [生产异地联验准备](cr4-003-recovery-lld.md#生产异地恢复联验准备) | 核对业务和事件的事务边界、检查点及连续前缀、已确认删除的防复活、全局解除只读。以异地拓扑冻结 ADR‑009 和 RPO/RTO 测量口径，明确旧站点隔离与介质读回的验证范围。 |
 
 当前门禁均等待联合评审。节点、实测次数、故障错误码及未覆盖项见 [验收台账](development/ACCEPTANCE.md)。评审记录需关联基线提交、适用检查及遗留项。实际介质和全损测试按批准的故障窗口执行。
 

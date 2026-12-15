@@ -1,0 +1,66 @@
+CryoVault CR4-003 | isolated FoundationDB 7.4.8, API 740, Python 3.11
+Source: d83021924d627ce8f7a293e6dc99428f0020ac11
+Native backup transfer: node99 /var/tmp/cryovault-durable-dr.sMRM66sS/package to node94 /var/tmp/cv-durable-dr.NqjNP0Pd/package.
+Separate receive and restore processes, simulated media bytes, source-side monotonic RPO and target-side monotonic timing.
+
+export
+b1595d8ac2d5790a7d955638f12af6f3b322f6b05fffa9f049292c628165c082  /var/tmp/cryovault-durable-dr.sMRM66sS/export.log
+Database created
+{"checkpoint": 20625957, "package_sha256": "8535fb2fae2ad908fbdfa4a8911296fa04b1851b57cc4c5b432642e17a546a7a", "source": "node99", "source_offline_verified": true}
+
+transport
+05b038e982726f83bd2b78196c6a9db2e716eb42b0ef8d59d8515e312792a766  /var/tmp/cryovault-durable-dr.sMRM66sS/transport.log
+Source-observed SSH transfer ms: 288.945638
+
+restore
+76f3070d92030e8f7adfdce957fb78bb73e5711c40460d4007725f4043d7e71f  /var/tmp/cryovault-durable-dr.sMRM66sS/restore.log
+ValueError: recovery package does not match the pinned source digest
+ValueError: missing durable receipt for the received recovery package
+{"receive_verify_sync_ms": 38.375913, "received_sha256": "8535fb2fae2ad908fbdfa4a8911296fa04b1851b57cc4c5b432642e17a546a7a", "target": "node94"}
+{"receive_verify_sync_ms": 13.156203, "received_sha256": "8535fb2fae2ad908fbdfa4a8911296fa04b1851b57cc4c5b432642e17a546a7a", "target": "node94"}
+Durable receipt replay preserved inode and bytes.
+83a4a92a01e85d5aaad689a613feb6e2b4b58b59b17899dfca713724e9c90f4c  package.received
+Database created
+CR4-003 physical recovery: reordered/missing predecessor suppressed logical reads; missing migration page held both cursors at 13, retirement stayed applied
+AT-045 known prefix: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads
+CR4-003 physical recovery: replayed 4 exact-once receipts through 18; old version retired, survivor relocated, no auto-unlock
+CR4-003 byte evidence: logical_watermark=18 byte_watermark=16; survivor verified 5400 B SHA-256 37866605e694098f269793553c79a9ae9d8bd7f0723e48ee0b1251a278064155; missing/corrupt media suppressed; staging-only source bytes unavailable offsite
+AT-045 source-loss scope: ten incomplete or altered receipt and checkpoint variants blocked; native 1020 rejected a concurrent stale visibility decision; restoring the receipt restored eligible reads
+AT-045 native restore: scope unknown after source loss, offsite confirmed/applied=18, acknowledged delete=21 (source FDB commit version 35762649) absent; valid old bytes denied globally, then only reconciled unaffected bytes exposed; unpinned, changed, duplicate or stale scope denied; absent watermarks or missing loss markers denied; valid reappearing offline bytes denied and write unlock remained blocked
+AT-051 shared monotonic clock (ns relative to first source commit attempt): source commit brackets={11: (0, 3308762), 13: (3389429, 6610934), 16: (7658645, 11555986), 18: (12369107, 18120397), 21: (22747287, 24968837)}; source loss bracket=(62239064, 126172228); latest source acknowledgement seq=21, FDB version=35762649, age at loss in ms=[37.270, 103.425]
+AT-051 missing migration page: logical seq=13 RPO_ms=[55.628, 122.783]; readable-byte seq=13 RPO_ms=[55.628, 122.783]; logical-to-byte gap_ms=[0.000, 0.000]
+AT-051 complete prefix and local-only Staging: logical seq=18 RPO_ms=[44.119, 113.803]; readable-byte seq=16 RPO_ms=[50.683, 118.514]; logical-to-byte gap_ms=[0.813, 10.462]
+{"byte_watermark": 16, "checkpoint": 20625957, "checkpoint_sha256": "e1cf53c1258308f7a262fda7495264dcbaa385dd1197df57c649db7d04678d2f", "logical_watermark": 18, "package_sha256": "8535fb2fae2ad908fbdfa4a8911296fa04b1851b57cc4c5b432642e17a546a7a", "pre_replay_restore_ms": 975.180923, "restored_keys": 15, "source": "node99", "target": "node94", "target_reconciliation_ms": 422.668601, "target_scoped_read_recovery_ms": 4686.924076, "write_unlock": false}
+
+disaster-node94
+4d59a2d660865b80ab46a0abeb5fa31d313f5e59d7e769769ab6a3bea002ad24  /var/tmp/cryovault-durable-dr.sMRM66sS/disaster-node94.log
+Database created
+Database created
+CR4-003 format replay: 11 invalid confirmed pages rejected; authoritative generation change conflicted with the prepared FDB transaction; +1 transition and idempotent replay passed
+AT-044 initial persisted report: {"applied_event":15,"checkpoint_read_version":3516169,"confirmed_event":15,"dimensions":{"D1":[{"blocking":false,"code":"retired_media_quarantined","location":"old/1","version":"old"}],"D2":[{"blocking":true,"code":"stale_placement_generation","current_generation":"7","location":"cold/7","placement_generation":"6","version":"survivor","volume":"cold"}],"D3":[{"blocking":true,"code":"media_identity_mismatch","expected_attempt":"attempt-mirror/2","expected_generation":"2","expected_volume":"mirror","location":"mirror/2","observed_attempt":"attempt-mirror/2","observed_generation":"1","observed_volume":"mirror","version":"survivor"},{"blocking":true,"code":"authoritative_position_not_verified","location":"cold/7","version":"survivor"}],"D4":[{"blocking":true,"code":"insufficient_distinct_failure_domains","required_domains":2,"verified_copies":0,"verified_domains":0,"version":"survivor"},{"blocking":true,"code":"event_prefix_incomplete"},{"blocking":true,"code":"unresolved_format_operation"}]},"evidence_revision":"3300000000000671c500000000","evidence_sha256":"c396995bde854e0668d16a6bd4db8fcc106f56958ba0ed6ec4b22e68758e3156","recovery_run_id":"disaster-target","required_event":18}
+AT-044 revision round trip: {"before_revision": "33000000000008dc0700000000", "evidence_sha256": "0f5493248ed714d3e6ff3bf9881c1ec8e0e0b709912adaf93565a43266694db0", "previous_approval_denied": true, "restored_revision": "33000000000009cbcc00000000"}
+AT-044 scoped write permits: duplicate unlock conflicted; wrong run, missing permit and destruction denied; automatic readonly removed old authority; renewed unlock rejected the previous request and accepted the new permit
+AT-044 report approval: one domain blocked despite verified copies; distinct reviewed evidence enabled the synthetic write; evidence round trips could not revive approvals before or after unlock; stale reports, approvals and commands returned native 1020; automatic transition back to readonly; destruction stayed denied
+CR4-003 checkpoint rv=3516169; incomplete logical watermark=15; final=18; no resurrection, migration and format generations verified, scoped maintenance returned to readonly; lost-source authority and stale approval blocked
+
+disaster-node99
+3c0997cb7a0957f4f6064632feaeaa9dee80ebea7b210393b410240d61d554ee  /var/tmp/cryovault-write-permit.AFniZG89/disaster-node99.log
+Database created
+Database created
+CR4-003 format replay: 11 invalid confirmed pages rejected; authoritative generation change conflicted with the prepared FDB transaction; +1 transition and idempotent replay passed
+AT-044 initial persisted report: {"applied_event":15,"checkpoint_read_version":3393882,"confirmed_event":15,"dimensions":{"D1":[{"blocking":false,"code":"retired_media_quarantined","location":"old/1","version":"old"}],"D2":[{"blocking":true,"code":"stale_placement_generation","current_generation":"7","location":"cold/7","placement_generation":"6","version":"survivor","volume":"cold"}],"D3":[{"blocking":true,"code":"media_identity_mismatch","expected_attempt":"attempt-mirror/2","expected_generation":"2","expected_volume":"mirror","location":"mirror/2","observed_attempt":"attempt-mirror/2","observed_generation":"1","observed_volume":"mirror","version":"survivor"},{"blocking":true,"code":"authoritative_position_not_verified","location":"cold/7","version":"survivor"}],"D4":[{"blocking":true,"code":"insufficient_distinct_failure_domains","required_domains":2,"verified_copies":0,"verified_domains":0,"version":"survivor"},{"blocking":true,"code":"event_prefix_incomplete"},{"blocking":true,"code":"unresolved_format_operation"}]},"evidence_revision":"3300000000000561d000000000","evidence_sha256":"6b7317dc69da228d58a26c3d901ddd242b8a8cf65dbdd3d04afe770e16997ffe","recovery_run_id":"disaster-target","required_event":18}
+AT-044 revision round trip: {"before_revision": "33000000000008231800000000", "evidence_sha256": "ba0fdb9a59549161869381fe54bf252a04a9dd8cedced60706c9c564ca880665", "previous_approval_denied": true, "restored_revision": "3300000000000911fe00000000"}
+AT-044 scoped write permits: duplicate unlock conflicted; wrong run, missing permit and destruction denied; automatic readonly removed old authority; renewed unlock rejected the previous request and accepted the new permit
+AT-044 report approval: one domain blocked despite verified copies; distinct reviewed evidence enabled the synthetic write; evidence round trips could not revive approvals before or after unlock; stale reports, approvals and commands returned native 1020; automatic transition back to readonly; destruction stayed denied
+CR4-003 checkpoint rv=3393882; incomplete logical watermark=15; final=18; no resurrection, migration and format generations verified, scoped maintenance returned to readonly; lost-source authority and stale approval blocked
+
+native-replay-node99
+7e1db3364f29cac94b78af9088323078aacfee9bd223573bbf7b322cebf248ca  /var/tmp/cryovault-write-permit.AFniZG89/native-replay-node99.log
+Database created
+Database created
+CR4-003: missing/corrupt/unconfirmed page, wrong mode or cursor/receipt mismatch refused; cross-object, action and predecessor reuse rejected; late original fenced retry
+CR4-003: replay commit and independent authority read both timed out; after recovery durable result=uncommitted, scope stayed readonly
+CR4-003 native 1021 replay outcomes after batch 1: {'committed': 25, 'uncommitted': 4}
+CR4-003 native replay: exactly one full receipt/cursor transition per event, zero resurrection or writable transitions
+AT-036 two volumes: independent native commits; cross-volume/epoch/marker replay and inconsistent completion authority refused; one simulated command and event per volume
+AT-036 native 1021 completion at first reconciliation read: {'committed': 23, 'not-yet-visible': 4} over 1 batches of 160; one event per volume, no repeated simulated command
