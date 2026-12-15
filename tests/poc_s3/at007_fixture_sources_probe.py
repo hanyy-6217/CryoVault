@@ -1,14 +1,18 @@
 """Keep failed or unrelated upload files outside AT-007 fixture cleanup."""
 
 import argparse
+from contextlib import closing
 from pathlib import Path
 import tempfile
 
 import fdb
 
 from tests.poc4.fdb_probe import local_cluster
-from tests.poc_s3.at007_multipart_smoke import retire_fixture_sources, sync_media
-from tests.poc_s3.multipart import MIN_PART, Multipart
+from tests.poc_s3.acceptance import sdk
+from tests.poc_s3.at007_corpus import Corpus, DEFAULT_SEED
+from tests.poc_s3.at007_multipart_smoke import archive_corpus, retire_fixture_sources, sync_media
+from tests.poc_s3.multipart import MIN_PART, Multipart, MultipartHandler
+from tests.poc_s3.s3_flow import gateway
 
 
 def staged_multipart(flow, key):
@@ -69,6 +73,35 @@ def exercise(db, root):
           flush=True)
 
 
+def exercise_receipt_failure(db, root):
+    root.mkdir()
+    media = root / "media"
+    media.mkdir()
+    flow = Multipart(db, root)
+    corpus = Corpus(4096, 4096, DEFAULT_SEED)
+
+    class FailingReceipt:
+        def write(self, entry):
+            assert '"state": "COMMITTED"' in entry
+
+        def flush(self):
+            raise OSError("injected receipt flush failure")
+
+    credentials = ("isolated-at007", "synthetic-fixture-only")
+    with gateway(flow, credentials, MultipartHandler) as endpoint, closing(sdk(endpoint, credentials)) as client:
+        try:
+            archive_corpus(flow, client, media, corpus, lambda: sync_media(media), FailingReceipt())
+        except OSError as error:
+            assert str(error) == "injected receipt flush failure"
+        else:
+            raise AssertionError("archive returned success despite receipt failure")
+    obj, location, _ = flow.state(corpus.key(0))
+    assert location["state"] == "COMMITTED"
+    source = (root / "staging" / obj["id"]).read_bytes()
+    assert source == (media / location["name"]).read_bytes() == b"".join(corpus.payload(0))
+    print("AT-007 fixture: committed archive with failed receipt flush preserved exact staging bytes", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path)
@@ -78,6 +111,7 @@ def main():
     fdb.api_version(740)
     with tempfile.TemporaryDirectory(prefix="cv-at007-source-test-") as work, local_cluster(args.release.resolve()) as db:
         exercise(db, Path(work))
+        exercise_receipt_failure(db, Path(work) / 'receipt-failure')
 
 
 if __name__ == "__main__":
