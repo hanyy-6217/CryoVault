@@ -1,0 +1,13 @@
+2026-12-15T02:36:30Z
+28d919c9da07522df25b4a54053a8e3bb47c2c47f997ab373c3d28637ab546b9  tests/poc3/capacity_calibration.py
+c7814cf1a0b3cc95ce499ac571acef868412f966687849f8ef7b0b020f2219fd  tests/poc3/capacity_commit_probe.py
+Database created
+{"committed_mutations": 4, "late_conflict_code": 1020, "late_original_won": true, "noncontiguous_batch_rejected": true, "post_commit_timeout_reconciled": true, "post_commit_unknown_reconciled": true, "pre_commit_timeout_retried": true}
+Database created
+phase=baseline 3x4 objects=0 keys=0 encoded=0 storage_steady=True tlog_steady=True allocated=209854464 observed_peak=209854464
+phase=append 3x4 objects=48 keys=2640 encoded=281609 storage_steady=True tlog_steady=True allocated=211058688 observed_peak=211058688
+phase=append 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212385792 observed_peak=212385792
+phase=same_size_rewrite 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212385792 observed_peak=212385792
+full_readback 3x4 objects=128 keys=7040 encoded=751049 seconds=0.206 sha256=6947e6d12421c310665c8da4a56d8110ccb710de24b3b7e18836e3c4f8673c69
+phase=retention_trim 3x4 objects=128 keys=6272 encoded=664917 storage_steady=True tlog_steady=True allocated=212385792 observed_peak=212385792
+phase=retention_refill 3x4 objects=128 keys=7040 encoded=751049 storage_steady=True tlog_steady=True allocated=212385792 observed_peak=212385792

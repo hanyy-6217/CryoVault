@@ -177,7 +177,7 @@ cryovaultctl safety recovery-vote-payload --principal "$reviewer" < "$request_js
 
 初次执行的单版本读回已结束。三版本四 Chunk 样本记录了 10 万对象落盘，
 向 100 万追加时因 FDB 1031 终止，未取得该阶段或多版全量读回结果。
-2026‑12‑15 02:33 UTC 以 `6bd9bde` 在 node94 启动
+2026‑12‑15 02:32:41 UTC 以 `6bd9bde` 在 node94 启动
 `cryovault-fdb-million-multi.service`，路径 `/home/cryovault-million-multi-retry.JklC8jjE`。
 仍使用相同数据分布、10 万和 100 万目标，批大小从 200 改为 80，
 保留 20 GiB 文件系统余量。核对单元、`million-multi.jsonl` 和退出结果；
